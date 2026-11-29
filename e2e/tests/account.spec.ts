@@ -153,3 +153,41 @@ test("удаление аккаунта: вход закрыт, заказы о�
     await expect(page.getByText("Профиль → Удалить аккаунт")).toBeVisible();
   });
 });
+
+test("заказ без регистрации переходит в кабинет, когда покупатель регистрируется на том же устройстве", async ({ page }) => {
+  const admin = await adminToken();
+  const coco = await product(admin, "coco");
+  for (const v of coco.variants) await ensureStock(admin, v, 5);
+
+  // A guest orders.
+  await page.goto(`/products/${coco.id}`);
+  await page.getByRole("button", { name: "В корзину" }).click();
+  await expect(page.getByText("Добавлено в корзину")).toBeVisible();
+  await page.goto("/checkout");
+  await page.getByLabel("Имя и фамилия").fill("Гость Потом Покупатель");
+  await page.getByLabel("Телефон").fill(`8${`7${String(Date.now()).slice(-9)}`}`);
+  await page.getByLabel("Город").fill("Алматы");
+  await page.getByLabel("Адрес").fill("пр. Абая, 2");
+  await page.getByLabel(/согласие на обработку/).check();
+  await page.getByRole("button", { name: /^Подтвердить заказ/ }).click();
+  await page.waitForURL(/\/orders\/\d+\?key=.+&created=1$/);
+  const guestLink = new URL(page.url());
+  const orderId = Number(guestLink.pathname.split("/").pop());
+
+  // Then registers in the same browser: the order is in «Мои заказы».
+  await page.goto("/register");
+  await page.getByLabel("Имя").fill("Гость Потом Покупатель");
+  await page.getByLabel("Email").fill(uniqueEmail("claim"));
+  await page.getByLabel("Пароль").fill("buyer-pass-1");
+  await page.getByLabel(/согласие на обработку/).check();
+  await page.getByRole("button", { name: "Зарегистрироваться" }).click();
+  await page.waitForURL((url) => !url.pathname.startsWith("/register"));
+  await page.goto("/account/orders");
+  await expect(page.locator(`a[href='/account/orders/${orderId}']`).filter({ visible: true }).first()).toBeVisible();
+  expect((await api("GET", `/admin/orders/${orderId}`, admin)).user_email).not.toBeNull();
+
+  // The old guest link now opens the order in the account.
+  await page.goto(`${guestLink.pathname}?key=${guestLink.searchParams.get("key")}`);
+  await page.waitForURL(`**/account/orders/${orderId}`);
+  await expect(page.getByRole("heading", { name: new RegExp(`Заказ № ${orderId}`) })).toBeVisible();
+});

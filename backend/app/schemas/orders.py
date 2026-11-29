@@ -155,6 +155,21 @@ class PlacedOrderOut(OrderOut):
     guest_key: str | None = None
 
 
+class GuestOrderKey(BaseModel):
+    id: int
+    key: str = Field(max_length=64)
+
+
+class ClaimOrdersIn(BaseModel):
+    # The guest orders this device placed before signing in: the id and the key of each link.
+    orders: list[GuestOrderKey] = Field(max_length=50)
+
+
+class ClaimOrdersOut(BaseModel):
+    # The orders that now belong to the signed-in account.
+    claimed: list[int]
+
+
 class OrderBrief(ORMModel):
     id: int
     channel: OrderChannel

@@ -6,7 +6,7 @@ import { router } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { AppState, Linking, Platform } from "react-native";
 import { api, hasTokens } from "./api";
-import { prefs } from "./storage";
+import { prefs, secure } from "./storage";
 
 /**
  * Order notifications (backend: services/push.py). The shop's status changes reach the phone
@@ -15,8 +15,8 @@ import { prefs } from "./storage";
  */
 
 const TOKEN_KEY = "kyko.pushToken";
-// Set once the phone has asked at the first start (see askOnFirstLaunch).
-const ASKED_KEY = "kyko.pushAsked";
+// Set once the phone has answered the question at the first start (see askOnFirstLaunch).
+const ASKED_KEY = "kyko.pushAsked.v2";
 // The Android channel the backend sends to («channelId» in services/push.py).
 const CHANNEL = "orders";
 
@@ -83,16 +83,28 @@ async function registered(): Promise<boolean> {
 
 /**
  * The first start after installing (or after the update that brought this): the phone asks
- * whether the shop may send order notifications. Asked once; after a «no» the account screen
- * turns them on later. A guest who allows them is registered when they sign in (syncPush).
+ * whether the shop may send order notifications. Asked once per install; after a «no» the
+ * account screen turns them on later. A guest who allows them is registered when they sign in
+ * (syncPush).
+ *
+ * The «asked» mark lives in the Keychain / Keystore, not with the cart: Android's backup puts
+ * AsyncStorage back into a reinstalled app, and then a new install never asked. It is set only
+ * once the phone has really answered, so a prompt that never showed comes at the next start.
  */
 export async function askOnFirstLaunch(): Promise<void> {
   if (!supported()) return;
-  if (await prefs.get<boolean>(ASKED_KEY, false)) return;
-  await prefs.set(ASKED_KEY, true);
-  if ((await pushStatus()) !== "undetermined") return;
+  if (await secure.get(ASKED_KEY)) return;
+  const before = await Notifications.getPermissionsAsync();
+  // Already allowed (Android 12 and older allow them by default), or a «no» iOS won't ask again.
+  if (before.granted || (Platform.OS === "ios" && before.status !== "undetermined")) {
+    await secure.set(ASKED_KEY, "1");
+    return;
+  }
+  // Android: ask whatever the status says; a restored backup can make a new install read
+  // «denied» although this install never asked, and the system shows nothing if it may not.
   await ensureChannel();
   const { status } = await Notifications.requestPermissionsAsync();
+  if (status !== "undetermined") await secure.set(ASKED_KEY, "1");
   if (status === "granted" && hasTokens()) await register();
 }
 

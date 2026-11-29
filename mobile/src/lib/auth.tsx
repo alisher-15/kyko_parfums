@@ -10,7 +10,9 @@ import {
   type ReactNode,
 } from "react";
 import { ApiError, api, loadTokens, onSignedOut, setTokens } from "./api";
+import { claimGuestOrders } from "./guest-orders";
 import { forgetPush, syncPush } from "./notifications";
+import { isStaff } from "./staff";
 import { prefs } from "./storage";
 import type { TokenPair, User } from "./types";
 
@@ -93,6 +95,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [reload]);
 
   useEffect(() => onSignedOut(() => applyUser(null)), [applyUser]);
+
+  // Signed in (or registered, or back with a saved session): orders this phone placed as a
+  // guest join the account, and «Мои заказы» reloads to show them.
+  // Staff take none: the owner trying the shop as a guest keeps those orders guests'.
+  const claimer = user && !isStaff(user.role) ? user.id : undefined;
+  useEffect(() => {
+    if (claimer === undefined) return;
+    void claimGuestOrders().then((n) => {
+      if (n > 0)
+        void queryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] === "/orders" });
+    });
+  }, [claimer, queryClient]);
 
   const setSession = useCallback(
     async (pair: TokenPair) => {

@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Empty, ErrorBox, Pagination, Spinner, StatusBadge } from "@/components/ui";
 import { dateTime, money } from "@/lib/format";
+import { ORDERS_CLAIMED_EVENT } from "@/lib/guest-orders";
 import type { OrderBrief, Page } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 
@@ -11,9 +12,14 @@ const PAGE_SIZE = 20;
 
 export default function MyOrdersPage() {
   const [page, setPage] = useState(1);
-  const { data, error, loading } = useApi<Page<OrderBrief>>("/orders", {
+  const { data, error, loading, reload } = useApi<Page<OrderBrief>>("/orders", {
     query: { page, page_size: PAGE_SIZE },
   });
+  // Orders placed here as a guest join the account just after signing in: show them.
+  useEffect(() => {
+    window.addEventListener(ORDERS_CLAIMED_EVENT, reload);
+    return () => window.removeEventListener(ORDERS_CLAIMED_EVENT, reload);
+  }, [reload]);
 
   if (error) return <ErrorBox>{error.message}</ErrorBox>;
   if (loading && !data) return <Spinner />;

@@ -1,11 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 import { OrderHistory } from "@/components/OrderHistory";
 import { OrderItemsTable } from "@/components/OrderItemsTable";
 import { ErrorBox, Spinner, StatusBadge, SuccessBox } from "@/components/ui";
 import { api } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { PAYMENT_LABELS, dateTime } from "@/lib/format";
 import type { Order } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
@@ -28,7 +30,15 @@ export function CustomerOrder({
   const { data: order, error, reload } = useApi<Order>(path, { headers });
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const { user } = useAuth();
+  const router = useRouter();
+  // A guest's order that has since joined the customer's account opens there.
+  const joined = guestKey !== undefined && error?.status === 404 && !!user;
+  useEffect(() => {
+    if (joined) router.replace(`/account/orders/${id}`);
+  }, [joined, id, router]);
 
+  if (joined) return <Spinner />;
   if (error) return <ErrorBox>{error.status === 404 ? "Заказ не найден" : error.message}</ErrorBox>;
   if (!order) return <Spinner />;
 

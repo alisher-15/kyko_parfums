@@ -286,3 +286,58 @@ def test_orders_are_private(client, catalog, auth):
     assert client.get(f"/api/orders/{order['id']}", headers=other).status_code == 404
     assert client.post(f"/api/orders/{order['id']}/cancel", headers=other).status_code == 404
     assert client.get("/api/orders", headers=other).json()["total"] == 0
+
+
+def test_guest_orders_join_the_account_with_their_keys(client, catalog, auth, db):
+    items = [{"variant_id": catalog["coco50"].id, "quantity": 1}]
+    first = client.post("/api/orders", json={**CHECKOUT, "items": items}).json()
+    second = client.post("/api/orders", json={**CHECKOUT, "items": items}).json()
+    stranger = client.post("/api/orders", json={**CHECKOUT, "items": items}).json()
+    headers = auth()
+    assert client.get("/api/orders", headers=headers).json()["total"] == 0
+
+    # Only the orders whose keys this device holds; a wrong key claims nothing.
+    body = {
+        "orders": [
+            {"id": first["id"], "key": first["guest_key"]},
+            {"id": second["id"], "key": second["guest_key"]},
+            {"id": stranger["id"], "key": first["guest_key"]},
+        ]
+    }
+    r = client.post("/api/orders/claim", json=body, headers=headers)
+    assert r.status_code == 200, r.text
+    assert r.json() == {"claimed": sorted([first["id"], second["id"]])}
+    listed = client.get("/api/orders", headers=headers).json()
+    assert {o["id"] for o in listed["items"]} == {first["id"], second["id"]}
+    assert client.get(f"/api/orders/{first['id']}", headers=headers).status_code == 200
+    assert db.get(Order, stranger["id"]).user_id is None
+
+    # Once claimed, an order is the account's: another account can't take it with the key.
+    other = client.post("/api/orders/claim", json=body, headers=auth())
+    assert other.json() == {"claimed": []}
+    assert client.get("/api/orders", headers=headers).json()["total"] == 2
+
+    # The same phone or email at checkout is not proof: nothing joins without a key.
+    assert client.post("/api/orders/claim", json={"orders": []}, headers=headers).json() == {
+        "claimed": []
+    }
+    assert client.post("/api/orders/claim", json=body).status_code == 401
+
+
+def test_account_orders_are_never_claimed(client, catalog, auth, db):
+    items = [{"variant_id": catalog["coco50"].id, "quantity": 1}]
+    owner = auth()
+    mine = client.post("/api/orders", json={**CHECKOUT, "items": items}, headers=owner).json()
+    body = {"orders": [{"id": mine["id"], "key": guest_key(mine["id"])}]}
+    assert client.post("/api/orders/claim", json=body, headers=auth()).json() == {"claimed": []}
+    assert client.get(f"/api/orders/{mine['id']}", headers=owner).status_code == 200
+
+
+def test_staff_accounts_take_no_guest_orders(client, catalog, auth, db):
+    items = [{"variant_id": catalog["coco50"].id, "quantity": 1}]
+    placed = client.post("/api/orders", json={**CHECKOUT, "items": items}).json()
+    body = {"orders": [{"id": placed["id"], "key": placed["guest_key"]}]}
+    for role in (UserRole.admin, UserRole.cashier):
+        r = client.post("/api/orders/claim", json=body, headers=auth(role))
+        assert r.json() == {"claimed": []}
+    assert db.get(Order, placed["id"]).user_id is None

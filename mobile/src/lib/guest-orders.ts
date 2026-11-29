@@ -1,11 +1,14 @@
 import { useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
+import { api } from "./api";
 import { prefs } from "./storage";
 
 /**
  * Orders placed without an account, as on the website: the shop gives each a secret key
  * (`guest_key`), and whoever has it sees and can cancel the order (`/orders/guest/{id}` with the
- * «X-Order-Key» header). The app keeps them on this phone, so «Мои заказы» lists them.
+ * «X-Order-Key» header). The app keeps them on this phone, so «Мои заказы» lists them, and
+ * signing in or registering moves them into the account (`claimGuestOrders`): only the phone
+ * that placed an order holds its key, which proves it is this customer's.
  */
 export interface GuestOrder {
   id: number;
@@ -34,4 +37,28 @@ export function useGuestOrders(): GuestOrder[] {
     }, []),
   );
   return orders;
+}
+
+/**
+ * Signed in: this phone's guest orders join the account (`POST /orders/claim`), so the
+ * account's «Мои заказы» lists them. Returns how many joined; quiet on failure (tried again at
+ * the next start or sign-in).
+ */
+export async function claimGuestOrders(): Promise<number> {
+  const orders = await guestOrders();
+  if (!orders.length) return 0;
+  try {
+    const { claimed } = await api<{ claimed: number[] }>("/orders/claim", {
+      body: { orders: orders.map((o) => ({ id: o.id, key: o.key })) },
+    });
+    // Claimed, already someone's or no longer valid: either way nothing is left to do.
+    const sent = new Set(orders.map((o) => o.id));
+    await prefs.set(
+      KEY,
+      (await guestOrders()).filter((o) => !sent.has(o.id)),
+    );
+    return claimed.length;
+  } catch {
+    return 0;
+  }
 }

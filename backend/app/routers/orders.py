@@ -19,6 +19,7 @@ from app.models import (
     User,
     UserRole,
 )
+from app.permissions import STAFF
 from app.pricing import (
     Quote,
     QuoteItem,
@@ -30,6 +31,8 @@ from app.pricing import (
 from app.schemas.common import Page
 from app.schemas.orders import (
     CheckoutIn,
+    ClaimOrdersIn,
+    ClaimOrdersOut,
     OrderBrief,
     OrderOut,
     PlacedOrderOut,
@@ -306,6 +309,36 @@ def my_orders(
         for o, cnt, ret in rows
     ]
     return Page(items=items, total=total, page=page, page_size=page_size)
+
+
+@router.post("/orders/claim", response_model=ClaimOrdersOut)
+def claim_guest_orders(
+    data: ClaimOrdersIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
+    """Guest orders join the account the customer signs in to on the same device.
+
+    The device proves each one with the key of its link, which only the guest who placed the
+    order was given. The phone or email typed at checkout is never enough: nobody checks them,
+    so anyone registering with another person's number would see that person's orders.
+    Staff accounts take none: the owner trying the shop as a guest on their own phone keeps
+    those orders guests'.
+    """
+    ids = [o.id for o in data.orders if guest_key_is_good(o.id, o.key)]
+    if not ids or user.role in STAFF:
+        return ClaimOrdersOut(claimed=[])
+    orders = db.scalars(
+        select(Order)
+        .where(
+            Order.id.in_(ids),
+            Order.user_id.is_(None),
+            Order.channel == OrderChannel.online,
+        )
+        .with_for_update()
+    ).all()
+    for order in orders:
+        order.user_id = user.id
+    db.commit()
+    return ClaimOrdersOut(claimed=sorted(o.id for o in orders))
 
 
 def _load_order(db: Session, order_id: int, *where, lock: bool = False) -> Order:

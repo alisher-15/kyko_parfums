@@ -11,6 +11,8 @@ import {
   type ReactNode,
 } from "react";
 import { AUTH_EVENT, api, getTokens, setTokens } from "./api";
+import { claimGuestOrders } from "./guest-orders";
+import { isStaff } from "./staff";
 import type { TokenPair, User } from "./types";
 
 interface AuthState {
@@ -76,6 +78,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("storage", onStorage);
     };
   }, [refreshUser]);
+
+  // Signed in (or registered, or back with a saved session): orders this browser placed as a
+  // guest join the account, so «Мои заказы» lists them.
+  // Staff take none: the owner trying the shop as a guest keeps those orders guests'.
+  const claimer = user && !isStaff(user.role) ? user.id : undefined;
+  useEffect(() => {
+    if (claimer !== undefined) void claimGuestOrders();
+  }, [claimer]);
 
   const setSession = useCallback((pair: TokenPair) => {
     setTokens(pair);

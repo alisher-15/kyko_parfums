@@ -11,6 +11,7 @@ import { useAuth } from "@/lib/auth";
 import { useCart } from "@/lib/cart";
 import { TengeNote, useCurrency } from "@/lib/currency";
 import { formatPhone, volumeLabel } from "@/lib/format";
+import { rememberGuestOrder } from "@/lib/guest-orders";
 import type { Order, User } from "@/lib/types";
 import { useQuote } from "@/lib/use-quote";
 
@@ -127,6 +128,7 @@ function Checkout({ user }: { user: User | null }) {
       });
       clear();
       saveDraft(null);
+      if (order.guest_key) rememberGuestOrder(order.id, order.guest_key);
       router.push(
         order.guest_key
           ? `/orders/${order.id}?key=${encodeURIComponent(order.guest_key)}&created=1`

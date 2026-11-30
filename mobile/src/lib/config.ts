@@ -25,5 +25,8 @@ export function siteUrl(path: string): string {
 /** The privacy policy, a page of the website (the stores link to it too). */
 export const PRIVACY_URL = siteUrl("/privacy");
 
+/** «Контакты и помощь»: how to reach the shop, order, pay and get delivery (the stores' support page). */
+export const CONTACTS_URL = siteUrl("/contacts");
+
 /** The public offer: the terms of sale accepted at checkout. */
 export const OFFER_URL = siteUrl("/offer");

@@ -31,7 +31,7 @@ test.describe("Телефон", () => {
   test("витрина без горизонтального скролла и увеличения на полях", async ({ openPage }) => {
     const coco = (await api("GET", "/products?q=coco")).items[0];
     const m = await openPage(phone);
-    expect(await overflowing(m, ["/", "/catalog", `/products/${coco.id}`, "/cart", "/brands", "/login", "/register"])).toEqual(
+    expect(await overflowing(m, ["/", "/catalog", `/products/${coco.id}`, "/cart", "/brands", "/contacts", "/login", "/register"])).toEqual(
       [],
     );
   });

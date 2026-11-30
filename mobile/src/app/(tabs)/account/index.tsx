@@ -13,7 +13,7 @@ import { useTabBarInset } from "@/components/tab-stack";
 import { CurrencySwitch } from "@/components/currency-switch";
 import { Button, Card, Divider, Eyebrow, MenuRow, Muted, Title, Txt } from "@/components/ui";
 import { useAuth } from "@/lib/auth";
-import { PRIVACY_URL } from "@/lib/config";
+import { CONTACTS_URL, PRIVACY_URL } from "@/lib/config";
 import { CONTACTS } from "@/lib/contacts";
 import { useCurrency } from "@/lib/currency";
 import { ROLE_LABELS, longDate, tenge } from "@/lib/format";
@@ -119,6 +119,13 @@ export default function AccountScreen() {
           icon="pricetags-outline"
           title="Все бренды"
           onPress={() => router.push("/brands")}
+        />
+        <Divider style={{ marginLeft: 50 }} />
+        <MenuRow
+          icon="help-circle-outline"
+          title="Помощь и контакты"
+          subtitle="Заказ, оплата, доставка · 10:00–22:00"
+          onPress={() => Linking.openURL(CONTACTS_URL)}
         />
         {CONTACTS.map((c) => (
           <View key={c.kind}>

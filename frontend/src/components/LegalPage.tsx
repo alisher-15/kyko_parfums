@@ -12,12 +12,8 @@ export function SellerDetails() {
       <li>
         Продавец: <Detail value={SELLER.name} missing="наименование ИП или ТОО" />
       </li>
-      <li>
-        ИИН/БИН: <Detail value={SELLER.idNumber} missing="ИИН или БИН" />
-      </li>
-      <li>
-        Адрес: <Detail value={SELLER.address} missing="юридический адрес" />
-      </li>
+      {SELLER.idNumber && <li>ИИН/БИН: {SELLER.idNumber}</li>}
+      {SELLER.address && <li>Адрес: {SELLER.address}</li>}
       <li>
         Email: <Detail value={SELLER.email} missing="email" />, телефон:{" "}
         <Detail value={SELLER.phone} missing="телефон" />

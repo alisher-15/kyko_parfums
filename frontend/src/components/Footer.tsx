@@ -29,6 +29,7 @@ export function Footer() {
           <Link href="/categories">Категории</Link>
           <Link href="/brands">Бренды</Link>
           <Link href="/account/orders">Мои заказы</Link>
+          <Link href="/contacts">Контакты и помощь</Link>
           <Link href="/offer">Публичная оферта</Link>
           <Link href="/privacy">Политика конфиденциальности</Link>
         </div>

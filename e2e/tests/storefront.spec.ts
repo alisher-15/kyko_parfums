@@ -123,6 +123,21 @@ test.describe("Витрина для гостя", () => {
       await expect(page.getByText(/^Редакция от /)).toBeVisible();
       await page.goBack();
     }
+    // The seller's details have no highlighted gaps (the stores' reviewers open these pages).
+    await page.goto("/privacy");
+    await expect(page.getByText("Продавец: ИП КУКО")).toBeVisible();
+    await expect(page.locator("mark")).toHaveCount(0);
+    await page.goto("/offer");
+    await expect(page.locator("mark")).toHaveCount(0);
+  });
+
+  test("«Контакты и помощь»: страница поддержки из подвала", async ({ page }) => {
+    await page.goto("/");
+    await page.locator("footer").getByRole("link", { name: "Контакты и помощь" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Контакты и помощь" })).toBeVisible();
+    await expect(page.getByText("Отвечаем ежедневно с 10:00 до 22:00")).toBeVisible();
+    await expect(page.locator("main").getByRole("link", { name: "+7 747 484 81 94" })).toHaveAttribute("href", "https://wa.me/77474848194");
+    await expect(page.locator("main").getByRole("link", { name: "info@kyko.kz" })).toHaveAttribute("href", "mailto:info@kyko.kz");
   });
 
   test("«Поделиться» в карточке товара и ссылки, которые открывает приложение", async ({ page, context, request }) => {

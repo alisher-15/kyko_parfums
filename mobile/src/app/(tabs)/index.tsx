@@ -22,6 +22,7 @@ import { Stage } from "@/components/jewel";
 import { PromotionRail } from "@/components/shop";
 import { useTabBarInset } from "@/components/tab-stack";
 import { useApi } from "@/lib/queries";
+import { splashContentReady } from "@/lib/splash";
 import type { Brand, PromotionPublic } from "@/lib/types";
 import { colors } from "@/theme";
 
@@ -38,6 +39,12 @@ export default function HomeScreen() {
   const queryClient = useQueryClient();
   const [refreshing, setRefreshing] = useState(false);
   const focused = useIsFocused();
+  const bannersSettled = promotions.isSuccess || promotions.isError;
+
+  // The splash stays until the banners are here (lib/splash.ts).
+  useEffect(() => {
+    if (bannersSettled) splashContentReady();
+  }, [bannersSettled]);
 
   // Light status bar text over the velvet stage, dark again on the other screens.
   useEffect(() => {

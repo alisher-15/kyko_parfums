@@ -12,8 +12,7 @@ import {
 } from "@expo-google-fonts/manrope";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useFonts } from "expo-font";
-import { Stack } from "expo-router";
-import * as SplashScreen from "expo-splash-screen";
+import { Stack, usePathname } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
 import { View } from "react-native";
@@ -23,11 +22,10 @@ import { CartProvider } from "@/lib/cart";
 import { CurrencyProvider } from "@/lib/currency";
 import { FavoritesProvider } from "@/lib/favorites";
 import { askOnFirstLaunch, useNotificationTaps } from "@/lib/notifications";
+import { splashContentReady, splashSessionReady } from "@/lib/splash";
 import { useOtaUpdates } from "@/lib/updates";
 import { ApiError } from "@/lib/api";
 import { colors, fonts } from "@/theme";
-
-void SplashScreen.preventAutoHideAsync();
 
 function makeQueryClient() {
   return new QueryClient({
@@ -73,8 +71,15 @@ export default function RootLayout() {
 
 function Navigation() {
   const { ready } = useAuth();
+  const pathname = usePathname();
+  // The splash waits for the home screen's banners (lib/splash.ts); a link or a notification
+  // that opens another screen first doesn't wait.
   useEffect(() => {
-    if (ready) SplashScreen.hide();
+    if (!ready) return;
+    splashSessionReady();
+    if (pathname !== "/") splashContentReady();
+    // Only the first screen counts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready]);
   // A moment after the first screen shows, the phone asks about order notifications (once).
   useEffect(() => {
@@ -111,6 +116,8 @@ function Navigation() {
             contentStyle: { backgroundColor: colors.cream },
           }}
         />
+        {/* The search: opens from the home screen's field with the keyboard up. */}
+        <Stack.Screen name="search" options={{ headerShown: false, animation: "fade" }} />
         <Stack.Screen name="collection" options={{ title: "Каталог" }} />
         <Stack.Screen name="categories" options={{ title: "Категории" }} />
         <Stack.Screen name="brands" options={{ title: "Бренды" }} />

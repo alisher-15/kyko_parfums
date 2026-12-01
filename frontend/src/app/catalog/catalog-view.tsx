@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 import { FilterIcon } from "@/components/icons";
 import { ProductCard } from "@/components/ProductCard";
 import { Empty, ErrorBox, Pagination, Spinner } from "@/components/ui";
-import { track } from "@/lib/analytics";
+import { trackSearch } from "@/lib/analytics";
 import { useAuth } from "@/lib/auth";
 import { childrenOf, pathOf, useCategories } from "@/lib/categories";
 import { CURRENCY, GENDER_LABELS, dayMonth, money, percentOff, plural } from "@/lib/format";
@@ -62,7 +62,7 @@ export function CatalogView() {
     const q = query.q?.trim();
     if (!q || found === null || (query.page ?? 1) > 1 || searched.current === q) return;
     searched.current = q;
-    track({ kind: "search", query: q, results: found });
+    trackSearch(q, found);
   }, [query.q, query.page, found]);
   // Within a section the filters offer only what it has (no «Для кого» for most cosmetics).
   const filters = useApi<Filters>("/filters", {

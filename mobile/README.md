@@ -150,6 +150,7 @@ src/
     admin/              # разделы админки: overview, pos, orders/, receipts/, counts/, products/, …
     product/[id].tsx    # карточка товара
     collection.tsx      # часть каталога: бренд, акция, новинки
+    search.tsx          # поиск с подсказками: «Вы искали», бренды, товары, WhatsApp
     checkout.tsx, orders/, login.tsx, register.tsx, profile.tsx, wholesale.tsx, …
   components/           # ui (кнопки, поля, карточки), product, catalog, shop
     admin/              # сканер (поле + камера), формы и панели админки
@@ -163,6 +164,8 @@ src/
     types.ts, format.ts # те же типы и тексты, что на сайте
     admin-types.ts      # типы админского API (как в frontend/src/lib/types.ts)
     staff.ts            # роли сотрудников и их разделы
+    search.ts           # подсказки поиска и «Вы искали»
+    splash.ts           # заставка держится, пока не загрузятся баннеры главной (0,8–2,5 с)
     files.ts            # фото и Excel с телефона, «Поделиться» скачанным файлом
   theme.ts              # цвета и шрифты сайта
 ```

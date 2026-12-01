@@ -1,8 +1,7 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { useEffect, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
+import { useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { PRODUCT_RAIL_ITEM, RAIL_ITEM, Rail } from "@/components/Carousel";
 import { SearchIcon, TelegramIcon, WhatsAppIcon } from "@/components/icons";
 import { ProductCard } from "@/components/ProductCard";
@@ -102,28 +101,20 @@ function ProductRail({
   );
 }
 
-/** The search field on phones, where the header has no room for one. */
+/** The search field on phones, where the header has no room for one: it opens the search screen. */
 export function HomeSearch() {
-  const router = useRouter();
-  const [q, setQ] = useState("");
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    router.push(q.trim() ? `/catalog?q=${encodeURIComponent(q.trim())}` : "/catalog");
-  };
   return (
-    <form onSubmit={submit} role="search" className="px-4 pt-3 lg:hidden">
-      <label className="flex h-11 items-center gap-2 rounded-md border border-line bg-white px-4">
+    <div className="px-4 pt-3 lg:hidden">
+      <Link
+        href="/search"
+        role="search"
+        aria-label="Поиск по аромату или бренду"
+        className="flex h-11 items-center gap-2 rounded-md border border-line bg-white px-4 text-stone-400"
+      >
         <SearchIcon width={18} height={18} className="shrink-0 text-muted" />
-        <input
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Поиск по аромату или бренду"
-          aria-label="Поиск по аромату или бренду"
-          className="w-full bg-transparent outline-none placeholder:text-stone-400"
-          enterKeyHint="search"
-        />
-      </label>
-    </form>
+        Поиск по аромату или бренду
+      </Link>
+    </div>
   );
 }
 
@@ -316,11 +307,13 @@ function readTileCount(): number {
 }
 const noSubscribe = () => () => {};
 
+const longestWord = (text: string) => Math.max(...text.split(/\s+/).map((w) => w.length));
+
 /**
  * A way into the catalog with its count and a picture: the section's own, else a photo of its
  * most popular product.
  */
-function EntryTile({ tile, data }: { tile: StartTile; data: Page<ProductListItem> }) {
+function EntryTile({ tile, data, small }: { tile: StartTile; data: Page<ProductListItem>; small: boolean }) {
   const image = tile.image || data.items[0]?.image_url;
   return (
     <Link
@@ -329,7 +322,15 @@ function EntryTile({ tile, data }: { tile: StartTile; data: Page<ProductListItem
         tile.dark ? "bg-nacre hover:bg-[#e3bfb3]" : "bg-white hover:bg-pearl"
       }`}
     >
-      <span className="relative z-10 block font-serif text-base leading-tight font-semibold md:text-xl">{tile.title}</span>
+      {/* A long word («Аксессуары») would break in a phone's narrow tile: then the whole grid is a
+          size smaller, so the tiles stay alike. */}
+      <span
+        className={`relative z-10 block font-serif leading-tight font-semibold ${
+          small ? "text-sm md:text-lg" : "text-base md:text-xl"
+        }`}
+      >
+        {tile.title}
+      </span>
       <span className="relative z-10 mt-0.5 block text-[11px] text-muted md:text-xs">
         {tile.note ? tile.note(data.total) : `${data.total} ${plural(data.total, "аромат", "аромата", "ароматов")}`}
       </span>
@@ -385,6 +386,7 @@ export function HomeStart() {
         return data && data.total > 0 ? [{ tile, data }] : [];
       })
     : null;
+  const small = !!shown?.some(({ tile }) => longestWord(tile.title) >= 10);
   const count = shown?.length;
   useEffect(() => {
     if (count === undefined) return;
@@ -410,7 +412,7 @@ export function HomeStart() {
         </div>
         <nav aria-label="С чего начнём" aria-busy={!shown} className="grid grid-cols-3 gap-2 md:grid-cols-6 md:gap-3">
           {shown
-            ? shown.map(({ tile, data }) => <EntryTile key={tile.key} tile={tile} data={data} />)
+            ? shown.map(({ tile, data }) => <EntryTile key={tile.key} tile={tile} data={data} small={small} />)
             : Array.from({ length: placeholders }, (_, i) => (
                 <div key={i} aria-hidden className="aspect-square animate-pulse rounded-md bg-white/15" />
               ))}

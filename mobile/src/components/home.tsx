@@ -13,6 +13,7 @@ import {
   Text,
   View,
   useWindowDimensions,
+  type TextStyle,
 } from "react-native";
 import { useAuth } from "@/lib/auth";
 import { childrenOf, openCategory, useCategories } from "@/lib/categories";
@@ -183,6 +184,23 @@ const tileRequests = (tiles: StartTile[]) =>
 const TILES_KEY = "kyko.start-tiles";
 const DEFAULT_TILES = 6;
 
+// Cormorant's widest letters (ю, м, ы) take about 0.55 of the font size.
+const SERIF_LETTER = 0.56;
+
+/**
+ * The tiles' title size, one for the whole grid: 18 pt, smaller when the longest word
+ * («Аксессуары», «Косметички») would not fit a tile's width and break in the middle. The phone's
+ * larger text setting counts too.
+ */
+function titleFit(titles: string[], width: number, fontScale: number) {
+  const longest = Math.max(1, ...titles.flatMap((t) => t.split(/\s+/).map((w) => w.length)));
+  const fontSize = Math.max(
+    12,
+    Math.min(18, Math.floor(width / (longest * SERIF_LETTER * fontScale))),
+  );
+  return { fontSize, lineHeight: Math.round(fontSize * 1.12) };
+}
+
 /**
  * A way into the catalog with its count and a picture: the section's own, else a photo of its
  * most popular product.
@@ -191,11 +209,13 @@ function EntryTile({
   tile,
   data,
   size,
+  titleStyle,
 }: {
   tile: StartTile;
   data: Page<ProductListItem>;
   /** The tile's side in points: the grid works it out from the screen's width. */
   size: number;
+  titleStyle: TextStyle;
 }) {
   const image = assetUrl(tile.image || data.items[0]?.image_url);
   return (
@@ -210,7 +230,7 @@ function EntryTile({
         pressed && { opacity: 0.8 },
       ]}
     >
-      <Text style={styles.entryTitle}>{tile.title}</Text>
+      <Text style={[styles.entryTitle, titleStyle]}>{tile.title}</Text>
       <Text style={styles.entryNote}>
         {tile.note
           ? tile.note(data.total)
@@ -238,7 +258,7 @@ function EntryTile({
  * products is left out), with as many placeholders as it had tiles last time until then.
  */
 export function StartGrid() {
-  const { width } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
   const categories = useCategories();
   // Without the sections (an error), the block still shows its own tiles.
   const tree = categories.data ?? (categories.isError ? [] : undefined);
@@ -285,6 +305,8 @@ export function StartGrid() {
   // Rounded down, and a point spare, so the last tile of a row never wraps.
   const size = Math.floor((inner - (cols - 1) * TILE_GAP - 1) / cols);
   const placeholders = Math.min(Math.max(remembered ?? DEFAULT_TILES, 1), 24);
+  // The tile's padding on each side is 10.
+  const titleStyle = titleFit(shown?.map(({ tile }) => tile.title) ?? [], size - 20, fontScale);
   return (
     <LinearGradient colors={[colors.deep, colors.velvet]} style={styles.start} testID="start-grid">
       <View style={styles.startHead}>
@@ -296,7 +318,13 @@ export function StartGrid() {
       <View style={styles.grid} accessibilityState={{ busy: !shown }}>
         {shown
           ? shown.map(({ tile, data }) => (
-              <EntryTile key={tile.key} tile={tile} data={data} size={size} />
+              <EntryTile
+                key={tile.key}
+                tile={tile}
+                data={data}
+                size={size}
+                titleStyle={titleStyle}
+              />
             ))
           : Array.from({ length: placeholders }, (_, i) => (
               <View

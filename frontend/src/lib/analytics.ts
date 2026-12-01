@@ -57,6 +57,20 @@ function flush(keepalive = false): void {
   }).catch(() => {});
 }
 
+// Searches counted lately, so one query typed in the search screen and then opened in the
+// catalog counts once.
+const searched = new Map<string, number>();
+
+/** A search the shopper settled on (a suggestion tapped, «Найти», or a pause on the results). */
+export function trackSearch(query: string, results: number): void {
+  const key = query.trim().toLowerCase();
+  if (!key) return;
+  const now = Date.now();
+  if (now - (searched.get(key) ?? 0) < 60_000) return;
+  searched.set(key, now);
+  track({ kind: "search", query: query.trim(), results });
+}
+
 export function track(event: Event): void {
   if (staff || typeof window === "undefined") return;
   queue.push(event);

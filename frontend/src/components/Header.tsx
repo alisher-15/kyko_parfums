@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
+import { SearchPanel } from "@/components/SearchPanel";
 import { useAuth } from "@/lib/auth";
 import { useCart } from "@/lib/cart";
 import { CurrencySwitch } from "@/lib/currency";
@@ -10,6 +11,7 @@ import { ROLE_LABELS } from "@/lib/format";
 import { isStaff, staffHome } from "@/lib/staff";
 import { BagIcon, CloseIcon, MenuIcon, SearchIcon, UserIcon } from "./icons";
 import { photo } from "@/lib/images";
+import { commitSearch, useCommitOnPause, useSuggestions } from "@/lib/search";
 
 const NAV = [
   { href: "/catalog", label: "Каталог" },
@@ -28,12 +30,19 @@ export function Header() {
   const pathname = usePathname();
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
+  // The dropdown of suggestions under the header's field (computers and tablets).
+  const [suggesting, setSuggesting] = useState(false);
+  const searchBox = useRef<HTMLFormElement>(null);
+  const suggestions = useSuggestions(suggesting ? q : "");
+  useCommitOnPause(suggestions);
 
   if (pathname.startsWith("/admin")) return null;
 
   const onSearch = (e: FormEvent) => {
     e.preventDefault();
     setOpen(false);
+    setSuggesting(false);
+    if (q.trim()) commitSearch(q, null);
     router.push(q.trim() ? `/catalog?q=${encodeURIComponent(q.trim())}` : "/catalog");
   };
 
@@ -71,16 +80,47 @@ export function Header() {
           ))}
         </nav>
 
-        <form onSubmit={onSearch} className="ml-auto hidden max-w-xs flex-1 md:block">
+        <form
+          ref={searchBox}
+          onSubmit={onSearch}
+          role="search"
+          className="relative ml-auto hidden max-w-xs flex-1 md:block"
+          onBlur={(e) => {
+            if (!searchBox.current?.contains(e.relatedTarget as Node | null)) setSuggesting(false);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setSuggesting(false);
+          }}
+        >
           <label className="relative block">
             <SearchIcon className="absolute top-1/2 left-3 -translate-y-1/2 text-nacre" />
             <input
               value={q}
-              onChange={(e) => setQ(e.target.value)}
+              onChange={(e) => {
+                setQ(e.target.value);
+                setSuggesting(true);
+              }}
+              onFocus={() => setSuggesting(true)}
               placeholder="Поиск по аромату или бренду"
+              autoComplete="off"
               className="w-full rounded-md border border-nacre/40 bg-white/10 py-2 pr-3 pl-10 text-sm text-white outline-none placeholder:text-nacre-muted focus:border-nacre"
             />
           </label>
+          {suggesting && (
+            // tabIndex: a click anywhere in it keeps the focus inside the form (Safari doesn't
+            // focus a clicked button), so the dropdown stays until the click lands.
+            <div
+              tabIndex={-1}
+              className="absolute top-full right-0 z-40 mt-2 max-h-[70vh] w-[26rem] max-w-[90vw] overflow-y-auto rounded-md border border-line bg-cream text-ink shadow-xl outline-none"
+            >
+              <SearchPanel
+                text={q}
+                suggestions={suggestions}
+                onPickQuery={setQ}
+                onPick={() => setSuggesting(false)}
+              />
+            </div>
+          )}
         </form>
 
         <div className="ml-auto flex items-center gap-1 md:ml-0">
@@ -121,14 +161,14 @@ export function Header() {
 
       {open && (
         <div className="border-t border-white/15 px-4 pb-4 lg:hidden">
-          <form onSubmit={onSearch} className="mt-3 md:hidden">
-            <input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Поиск по аромату или бренду"
-              className="w-full rounded-md border border-nacre/40 bg-white/10 px-3 py-2 text-sm text-white outline-none placeholder:text-nacre-muted focus:border-nacre"
-            />
-          </form>
+          <Link
+            href="/search"
+            onClick={() => setOpen(false)}
+            className="mt-3 flex items-center gap-2 rounded-md border border-nacre/40 bg-white/10 px-3 py-2 text-sm text-nacre-muted md:hidden"
+          >
+            <SearchIcon width={16} height={16} />
+            Поиск по аромату или бренду
+          </Link>
           <nav aria-label="Меню" className="mt-2 flex flex-col text-sm font-medium">
             {NAV.map((n) => (
               <Link key={n.href} href={n.href} onClick={() => setOpen(false)} className="py-2">

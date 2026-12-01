@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { AUTH_EVENT, api, getTokens, setTokens } from "./api";
+import { setAnalyticsStaff } from "./analytics";
 import { claimGuestOrders } from "./guest-orders";
 import { isStaff } from "./staff";
 import type { TokenPair, User } from "./types";
@@ -81,6 +82,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Signed in (or registered, or back with a saved session): orders this browser placed as a
   // guest join the account, so «Мои заказы» lists them.
+  // The shop's own statistics leave staff out.
+  const staffRole = isStaff(user?.role);
+  useEffect(() => setAnalyticsStaff(staffRole), [staffRole]);
+
   // Staff take none: the owner trying the shop as a guest keeps those orders guests'.
   const claimer = user && !isStaff(user.role) ? user.id : undefined;
   useEffect(() => {

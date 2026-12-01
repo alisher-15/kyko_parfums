@@ -21,6 +21,7 @@ import { chipsFor, childrenOf, useCategories } from "@/lib/categories";
 import { useApi, useProducts, type ProductFilters } from "@/lib/queries";
 import { GENDER_LABELS, SORT_LABELS, plural } from "@/lib/format";
 import type { Filters, Gender, ProductSort } from "@/lib/types";
+import { track } from "@/lib/analytics";
 import { colors, fonts, radius } from "@/theme";
 import { ProductCard } from "./product";
 import { Button, Chip, EmptyState, ErrorState, Field, Loader, Muted, Title, Txt } from "./ui";
@@ -110,6 +111,19 @@ export function CatalogView({
   const products = useProducts(filters);
   const items = useMemo(() => products.data?.pages.flatMap((p) => p.items) ?? [], [products.data]);
   const total = products.data?.pages[0]?.total;
+  // The shop's own statistics: a search once the customer stopped typing and the list came,
+  // with what it found (only similar products count as nothing found).
+  const first = products.data?.pages[0];
+  const found = first && !products.isPlaceholderData ? (first.similar ? 0 : first.total) : null;
+  const searched = useRef<string | null>(null);
+  useEffect(() => {
+    if (!q || found === null || searched.current === q) return;
+    const t = setTimeout(() => {
+      searched.current = q;
+      track({ kind: "search", query: q, results: found });
+    }, 1500);
+    return () => clearTimeout(t);
+  }, [q, found]);
   const active = countFilters(chosen);
 
   let body: ReactNode = null;

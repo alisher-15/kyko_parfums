@@ -18,6 +18,11 @@ export interface Page<T> {
   page_size: number;
 }
 
+/** The catalog: when no product has the searched words, the closest ones, marked `similar`. */
+export interface ProductPage extends Page<ProductListItem> {
+  similar?: boolean;
+}
+
 export interface User {
   id: number;
   email: string;

@@ -8,6 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { track } from "./analytics";
 import { prefs } from "./storage";
 
 const CART_KEY = "kyko.cart";
@@ -63,6 +64,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const add = useCallback<CartState["add"]>(
     (item, quantity = 1) => {
+      track({ kind: "cart", product_id: item.productId });
       const prev = current.current;
       const existing = prev.find((i) => i.variantId === item.variantId);
       write(

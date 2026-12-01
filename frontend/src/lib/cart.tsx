@@ -8,6 +8,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { track } from "./analytics";
 
 const CART_KEY = "kyko.cart";
 
@@ -93,6 +94,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const ready = useSyncExternalStore(noopSubscribe, () => true, () => false);
 
   const add = useCallback<CartState["add"]>((item, quantity = 1) => {
+    track({ kind: "cart", product_id: item.productId });
     const prev = getSnapshot();
     const existing = prev.find((i) => i.variantId === item.variantId);
     write(

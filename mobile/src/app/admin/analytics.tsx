@@ -1,0 +1,194 @@
+import { router } from "expo-router";
+import { useState } from "react";
+import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
+import { AdminScreen, Block, KV } from "@/components/admin/kit";
+import { Chip, ErrorState, Loader, Muted, Txt } from "@/components/ui";
+import type { Analytics, SearchStat } from "@/lib/admin-types";
+import { plural } from "@/lib/format";
+import { useApi } from "@/lib/queries";
+import { colors, fonts, radius } from "@/theme";
+
+const PERIODS = [7, 30, 90] as const;
+const PLATFORMS: Record<string, string> = { web: "Сайт", ios: "iPhone", android: "Android" };
+
+/**
+ * «Аналитика», as on the website: what shoppers looked at, searched for and didn't find, on the
+ * site and in the app (backend services/analytics.py). Anonymous; staff are left out.
+ */
+export default function AnalyticsScreen() {
+  return (
+    <AdminScreen title="Аналитика" area={null}>
+      <Report />
+    </AdminScreen>
+  );
+}
+
+function Report() {
+  const [days, setDays] = useState<number>(30);
+  const report = useApi<Analytics>("/admin/analytics", { days });
+  const d = report.data;
+
+  return (
+    <ScrollView
+      contentContainerStyle={{ padding: 16, gap: 14 }}
+      refreshControl={
+        <RefreshControl
+          refreshing={report.isRefetching}
+          onRefresh={() => void report.refetch()}
+          tintColor={colors.gold}
+        />
+      }
+    >
+      <View style={{ flexDirection: "row", gap: 8 }} accessibilityLabel="Период">
+        {PERIODS.map((p) => (
+          <Chip
+            key={p}
+            label={`${p} ${plural(p, "день", "дня", "дней")}`}
+            active={days === p}
+            onPress={() => setDays(p)}
+          />
+        ))}
+      </View>
+
+      {report.error && !d ? (
+        <ErrorState message={report.error.message} onRetry={() => void report.refetch()} />
+      ) : !d ? (
+        <Loader />
+      ) : (
+        <>
+          <View style={styles.grid}>
+            <Tile label="Посетители" value={d.devices} hint="Разные устройства" />
+            <Tile label="Просмотры товаров" value={d.views} />
+            <Tile label="Поиски" value={d.searches} />
+            <Tile label="В корзину" value={d.carts} />
+            <Tile label="Заказы с сайта и приложения" value={d.orders} />
+          </View>
+
+          <Block title="По дням">
+            <Muted style={{ fontSize: 13 }}>
+              {d.platforms.length
+                ? d.platforms
+                    .map((p) => `${PLATFORMS[p.platform] ?? p.platform}: ${p.devices}`)
+                    .join(" · ")
+                : "Пока никто не заходил"}
+            </Muted>
+            {d.daily.length > 0 && <Bars daily={d.daily} />}
+          </Block>
+
+          <Block title="Что смотрят">
+            {d.top_products.length === 0 ? (
+              <Muted>Пока нет просмотров.</Muted>
+            ) : (
+              d.top_products.map((p) => (
+                <Pressable
+                  key={p.product_id}
+                  accessibilityRole="link"
+                  onPress={() =>
+                    router.push({ pathname: "/admin/products/[id]", params: { id: p.product_id } })
+                  }
+                  style={styles.row}
+                >
+                  <Txt numberOfLines={2} style={{ fontFamily: fonts.sansSemi }}>
+                    <Txt style={{ color: colors.muted }}>{p.brand}</Txt> {p.name}
+                  </Txt>
+                  <Muted style={{ fontSize: 12 }}>
+                    {p.views} просм. · {p.devices} чел. · в корзину {p.carts} · заказано {p.ordered}{" "}
+                    шт.
+                  </Muted>
+                </Pressable>
+              ))
+            )}
+          </Block>
+
+          <Searches title="Что ищут" rows={d.top_searches} empty="Пока никто не искал." />
+          <Searches
+            title="Искали, но не нашли"
+            rows={d.not_found}
+            empty="Всё, что искали, нашлось."
+            hint="Нет в каталоге или названо иначе: что закупить или как ещё назвать товар."
+          />
+        </>
+      )}
+    </ScrollView>
+  );
+}
+
+function Tile({ label, value, hint }: { label: string; value: number; hint?: string }) {
+  return (
+    <View style={styles.tile}>
+      <Muted style={styles.tileLabel}>{label}</Muted>
+      <Txt style={styles.tileValue} numberOfLines={1} adjustsFontSizeToFit>
+        {value.toLocaleString("ru-RU")}
+      </Txt>
+      {hint && <Muted style={{ fontSize: 11 }}>{hint}</Muted>}
+    </View>
+  );
+}
+
+function Bars({ daily }: { daily: Analytics["daily"] }) {
+  const peak = Math.max(1, ...daily.map((d) => d.devices));
+  return (
+    <View style={styles.bars} accessibilityLabel="Посетители по дням">
+      {daily.map((d) => (
+        <View
+          key={d.day}
+          style={[styles.bar, { height: `${Math.max(4, (d.devices / peak) * 100)}%` }]}
+        />
+      ))}
+    </View>
+  );
+}
+
+function Searches({
+  title,
+  rows,
+  empty,
+  hint,
+}: {
+  title: string;
+  rows: SearchStat[];
+  empty: string;
+  hint?: string;
+}) {
+  return (
+    <Block title={title}>
+      {hint && <Muted style={{ fontSize: 13 }}>{hint}</Muted>}
+      {rows.length === 0 ? (
+        <Muted>{empty}</Muted>
+      ) : (
+        rows.map((s) => (
+          <KV
+            key={s.query}
+            label={s.query}
+            value={`${s.searches} раз · ${s.devices} чел. · нашлось ${s.results}`}
+          />
+        ))
+      )}
+    </Block>
+  );
+}
+
+const styles = StyleSheet.create({
+  grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  tile: {
+    flexBasis: "47%",
+    flexGrow: 1,
+    backgroundColor: colors.white,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.line,
+    padding: 14,
+    gap: 4,
+  },
+  tileLabel: { fontSize: 11, textTransform: "uppercase", letterSpacing: 0.6 },
+  tileValue: { fontFamily: fonts.sansBold, fontSize: 24, color: colors.ink },
+  bars: { flexDirection: "row", alignItems: "flex-end", gap: 2, height: 90 },
+  bar: {
+    flex: 1,
+    backgroundColor: colors.gold,
+    opacity: 0.7,
+    borderTopLeftRadius: 3,
+    borderTopRightRadius: 3,
+  },
+  row: { gap: 2, paddingVertical: 4 },
+});

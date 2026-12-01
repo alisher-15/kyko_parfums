@@ -1,0 +1,170 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import { AdminHeader } from "@/components/admin/AdminHeader";
+import { ErrorBox, Spinner } from "@/components/ui";
+import { plural } from "@/lib/format";
+import type { Analytics, SearchStat } from "@/lib/types";
+import { useApi } from "@/lib/use-api";
+
+const PERIODS = [7, 30, 90] as const;
+const PLATFORMS: Record<string, string> = { web: "Сайт", ios: "iPhone", android: "Android" };
+
+function Tile({ label, value, hint }: { label: string; value: number; hint?: string }) {
+  return (
+    <div className="card p-5">
+      <div className="text-xs font-semibold tracking-wide text-muted uppercase">{label}</div>
+      <div className="mt-2 text-3xl font-bold">{value.toLocaleString("ru-RU")}</div>
+      {hint && <div className="mt-1 text-xs text-muted">{hint}</div>}
+    </div>
+  );
+}
+
+function Searches({ title, rows, empty, hint }: { title: string; rows: SearchStat[]; empty: string; hint?: string }) {
+  return (
+    <section className="card p-5">
+      <h2 className="font-serif text-2xl font-semibold">{title}</h2>
+      {hint && <p className="mt-1 text-sm text-muted">{hint}</p>}
+      {rows.length === 0 ? (
+        <p className="mt-3 text-sm text-muted">{empty}</p>
+      ) : (
+        <table className="table-base mt-3">
+          <thead>
+            <tr>
+              <th>Запрос</th>
+              <th className="text-right">Раз</th>
+              <th className="text-right">Людей</th>
+              <th className="text-right">Нашлось</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((s) => (
+              <tr key={s.query}>
+                <td>
+                  <Link href={`/catalog?q=${encodeURIComponent(s.query)}`} className="hover:underline">
+                    {s.query}
+                  </Link>
+                </td>
+                <td className="text-right">{s.searches}</td>
+                <td className="text-right">{s.devices}</td>
+                <td className="text-right">{s.results}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
+/**
+ * «Аналитика»: what shoppers looked at, searched for and didn't find, on the site and in the
+ * app (backend services/analytics.py). Anonymous; staff are left out.
+ */
+export default function AnalyticsPage() {
+  const [days, setDays] = useState<number>(30);
+  const { data, error } = useApi<Analytics>("/admin/analytics", { query: { days } });
+  const peak = Math.max(1, ...(data?.daily.map((d) => d.devices) ?? [1]));
+
+  return (
+    <>
+      <AdminHeader
+        title="Аналитика"
+        actions={
+          <div className="flex gap-1" role="group" aria-label="Период">
+            {PERIODS.map((p) => (
+              <button
+                key={p}
+                type="button"
+                aria-pressed={days === p}
+                onClick={() => setDays(p)}
+                className={`btn btn-sm ${days === p ? "btn-primary" : "btn-outline"}`}
+              >
+                {p} {plural(p, "день", "дня", "дней")}
+              </button>
+            ))}
+          </div>
+        }
+      />
+      {error && <ErrorBox>{error.message}</ErrorBox>}
+      {!data && !error && <Spinner />}
+      {data && (
+        <div className="space-y-6">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+            <Tile label="Посетители" value={data.devices} hint="Разные устройства" />
+            <Tile label="Просмотры товаров" value={data.views} />
+            <Tile label="Поиски" value={data.searches} />
+            <Tile label="В корзину" value={data.carts} />
+            <Tile label="Заказы с сайта и приложения" value={data.orders} />
+          </div>
+
+          <section className="card p-5">
+            <h2 className="font-serif text-2xl font-semibold">По дням</h2>
+            <p className="mt-1 text-sm text-muted">
+              {data.platforms.length
+                ? data.platforms.map((p) => `${PLATFORMS[p.platform] ?? p.platform}: ${p.devices}`).join(" · ")
+                : "Пока никто не заходил"}
+            </p>
+            {data.daily.length > 0 && (
+              <div className="mt-4 flex h-32 items-end gap-1" aria-label="Посетители по дням">
+                {data.daily.map((d) => (
+                  <div
+                    key={d.day}
+                    title={`${d.day}: ${d.devices} посетит., ${d.views} просмотров`}
+                    className="flex-1 rounded-t bg-gold/70"
+                    style={{ height: `${Math.max(4, (d.devices / peak) * 100)}%` }}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="card overflow-x-auto p-5">
+            <h2 className="font-serif text-2xl font-semibold">Что смотрят</h2>
+            {data.top_products.length === 0 ? (
+              <p className="mt-3 text-sm text-muted">Пока нет просмотров.</p>
+            ) : (
+              <table className="table-base mt-3">
+                <thead>
+                  <tr>
+                    <th>Товар</th>
+                    <th className="text-right">Просмотры</th>
+                    <th className="text-right">Людей</th>
+                    <th className="text-right">В корзину</th>
+                    <th className="text-right">Заказано, шт.</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.top_products.map((p) => (
+                    <tr key={p.product_id}>
+                      <td>
+                        <Link href={`/admin/products/${p.product_id}`} className="hover:underline">
+                          <span className="text-muted">{p.brand}</span> {p.name}
+                        </Link>
+                      </td>
+                      <td className="text-right">{p.views}</td>
+                      <td className="text-right">{p.devices}</td>
+                      <td className="text-right">{p.carts}</td>
+                      <td className="text-right">{p.ordered}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </section>
+
+          <div className="grid gap-6 lg:grid-cols-2">
+            <Searches title="Что ищут" rows={data.top_searches} empty="Пока никто не искал." />
+            <Searches
+              title="Искали, но не нашли"
+              rows={data.not_found}
+              empty="Всё, что искали, нашлось."
+              hint="Нет в каталоге или названо иначе: что закупить или как ещё назвать товар."
+            />
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

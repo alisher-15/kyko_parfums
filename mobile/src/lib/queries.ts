@@ -8,7 +8,7 @@ import {
 import { api, type Query } from "./api";
 import { useAuth } from "./auth";
 import type { CartItem } from "./cart";
-import type { Page, ProductListItem, ProductSort, Quote } from "./types";
+import type { Page, ProductPage, ProductSort, Quote } from "./types";
 
 /**
  * A GET request through React Query. It waits until the saved session is read, so the first
@@ -81,7 +81,7 @@ export function useProducts(filters: ProductFilters) {
   return useInfiniteQuery({
     queryKey: ["/products", "infinite", filters],
     queryFn: ({ pageParam }) =>
-      api<Page<ProductListItem>>("/products", {
+      api<ProductPage>("/products", {
         query: { ...filters, page: pageParam, page_size: PAGE_SIZE },
       }),
     initialPageParam: 1,

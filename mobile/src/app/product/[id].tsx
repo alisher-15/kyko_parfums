@@ -47,6 +47,7 @@ import {
 } from "@/lib/format";
 import { useApi } from "@/lib/queries";
 import { rememberViewed } from "@/lib/recent";
+import { track } from "@/lib/analytics";
 import { useShopping } from "@/lib/shopping";
 import type { PricingRules, ProductDetail, VariantPublic } from "@/lib/types";
 import { colors, fonts, radius, type } from "@/theme";
@@ -59,7 +60,10 @@ export default function ProductScreen() {
   // For «Вы смотрели» on the home screen: only a product the shop could show.
   const shownId = product.data?.id;
   useEffect(() => {
-    if (shownId) rememberViewed(shownId);
+    if (shownId) {
+      rememberViewed(shownId);
+      track({ kind: "view", product_id: shownId });
+    }
   }, [shownId]);
   const rules = useApi<PricingRules>("/pricing/rules");
   const favorites = useFavorites();

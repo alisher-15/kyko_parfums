@@ -5,6 +5,7 @@ import { Alert, KeyboardAvoidingView, Platform, ScrollView, View } from "react-n
 import { Button, EmptyState, Field, Muted, Notice, Txt } from "@/components/ui";
 import { api, errorText } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { clearBiometricLogin } from "@/lib/biometrics";
 import { colors, fonts } from "@/theme";
 
 const WHAT_HAPPENS = [
@@ -42,6 +43,7 @@ export default function DeleteAccountScreen() {
     setError(null);
     try {
       await api("/me/delete", { body: { password } });
+      await clearBiometricLogin();
       await logout();
       setDone(true);
     } catch (err) {

@@ -1,3 +1,4 @@
+import hashlib
 import secrets
 from datetime import UTC, datetime, timedelta
 from math import ceil
@@ -11,12 +12,15 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db import get_db
 from app.deps import get_current_user
-from app.models import PasswordResetToken, PushToken, User, UserRole
+from app.models import DeviceLogin, PasswordResetToken, PushToken, User, UserRole
 from app.permissions import STAFF
 from app.pricing import next_role
 from app.schemas.auth import (
     ChangePasswordIn,
     DeleteAccountIn,
+    DeviceLoginIn,
+    DeviceLoginOut,
+    DeviceSecretIn,
     ForgotPasswordIn,
     LoginIn,
     ProfileUpdate,
@@ -258,6 +262,7 @@ def delete_me(
 
     db.execute(delete(PasswordResetToken).where(PasswordResetToken.user_id == user.id))
     db.execute(delete(PushToken).where(PushToken.user_id == user.id))
+    db.execute(delete(DeviceLogin).where(DeviceLogin.user_id == user.id))
     user.email = f"deleted-{user.id}@deleted.invalid"
     user.password_hash = hash_password(secrets.token_urlsafe(32))
     user.full_name = None
@@ -300,5 +305,80 @@ def forget_push_token(data: PushTokenForgetIn, db: Session = Depends(get_db)):
     """On logout the app stops this phone's notifications. No session needed: it may already
     have expired, and the token itself is known only to the phone."""
     db.execute(delete(PushToken).where(PushToken.token == data.token))
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# ---------- Signing in by Face ID or a fingerprint in the app ----------
+
+# A phone or two per customer is normal; more than this and the oldest stop working.
+MAX_DEVICE_LOGINS = 10
+
+
+def _secret_hash(secret: str) -> str:
+    # The secret is 32 random bytes, so a plain sha256 is enough (nothing to guess).
+    return hashlib.sha256(secret.encode()).hexdigest()
+
+
+@me_router.post(
+    "/device-logins", response_model=DeviceLoginOut, status_code=status.HTTP_201_CREATED
+)
+def create_device_login(
+    data: DeviceLoginIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+):
+    """After a sign-in with the password the app turns on «Войти по Face ID» for this phone:
+    the secret it gets is the phone's way in, until the password changes or it is turned off."""
+    secret = secrets.token_urlsafe(32)
+    db.add(
+        DeviceLogin(
+            user_id=user.id,
+            secret_hash=_secret_hash(secret),
+            name=data.name,
+            token_version=user.token_version,
+        )
+    )
+    db.flush()
+    stale = db.scalars(
+        select(DeviceLogin.id)
+        .where(DeviceLogin.user_id == user.id)
+        .order_by(DeviceLogin.created_at.desc(), DeviceLogin.id.desc())
+        .offset(MAX_DEVICE_LOGINS)
+    ).all()
+    if stale:
+        db.execute(delete(DeviceLogin).where(DeviceLogin.id.in_(stale)))
+    db.commit()
+    return DeviceLoginOut(secret=secret)
+
+
+@router.post("/device-login", response_model=TokenPair)
+def device_login(data: DeviceSecretIn, db: Session = Depends(get_db)):
+    """The phone has checked Face ID or the fingerprint and hands over its secret."""
+    device = db.scalar(
+        select(DeviceLogin).where(DeviceLogin.secret_hash == _secret_hash(data.secret))
+    )
+    user = db.get(User, device.user_id) if device else None
+    if (
+        device is None
+        or user is None
+        or not user.is_active
+        or (device.token_version != user.token_version)
+    ):
+        if device is not None:
+            # The password changed or the account was blocked: this way in is gone for good.
+            db.delete(device)
+            db.commit()
+        raise HTTPException(
+            status.HTTP_401_UNAUTHORIZED, "Вход по Face ID отключён — войдите по паролю"
+        )
+    device.last_used_at = datetime.now(UTC)
+    db.commit()
+    return issue_tokens(user)
+
+
+@router.post("/device-logins/forget", status_code=status.HTTP_204_NO_CONTENT)
+def forget_device_login(data: DeviceSecretIn, db: Session = Depends(get_db)):
+    """The customer turned «Вход по Face ID» off on the phone. No session needed: the secret
+    itself is known only to the phone."""
+    db.execute(delete(DeviceLogin).where(DeviceLogin.secret_hash == _secret_hash(data.secret)))
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

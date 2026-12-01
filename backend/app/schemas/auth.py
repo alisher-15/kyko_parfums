@@ -61,6 +61,20 @@ class PushTokenForgetIn(BaseModel):
     token: str = Field(max_length=255)
 
 
+class DeviceLoginIn(BaseModel):
+    # The phone's model («iPhone 15»), shown to nobody but kept for the customer's curiosity.
+    name: str | None = Field(default=None, max_length=100)
+
+
+class DeviceLoginOut(BaseModel):
+    # Shown once: the phone keeps it behind Face ID / the fingerprint, the shop only its hash.
+    secret: str = Field(repr=False)
+
+
+class DeviceSecretIn(BaseModel):
+    secret: str = Field(min_length=20, max_length=128, repr=False)
+
+
 class DeleteAccountIn(BaseModel):
     # The current password: a phone left unlocked must not be enough to delete the account.
     password: str = Field(max_length=128, repr=False)

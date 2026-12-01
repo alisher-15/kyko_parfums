@@ -28,6 +28,7 @@ export function may(role: UserRole | null | undefined, area: Area | null): boole
 export interface AdminSection {
   href:
     | "/admin/overview"
+    | "/admin/analytics"
     | "/admin/pos"
     | "/admin/orders"
     | "/admin/receipts"
@@ -53,6 +54,13 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     title: "Обзор",
     hint: "Выручка, заказы, склад",
     icon: "stats-chart-outline",
+    area: null,
+  },
+  {
+    href: "/admin/analytics",
+    title: "Аналитика",
+    hint: "Что смотрят, ищут и не находят",
+    icon: "analytics-outline",
     area: null,
   },
   {

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { ShareIcon } from "@/components/icons";
 import { UpgradeRequest } from "@/components/UpgradeRequest";
 import { Breadcrumbs, ErrorBox, ProductImage, QuantityInput, Spinner } from "@/components/ui";
+import { track } from "@/lib/analytics";
 import { useAuth } from "@/lib/auth";
 import { useCart } from "@/lib/cart";
 import { useCurrency } from "@/lib/currency";
@@ -28,6 +29,11 @@ export function ProductView({ id }: { id: number }) {
   useEffect(() => {
     if (product) rememberViewed(product.id);
   }, [product]);
+  // The shop's own statistics: one view per product page opened.
+  const viewedId = product?.id;
+  useEffect(() => {
+    if (viewedId) track({ kind: "view", product_id: viewedId });
+  }, [viewedId]);
   const { data: rules } = useApi<PricingRules>("/pricing/rules");
   const [selectedId, setSelectedId] = useState<number | null>(null);
 

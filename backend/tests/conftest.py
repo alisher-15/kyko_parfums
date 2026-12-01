@@ -20,6 +20,7 @@ from alembic import command  # noqa: E402
 from app.db import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Brand, Product, ProductVariant, User, UserRole  # noqa: E402
+from app.routers import analytics as analytics_router  # noqa: E402
 from app.routers.meta import client_errors  # noqa: E402
 from app.security import hash_password  # noqa: E402
 from app.services import categories  # noqa: E402
@@ -57,6 +58,8 @@ def _clean_db():
     login_failures.clear()
     reset_emails.clear()
     client_errors.clear()
+    analytics_router.per_device.clear()
+    analytics_router.everyone.clear()
     guest_orders.clear()
     guest_orders_per_phone.clear()
     yield

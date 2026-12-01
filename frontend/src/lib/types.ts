@@ -798,3 +798,35 @@ export interface CreativeOut {
   missing_photos: number[];
 }
 
+
+/** «Аналитика»: the shop's own statistics for the last `days` (GET /admin/analytics). */
+export interface ProductStat {
+  product_id: number;
+  brand: string;
+  name: string;
+  views: number;
+  devices: number;
+  carts: number;
+  ordered: number;
+}
+
+export interface SearchStat {
+  query: string;
+  searches: number;
+  devices: number;
+  results: number;
+}
+
+export interface Analytics {
+  days: number;
+  devices: number;
+  views: number;
+  searches: number;
+  carts: number;
+  orders: number;
+  platforms: { platform: string; devices: number }[];
+  daily: { day: string; devices: number; views: number }[];
+  top_products: ProductStat[];
+  top_searches: SearchStat[];
+  not_found: SearchStat[];
+}

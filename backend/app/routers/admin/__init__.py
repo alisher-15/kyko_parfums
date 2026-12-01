@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends
 
 from app.permissions import Area, allow, require_staff
 from app.routers.admin import (
+    analytics,
     catalog,
     categories,
     creatives,
@@ -32,3 +33,4 @@ router.include_router(creatives.router, dependencies=[Depends(allow())])
 router.include_router(currency.router, dependencies=[Depends(allow())])
 router.include_router(telegram.router, dependencies=[Depends(allow())])
 router.include_router(suppliers.router, dependencies=[Depends(allow())])
+router.include_router(analytics.router, dependencies=[Depends(allow())])

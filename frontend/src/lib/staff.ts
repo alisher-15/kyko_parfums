@@ -25,6 +25,7 @@ export function may(role: UserRole | null | undefined, area: Area | null): boole
 
 export const ADMIN_NAV: { href: string; label: string; area: Area | null }[] = [
   { href: "/admin", label: "Обзор", area: null },
+  { href: "/admin/analytics", label: "Аналитика", area: null },
   { href: "/admin/pos", label: "Продажа в магазине", area: "till" },
   { href: "/admin/orders", label: "Заказы и продажи", area: "orders" },
   { href: "/admin/receipts", label: "Приёмка", area: "stock" },

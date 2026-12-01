@@ -77,6 +77,14 @@ class PaymentMethod(enum.StrEnum):
     other = "other"
 
 
+class EventKind(enum.StrEnum):
+    # The shop's own statistics (services/analytics.py): a product page opened, a search with
+    # its number of results, a volume put in the cart.
+    view = "view"
+    search = "search"
+    cart = "cart"
+
+
 class PriceField(enum.StrEnum):
     cost = "cost"
     retail = "retail"
@@ -965,6 +973,31 @@ class TelegramRecipient(Base):
     chat_id: Mapped[int] = mapped_column(BigInteger, unique=True)
     # The name the chat had when it was connected: "Айгерим (@aigerim)", "Kyko заказы".
     title: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class AnalyticsEvent(Base):
+    """What shoppers look at and search for, from the site and the app (POST /api/events).
+
+    Anonymous: a random id the device made for itself, never a name, phone or account; staff
+    are left out. Read by «Аналитика» in the admin panel (services/analytics.py).
+    """
+
+    __tablename__ = "analytics_events"
+    __table_args__ = (Index("ix_analytics_events_created_at", "created_at"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    kind: Mapped[EventKind] = mapped_column(_enum(EventKind, "event_kind"))
+    # The site or the phone's own random id, kept on the device.
+    device: Mapped[str] = mapped_column(String(64))
+    # "web", "ios" or "android".
+    platform: Mapped[str] = mapped_column(String(16))
+    product_id: Mapped[int | None] = mapped_column(Integer)
+    # A search as typed (trimmed, lower case) and how many products it found.
+    query: Mapped[str | None] = mapped_column(String(100))
+    results: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

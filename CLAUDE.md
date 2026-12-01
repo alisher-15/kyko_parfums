@@ -47,7 +47,7 @@ Browser tests (run from `e2e/`; Playwright starts the API on a wiped `kyko_e2e` 
 
 ```bash
 npm ci && npx playwright install chromium
-PYTHON=../backend/.venv/bin/python npx playwright test          # all 54 scenarios, ~2.5 min
+PYTHON=../backend/.venv/bin/python npx playwright test          # all 60 scenarios, ~3.5 min
 npx playwright test tests/warehouse.spec.ts                      # one file
 ```
 

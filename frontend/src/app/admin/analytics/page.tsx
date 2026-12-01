@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { AdminHeader } from "@/components/admin/AdminHeader";
 import { ErrorBox, Spinner } from "@/components/ui";
-import { plural } from "@/lib/format";
+import { dayMonth, plural } from "@/lib/format";
 import type { Analytics, SearchStat } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 
@@ -100,23 +100,30 @@ export default function AnalyticsPage() {
           </div>
 
           <section className="card p-5">
-            <h2 className="font-serif text-2xl font-semibold">По дням</h2>
+            <h2 className="font-serif text-2xl font-semibold">Посетители по дням</h2>
             <p className="mt-1 text-sm text-muted">
               {data.platforms.length
-                ? data.platforms.map((p) => `${PLATFORMS[p.platform] ?? p.platform}: ${p.devices}`).join(" · ")
+                ? `Устройства: ${data.platforms.map((p) => `${PLATFORMS[p.platform] ?? p.platform} ${p.devices}`).join(" · ")}`
                 : "Пока никто не заходил"}
             </p>
-            {data.daily.length > 0 && (
-              <div className="mt-4 flex h-32 items-end gap-1" aria-label="Посетители по дням">
-                {data.daily.map((d) => (
-                  <div
-                    key={d.day}
-                    title={`${d.day}: ${d.devices} посетит., ${d.views} просмотров`}
-                    className="flex-1 rounded-t bg-gold/70"
-                    style={{ height: `${Math.max(4, (d.devices / peak) * 100)}%` }}
-                  />
-                ))}
-              </div>
+            {data.devices > 0 && (
+              <>
+                <div className="mt-4 flex h-32 items-end justify-between gap-0.5" aria-label="Посетители по дням">
+                  {data.daily.map((d) => (
+                    <div
+                      key={d.day}
+                      title={`${dayMonth(d.day)}: ${d.devices} посетит., ${d.views} просмотров`}
+                      className={`max-w-7 flex-1 rounded-t ${d.devices ? "bg-gold/75" : "bg-line"}`}
+                      style={{ height: d.devices ? `${Math.max(8, (d.devices / peak) * 100)}%` : "2px" }}
+                    />
+                  ))}
+                </div>
+                <div className="mt-1 flex justify-between text-xs text-muted">
+                  <span>{data.daily[0] ? dayMonth(data.daily[0].day) : ""}</span>
+                  <span>больше всего: {peak} в день</span>
+                  <span>сегодня</span>
+                </div>
+              </>
             )}
           </section>
 

@@ -7,7 +7,8 @@ counted from the orders themselves. «Аналитика» in the admin panel re
 """
 
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import and_, distinct, func, insert, select
 from sqlalchemy.dialects.postgresql import aggregate_order_by
@@ -94,7 +95,11 @@ def _searches(db: Session, since: datetime, *where) -> list[SearchStat]:
 
 
 def report(db: Session, days: int) -> AnalyticsOut:
-    since = datetime.now(UTC) - timedelta(days=days)
+    # «7 дней»: today and the 6 days before it, in the shop's time zone, as the owner lives them.
+    tz = ZoneInfo(get_settings().timezone)
+    today = datetime.now(tz).date()
+    first = today - timedelta(days=days - 1)
+    since = datetime.combine(first, time.min, tzinfo=tz)
     in_period = AnalyticsEvent.created_at >= since
 
     devices, views, searches, carts = db.execute(
@@ -127,16 +132,19 @@ def report(db: Session, days: int) -> AnalyticsOut:
         ).all()
     ]
 
-    # Days in the shop's time zone, as the owner lives them.
     day = func.date(func.timezone(get_settings().timezone, AnalyticsEvent.created_at))
-    daily = [
-        DayStat(day=d, devices=n, views=v)
+    counted = {
+        d: (n, v)
         for d, n, v in db.execute(
             select(day, func.count(distinct(AnalyticsEvent.device)), _count(EventKind.view))
             .where(in_period)
             .group_by(day)
-            .order_by(day)
         ).all()
+    }
+    # Every day of the period, the quiet ones too: the chart shows the whole stretch.
+    daily = [
+        DayStat(day=d, devices=counted.get(d, (0, 0))[0], views=counted.get(d, (0, 0))[1])
+        for d in (first + timedelta(days=i) for i in range(days))
     ]
 
     product_rows = db.execute(

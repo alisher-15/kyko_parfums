@@ -95,6 +95,8 @@ def test_the_owners_report(client, db, catalog, auth):
     }
     assert [s["query"] for s in body["not_found"]] == ["baccarat"]
     assert sum(d["views"] for d in body["daily"]) == 4
+    # Every day of the period, the quiet ones as zeros, today last.
+    assert len(body["daily"]) == 7 and body["daily"][-1]["views"] == 4
 
     # The owner's alone.
     assert client.get("/api/admin/analytics", headers=auth(UserRole.cashier)).status_code == 403

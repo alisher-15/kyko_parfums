@@ -4,7 +4,7 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-n
 import { AdminScreen, Block, KV } from "@/components/admin/kit";
 import { Chip, ErrorState, Loader, Muted, Txt } from "@/components/ui";
 import type { Analytics, SearchStat } from "@/lib/admin-types";
-import { plural } from "@/lib/format";
+import { dayMonth, plural } from "@/lib/format";
 import { useApi } from "@/lib/queries";
 import { colors, fonts, radius } from "@/theme";
 
@@ -64,15 +64,16 @@ function Report() {
             <Tile label="Заказы с сайта и приложения" value={d.orders} />
           </View>
 
-          <Block title="По дням">
+          <Block title="Посетители по дням">
             <Muted style={{ fontSize: 13 }}>
               {d.platforms.length
-                ? d.platforms
+                ? "Устройства: " +
+                  d.platforms
                     .map((p) => `${PLATFORMS[p.platform] ?? p.platform}: ${p.devices}`)
                     .join(" · ")
                 : "Пока никто не заходил"}
             </Muted>
-            {d.daily.length > 0 && <Bars daily={d.daily} />}
+            {d.devices > 0 && <Bars daily={d.daily} />}
           </Block>
 
           <Block title="Что смотрят">
@@ -125,16 +126,28 @@ function Tile({ label, value, hint }: { label: string; value: number; hint?: str
   );
 }
 
+/** Visitors per day over the whole period: a quiet day is a thin line, not a gap. */
 function Bars({ daily }: { daily: Analytics["daily"] }) {
   const peak = Math.max(1, ...daily.map((d) => d.devices));
+  const first = daily[0];
   return (
-    <View style={styles.bars} accessibilityLabel="Посетители по дням">
-      {daily.map((d) => (
-        <View
-          key={d.day}
-          style={[styles.bar, { height: `${Math.max(4, (d.devices / peak) * 100)}%` }]}
-        />
-      ))}
+    <View style={{ gap: 6 }}>
+      <View style={styles.bars} accessibilityLabel="Посетители по дням">
+        {daily.map((d) => (
+          <View
+            key={d.day}
+            style={[
+              styles.bar,
+              d.devices ? { height: `${Math.max(8, (d.devices / peak) * 100)}%` } : styles.barEmpty,
+            ]}
+          />
+        ))}
+      </View>
+      <View style={styles.barLabels}>
+        <Muted style={{ fontSize: 11 }}>{first ? dayMonth(first.day) : ""}</Muted>
+        <Muted style={{ fontSize: 11 }}>больше всего: {peak} в день</Muted>
+        <Muted style={{ fontSize: 11 }}>сегодня</Muted>
+      </View>
     </View>
   );
 }
@@ -181,14 +194,23 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   tileLabel: { fontSize: 11, textTransform: "uppercase", letterSpacing: 0.6 },
-  tileValue: { fontFamily: fonts.sansBold, fontSize: 24, color: colors.ink },
-  bars: { flexDirection: "row", alignItems: "flex-end", gap: 2, height: 90 },
+  tileValue: { fontFamily: fonts.sansBold, fontSize: 24, lineHeight: 32, color: colors.ink },
+  bars: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    justifyContent: "space-between",
+    gap: 2,
+    height: 90,
+  },
   bar: {
     flex: 1,
+    maxWidth: 28,
     backgroundColor: colors.gold,
-    opacity: 0.7,
+    opacity: 0.75,
     borderTopLeftRadius: 3,
     borderTopRightRadius: 3,
   },
+  barEmpty: { height: 2, backgroundColor: colors.line, opacity: 1 },
+  barLabels: { flexDirection: "row", justifyContent: "space-between" },
   row: { gap: 2, paddingVertical: 4 },
 });

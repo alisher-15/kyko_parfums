@@ -970,6 +970,32 @@ class TelegramRecipient(Base):
     )
 
 
+class DeviceLogin(Base):
+    """A phone that signs in by Face ID or a fingerprint («Войти по Face ID» in the app).
+
+    After a sign-in with the password the app may make one (POST /me/device-logins): the shop
+    keeps only the hash of its secret, and the phone keeps the secret in the Keychain/Keystore
+    and hands it over (POST /auth/device-login) after the phone's own biometric check. It stops
+    working when the user's token_version moves on (a password change or reset, a block, an
+    account deletion) and when the app turns it off (POST /auth/device-logins/forget).
+    """
+
+    __tablename__ = "device_logins"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # sha256 of the secret (32 random bytes): a leaked table signs nobody in.
+    secret_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    # The phone's model («iPhone 15»), for the customer's own curiosity.
+    name: Mapped[str | None] = mapped_column(String(100))
+    # The user's token_version when it was made: any later bump revokes it.
+    token_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class PushToken(Base):
     """A phone that gets the customer's order notifications: an Expo push token from the app.
 

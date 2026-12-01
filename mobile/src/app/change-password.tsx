@@ -4,6 +4,7 @@ import { KeyboardAvoidingView, Platform, ScrollView } from "react-native";
 import { Button, Field, Muted, Notice } from "@/components/ui";
 import { api, errorText } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { renewBiometricLogin } from "@/lib/biometrics";
 import type { TokenPair } from "@/lib/types";
 
 /** The server ends the other sessions and hands this one new tokens. */
@@ -19,11 +20,12 @@ export default function ChangePasswordScreen() {
     setBusy(true);
     setError(null);
     try {
-      await setSession(
-        await api<TokenPair>("/me/change-password", {
-          body: { current_password: current, new_password: next },
-        }),
-      );
+      const pair = await api<TokenPair>("/me/change-password", {
+        body: { current_password: current, new_password: next },
+      });
+      await setSession(pair);
+      // The new password ends the old Face ID secret: this phone gets a new one at once.
+      await renewBiometricLogin(pair.user.email);
       setDone(true);
     } catch (err) {
       setError(errorText(err));

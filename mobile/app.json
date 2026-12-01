@@ -80,6 +80,12 @@
           "cameraPermission": "Камера нужна сотрудникам магазина, чтобы сканировать штрихкоды и фотографировать товары.",
           "microphonePermission": false
         }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Face ID нужен, чтобы входить в Kyko без пароля."
+        }
       ]
     ],
     "experiments": {

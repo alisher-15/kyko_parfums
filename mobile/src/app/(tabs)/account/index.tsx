@@ -12,7 +12,14 @@ import {
 import { useTabBarInset } from "@/components/tab-stack";
 import { CurrencySwitch } from "@/components/currency-switch";
 import { Button, Card, Divider, Eyebrow, MenuRow, Muted, Title, Txt } from "@/components/ui";
+import { errorText } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import {
+  biometricName,
+  disableBiometricLogin,
+  enableBiometricLogin,
+  useBiometricLogin,
+} from "@/lib/biometrics";
 import { CONTACTS_URL, PRIVACY_URL } from "@/lib/config";
 import { CONTACTS } from "@/lib/contacts";
 import { useCurrency } from "@/lib/currency";
@@ -99,6 +106,7 @@ export default function AccountScreen() {
             onPress={() => router.push("/change-password")}
           />
           <PushRow />
+          <BiometricRow email={user.email} />
         </Card>
       )}
 
@@ -274,6 +282,47 @@ const styles = StyleSheet.create({
 });
 
 /** «Уведомления о заказах»: turn on, or send to the phone's settings after a «no». */
+/** «Вход по Face ID» (or the fingerprint): on and off for this phone (lib/biometrics.ts). */
+function BiometricRow({ email }: { email: string }) {
+  const { kind, savedEmail, refresh } = useBiometricLogin();
+  if (!kind) return null;
+  const name = biometricName(kind);
+  const on = savedEmail === email;
+  const toggle = async () => {
+    if (!on) {
+      try {
+        await enableBiometricLogin(email);
+      } catch (err) {
+        Alert.alert("Не получилось включить", errorText(err));
+      }
+      await refresh();
+      return;
+    }
+    Alert.alert(`Выключить вход по ${name}?`, "Входить можно будет только по паролю.", [
+      { text: "Отмена", style: "cancel" },
+      {
+        text: "Выключить",
+        style: "destructive",
+        onPress: () => void disableBiometricLogin().then(refresh),
+      },
+    ]);
+  };
+  return (
+    <>
+      <Divider style={{ marginLeft: 50 }} />
+      <MenuRow
+        testID="menu-biometric"
+        icon={kind === "face" ? "scan-outline" : "finger-print-outline"}
+        title={`Вход по ${name}`}
+        subtitle={
+          on ? "Включён: входите без пароля" : "Выключен: нажмите, чтобы входить без пароля"
+        }
+        onPress={() => void toggle()}
+      />
+    </>
+  );
+}
+
 function PushRow() {
   const { status, notConnected, enable, openSettings } = usePushStatus();
   if (status === null || status === "unsupported") return null;

@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { ApiError, api, loadTokens, onSignedOut, setTokens } from "./api";
+import { biometricSignIn, offerBiometricLogin } from "./biometrics";
 import { claimGuestOrders } from "./guest-orders";
 import { forgetPush, syncPush } from "./notifications";
 import { isStaff } from "./staff";
@@ -32,6 +33,8 @@ interface AuthState {
   ready: boolean;
   login: (email: string, password: string) => Promise<User>;
   register: (data: RegisterData) => Promise<User>;
+  /** Face ID / the fingerprint (lib/biometrics.ts); null when the customer cancelled it. */
+  loginWithBiometrics: () => Promise<User | null>;
   logout: () => Promise<void>;
   /** After the profile changed on the server (profile form, upgrade request). */
   setUser: (user: User) => void;
@@ -122,6 +125,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (email: string, password: string) => {
       const pair = await api<TokenPair>("/auth/login", { body: { email, password } });
       await setSession(pair);
+      // Once per account on this phone: «Входить по Face ID?» (after the screen moves on).
+      setTimeout(() => void offerBiometricLogin(pair.user.email), 600);
       return pair.user;
     },
     [setSession],
@@ -131,10 +136,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (data: RegisterData) => {
       const pair = await api<TokenPair>("/auth/register", { body: data });
       await setSession(pair);
+      setTimeout(() => void offerBiometricLogin(pair.user.email), 600);
       return pair.user;
     },
     [setSession],
   );
+
+  const loginWithBiometrics = useCallback(async () => {
+    const pair = await biometricSignIn();
+    if (!pair) return null;
+    await setSession(pair);
+    return pair.user;
+  }, [setSession]);
 
   const logout = useCallback(async () => {
     // Signed out at once, even offline: telling the shop to forget the phone's push token needs
@@ -145,8 +158,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [applyUser]);
 
   const value = useMemo<AuthState>(
-    () => ({ user, ready, login, register, logout, setUser: applyUser, setSession, reload }),
-    [user, ready, login, register, logout, applyUser, setSession, reload],
+    () => ({
+      user,
+      ready,
+      login,
+      register,
+      loginWithBiometrics,
+      logout,
+      setUser: applyUser,
+      setSession,
+      reload,
+    }),
+    [user, ready, login, register, loginWithBiometrics, logout, applyUser, setSession, reload],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

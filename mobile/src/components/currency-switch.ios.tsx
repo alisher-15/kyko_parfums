@@ -3,6 +3,7 @@ import SegmentedControlClass, {
 } from "@react-native-segmented-control/segmented-control";
 import type { ComponentType } from "react";
 import { useCurrency } from "@/lib/currency";
+import { haptic } from "@/lib/motion";
 import { colors, fonts } from "@/theme";
 
 // The package types its class with a mixin that the current React types don't take as JSX.
@@ -24,7 +25,10 @@ export function CurrencySwitch({ tone = "light" }: { tone?: "light" | "dark" }) 
       accessibilityLabel="Валюта"
       values={["₸", "$"]}
       selectedIndex={CURRENCIES.indexOf(currency)}
-      onChange={(e) => setCurrency(CURRENCIES[e.nativeEvent.selectedSegmentIndex] ?? "KZT")}
+      onChange={(e) => {
+        haptic.select();
+        setCurrency(CURRENCIES[e.nativeEvent.selectedSegmentIndex] ?? "KZT");
+      }}
       appearance={dark ? "dark" : "light"}
       fontStyle={{
         fontFamily: fonts.sansSemi,

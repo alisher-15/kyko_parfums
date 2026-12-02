@@ -14,7 +14,17 @@ import {
 import { useTabBarInset } from "@/components/tab-stack";
 import { ProductImage, QuantityStepper } from "@/components/product";
 import { QuoteHints, TengeNote } from "@/components/shop";
-import { Button, Card, EmptyState, Eyebrow, Loader, Muted, Notice, Txt } from "@/components/ui";
+import {
+  Button,
+  Card,
+  EmptyState,
+  Eyebrow,
+  Loader,
+  Muted,
+  Notice,
+  PressScale,
+  Txt,
+} from "@/components/ui";
 import { useCart, type CartItem } from "@/lib/cart";
 import { useCurrency } from "@/lib/currency";
 import { useFavorites } from "@/lib/favorites";
@@ -151,7 +161,7 @@ export default function CartScreen() {
                       onChange={(n) => setQuantity(item.variantId, n)}
                     />
                   )}
-                  <Pressable
+                  <PressScale
                     accessibilityRole="button"
                     accessibilityLabel={`Удалить ${item.productName}`}
                     onPress={() => askRemove(item)}
@@ -160,7 +170,7 @@ export default function CartScreen() {
                   >
                     <Ionicons name="trash-outline" size={16} color={colors.muted} />
                     <Muted style={{ fontSize: 13 }}>Удалить</Muted>
-                  </Pressable>
+                  </PressScale>
                 </View>
               </View>
             </Card>
@@ -169,7 +179,7 @@ export default function CartScreen() {
 
         {q && <QuoteHints quote={q} />}
         {q?.next_tier_total != null && q.next_tier_total < q.total && (
-          <Pressable
+          <PressScale
             accessibilityRole="link"
             onPress={() => router.push("/wholesale")}
             style={styles.teaser}
@@ -182,7 +192,7 @@ export default function CartScreen() {
             <Txt style={{ fontFamily: fonts.sansSemi, color: colors.gold, fontSize: 14 }}>
               Запросить крупный опт →
             </Txt>
-          </Pressable>
+          </PressScale>
         )}
 
         <Card style={{ gap: 8, opacity: busy ? 0.7 : 1 }}>

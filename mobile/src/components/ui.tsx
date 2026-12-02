@@ -1,19 +1,23 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { LinearGradient } from "expo-linear-gradient";
-import { Children, type ComponentProps, type ReactNode } from "react";
+import { Children, useState, type ComponentProps, type ReactNode } from "react";
 import {
   ActivityIndicator,
+  Animated,
   Pressable,
   StyleSheet,
   Text,
   TextInput,
   View,
+  type GestureResponderEvent,
+  type PressableProps,
   type StyleProp,
   type TextInputProps,
   type TextProps,
   type TextStyle,
   type ViewStyle,
 } from "react-native";
+import { EASE_OUT, NATIVE_DRIVER, useReduceMotion } from "@/lib/motion";
 import { colors, fonts, radius, type } from "@/theme";
 
 export type IconName = ComponentProps<typeof Ionicons>["name"];
@@ -39,6 +43,58 @@ export function Muted({ style, ...props }: TextProps) {
 }
 
 // ---------- Buttons ----------
+
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+
+/**
+ * A Pressable that answers the finger at once: it shrinks a little (0.97) and dims as soon as it
+ * is touched, 100 ms, and comes back in 160 ms when let go. The scale takes the label and icon
+ * with it, so it reads as a physical button. With «Reduce Motion» it only dims. Runs on the
+ * native driver, so a busy JS thread doesn't hold it up. Takes a plain style, not a function.
+ */
+export function PressScale({
+  style,
+  disabled,
+  onPressIn,
+  onPressOut,
+  scaleTo = 0.97,
+  dimTo = 0.85,
+  ...props
+}: Omit<PressableProps, "style"> & {
+  style?: StyleProp<ViewStyle>;
+  scaleTo?: number;
+  dimTo?: number;
+}) {
+  // 0 at rest, 1 pressed. A state, not a ref: it is read while rendering (the catalog does the same).
+  const [press] = useState(() => new Animated.Value(0));
+  const reduce = useReduceMotion();
+  const to = (value: number, duration: number) =>
+    Animated.timing(press, {
+      toValue: value,
+      duration,
+      easing: EASE_OUT,
+      useNativeDriver: NATIVE_DRIVER,
+    }).start();
+  // The style's own opacity (a disabled button's 0.5) stays the starting point.
+  const base = StyleSheet.flatten(style)?.opacity ?? 1;
+  const opacity = press.interpolate({ inputRange: [0, 1], outputRange: [base, base * dimTo] });
+  const scale = press.interpolate({ inputRange: [0, 1], outputRange: [1, scaleTo] });
+  return (
+    <AnimatedPressable
+      {...props}
+      disabled={disabled}
+      onPressIn={(e: GestureResponderEvent) => {
+        to(1, 100);
+        onPressIn?.(e);
+      }}
+      onPressOut={(e: GestureResponderEvent) => {
+        to(0, 160);
+        onPressOut?.(e);
+      }}
+      style={[style, { opacity }, !reduce && { transform: [{ scale }] }]}
+    />
+  );
+}
 
 type ButtonKind = "primary" | "gold" | "outline" | "danger" | "ghost";
 
@@ -69,17 +125,17 @@ export function Button({
   const k = buttonKinds[kind];
   const off = disabled || loading;
   return (
-    <Pressable
+    <PressScale
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled: !!off, busy: !!loading }}
-      onPress={off ? undefined : onPress}
-      style={({ pressed }) => [
+      disabled={!!off}
+      onPress={onPress}
+      style={[
         styles.button,
         small && styles.buttonSmall,
         { backgroundColor: k.bg, borderColor: k.border },
-        pressed && !off && { opacity: 0.85 },
         off && { opacity: 0.5 },
         style,
       ]}
@@ -92,7 +148,7 @@ export function Button({
       <Text style={[styles.buttonText, small && styles.buttonTextSmall, { color: k.fg }]}>
         {title}
       </Text>
-    </Pressable>
+    </PressScale>
   );
 }
 
@@ -123,16 +179,18 @@ export function IconButton({
   testID?: string;
 }) {
   return (
-    <Pressable
+    <PressScale
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={label}
       hitSlop={8}
       onPress={onPress}
-      style={({ pressed }) => [styles.iconButton, pressed && { opacity: 0.6 }, style]}
+      scaleTo={0.9}
+      dimTo={0.6}
+      style={[styles.iconButton, style]}
     >
       <Ionicons name={name} size={size} color={color} />
-    </Pressable>
+    </PressScale>
   );
 }
 
@@ -157,14 +215,14 @@ export function Chip({
   const chipStyle = [styles.chip, active && styles.chipActive, style];
   if (!onPress) return <View style={chipStyle}>{content}</View>;
   return (
-    <Pressable
+    <PressScale
       accessibilityRole="button"
       accessibilityState={{ selected: !!active }}
       onPress={onPress}
-      style={({ pressed }) => [...chipStyle, pressed && { opacity: 0.7 }]}
+      style={chipStyle}
     >
       {content}
-    </Pressable>
+    </PressScale>
   );
 }
 

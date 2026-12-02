@@ -3,7 +3,7 @@ import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
 import { useState } from "react";
-import { FlatList, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { FlatList, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { api, errorText } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { openPage } from "@/lib/browser";
@@ -22,7 +22,7 @@ import {
 } from "@/lib/format";
 import type { OrderStatus, PromotionPublic, Quote, User } from "@/lib/types";
 import { colors, fonts, radius, statusColors } from "@/theme";
-import { Button, Field, Muted, Notice, Txt } from "./ui";
+import { Button, Field, Muted, Notice, PressScale, Txt } from "./ui";
 
 // ---------- Cart ----------
 
@@ -33,16 +33,13 @@ import { Button, Field, Muted, Notice, Txt } from "./ui";
 export function CartButton({ boxed = false }: { boxed?: boolean }) {
   const { count } = useCart();
   return (
-    <Pressable
+    <PressScale
       testID={boxed ? "product-cart-box" : "product-cart"}
       accessibilityRole="link"
       accessibilityLabel={count ? `Корзина, товаров: ${count}` : "Корзина"}
       hitSlop={8}
       onPress={() => router.navigate("/cart")}
-      style={({ pressed }) => [
-        boxed ? styles.cartBox : styles.cartIcon,
-        pressed && { opacity: 0.6 },
-      ]}
+      style={[boxed ? styles.cartBox : styles.cartIcon]}
     >
       <Ionicons
         name={count ? "bag" : "bag-outline"}
@@ -55,7 +52,7 @@ export function CartButton({ boxed = false }: { boxed?: boolean }) {
           <Text style={styles.cartBadgeText}>{count > 99 ? "99+" : count}</Text>
         </View>
       )}
-    </Pressable>
+    </PressScale>
   );
 }
 
@@ -105,16 +102,12 @@ function PromotionCard({ promotion: p, width }: { promotion: PromotionPublic; wi
     router.push({ pathname: "/collection", params: { promotion_id: p.id, title: p.title } });
   const whole = p.image_only && !!src;
   return (
-    <Pressable
+    <PressScale
       accessibilityRole="button"
       accessibilityLabel={p.title}
       testID={`promotion-card-${p.id}`}
       onPress={open}
-      style={({ pressed }) => [
-        styles.card,
-        { width, height: Math.round((width * 2) / 3) },
-        pressed && { opacity: 0.85 },
-      ]}
+      style={[styles.card, { width, height: Math.round((width * 2) / 3) }]}
     >
       {whole ? (
         <>
@@ -143,7 +136,7 @@ function PromotionCard({ promotion: p, width }: { promotion: PromotionPublic; wi
           </View>
         </>
       )}
-    </Pressable>
+    </PressScale>
   );
 }
 
@@ -384,7 +377,7 @@ export function Consent({
     </Txt>
   );
   return (
-    <Pressable
+    <PressScale
       testID="consent"
       accessibilityRole="checkbox"
       accessibilityState={{ checked }}
@@ -401,6 +394,6 @@ export function Consent({
         согласие на обработку моих персональных данных в соответствии с{" "}
         {doc(PRIVACY_URL, "политикой конфиденциальности")}
       </Txt>
-    </Pressable>
+    </PressScale>
   );
 }

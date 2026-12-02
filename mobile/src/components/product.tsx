@@ -2,7 +2,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
-import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import { assetUrl } from "@/lib/config";
 import { useCurrency } from "@/lib/currency";
 import { useFavorites } from "@/lib/favorites";
@@ -10,7 +10,8 @@ import { GENDER_LABELS, percentOff } from "@/lib/format";
 import { useShopping } from "@/lib/shopping";
 import type { ProductListItem } from "@/lib/types";
 import { colors, fonts, placeholderTints, radius, studioTints, type } from "@/theme";
-import { Badge, Eyebrow, Muted, Txt } from "./ui";
+import { haptic } from "@/lib/motion";
+import { Badge, Eyebrow, Muted, PressScale, Txt } from "./ui";
 
 /**
  * A bottle photo, or a soft tint with a drop while the product has none (like the website).
@@ -126,16 +127,15 @@ export function ProductCard({
           ? { label: "Выбор Kyko", tone: "ink" as const }
           : null;
   return (
-    <Pressable
+    <PressScale
       testID={`product-${product.id}`}
       accessibilityRole="link"
       accessibilityLabel={`${product.brand.name} ${product.name}`}
       onPress={() => router.push({ pathname: "/product/[id]", params: { id: product.id } })}
-      style={({ pressed }) => [
-        styles.card,
-        width ? { width } : { flex: 1 },
-        pressed && styles.pressed,
-      ]}
+      // A big card moves less than a button: 0.98 is felt, 0.97 would look like a jump.
+      scaleTo={0.98}
+      dimTo={0.9}
+      style={[styles.card, width ? { width } : { flex: 1 }]}
     >
       <View style={styles.photoBox}>
         <ProductImage
@@ -151,11 +151,15 @@ export function ProductCard({
           </View>
         )}
         {shopping && (
-          <Pressable
+          <PressScale
             accessibilityRole="button"
             accessibilityLabel={liked ? "Убрать из избранного" : "В избранное"}
             hitSlop={6}
-            onPress={() => favorites.toggle(product.id)}
+            onPress={() => {
+              haptic.tap();
+              favorites.toggle(product.id);
+            }}
+            scaleTo={0.9}
             style={[styles.heart, compact && styles.heartCompact]}
           >
             <Ionicons
@@ -163,7 +167,7 @@ export function ProductCard({
               size={compact ? 17 : 19}
               color={liked ? colors.gold : colors.ink}
             />
-          </Pressable>
+          </PressScale>
         )}
       </View>
       <View style={[styles.body, compact && styles.bodyCompact]}>
@@ -210,7 +214,7 @@ export function ProductCard({
           )}
         </View>
       </View>
-    </Pressable>
+    </PressScale>
   );
 }
 
@@ -226,29 +230,37 @@ export function QuantityStepper({
 }) {
   return (
     <View style={styles.stepper}>
-      <Pressable
+      <PressScale
         accessibilityRole="button"
         accessibilityLabel="Меньше"
         disabled={value <= min}
-        onPress={() => onChange(value - 1)}
+        onPress={() => {
+          haptic.select();
+          onChange(value - 1);
+        }}
+        scaleTo={0.9}
         style={[styles.stepButton, value <= min && { opacity: 0.35 }]}
         hitSlop={4}
       >
         <Ionicons name="remove" size={18} color={colors.ink} />
-      </Pressable>
+      </PressScale>
       <Txt style={styles.stepValue} accessibilityLabel={`Количество ${value}`}>
         {value}
       </Txt>
-      <Pressable
+      <PressScale
         accessibilityRole="button"
         accessibilityLabel="Больше"
         disabled={value >= 10_000}
-        onPress={() => onChange(value + 1)}
+        onPress={() => {
+          haptic.select();
+          onChange(value + 1);
+        }}
+        scaleTo={0.9}
         style={styles.stepButton}
         hitSlop={4}
       >
         <Ionicons name="add" size={18} color={colors.ink} />
-      </Pressable>
+      </PressScale>
     </View>
   );
 }
@@ -259,7 +271,6 @@ const styles = StyleSheet.create({
 
   // No frame: the bottle in a white window, the words under it on the page.
   card: { flexShrink: 0 },
-  pressed: { opacity: 0.8 },
   // A 4:5 window: the bottle stands taller than in a square, like a studio shot.
   photoBox: {
     aspectRatio: 0.8,

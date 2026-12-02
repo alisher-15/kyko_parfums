@@ -87,7 +87,7 @@ function CategoryCard({ category: c, href }: { category: Category; href: string 
         <img
           {...photo(c.image_url, "(min-width: 640px) 20vw, 40vw")}
           alt=""
-          className="absolute right-0 bottom-0 h-[68%] w-[78%] object-contain object-right-bottom mix-blend-multiply transition group-hover:scale-105"
+          className="absolute right-0 bottom-0 h-[68%] w-[78%] object-contain object-right-bottom mix-blend-multiply transition duration-300 ease-out motion-safe:group-hover:scale-105"
         />
       ) : (
         <span

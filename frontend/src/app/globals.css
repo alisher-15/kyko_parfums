@@ -23,6 +23,15 @@
   --color-nacre-muted: #e0bcc2;
   /* Field borders: 3:1 on white, so a text field is seen as one (WCAG 1.4.11). */
   --color-field: #9a7c81;
+
+  /* Motion. A strong ease-out (fast at once, settling softly) replaces Tailwind's weak one, so
+     `ease-out` means this curve everywhere. The app has the same (mobile/src/lib/motion.ts). */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+html {
+  /* No grey flash on tap: buttons and links answer with their own :active instead (below). */
+  -webkit-tap-highlight-color: transparent;
 }
 
 body {
@@ -30,10 +39,17 @@ body {
   color: var(--color-ink);
 }
 
+/* A tap answers at once, without the browser's double-tap wait. */
+a,
+button,
+[role="button"] {
+  touch-action: manipulation;
+}
+
 @layer components {
   /* Square, uppercase buttons: luxury retail draws edges. Cherry for the main action. */
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-md px-5 py-2.5 text-xs font-semibold tracking-[0.12em] uppercase transition disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-2 rounded-md px-5 py-2.5 text-xs font-semibold tracking-[0.12em] uppercase transition duration-150 ease-out disabled:cursor-not-allowed disabled:opacity-50 motion-safe:active:scale-[0.97] motion-safe:disabled:active:scale-100;
   }
   .btn-primary {
     @apply bg-cherry text-white hover:bg-gold-dark;
@@ -108,5 +124,15 @@ body {
 @media (max-width: 1023px) {
   html.has-bottom-bar .whatsapp-float {
     bottom: calc(max(1rem, env(safe-area-inset-bottom)) + 4.5rem);
+  }
+}
+
+/* On touch screens, where the tap highlight is off: whatever is pressed dims while the finger is
+   on it, so every link and button still answers the tap (the buttons also shrink a little). */
+@media (pointer: coarse) {
+  a:active,
+  button:not(:disabled):active,
+  [role="button"]:active {
+    opacity: 0.75;
   }
 }

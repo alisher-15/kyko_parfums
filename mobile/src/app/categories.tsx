@@ -2,14 +2,13 @@ import { Image } from "expo-image";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import {
   FlatList,
-  Pressable,
   RefreshControl,
   StyleSheet,
   Text,
   View,
   useWindowDimensions,
 } from "react-native";
-import { ErrorState, Loader } from "@/components/ui";
+import { ErrorState, Loader, PressScale } from "@/components/ui";
 import { childrenOf, openCategory, useCategories } from "@/lib/categories";
 import { plural } from "@/lib/format";
 import { assetUrl } from "@/lib/config";
@@ -65,7 +64,7 @@ export default function CategoriesScreen() {
         renderItem={({ item }) =>
           "all" in item ? (
             parent && (
-              <Pressable
+              <PressScale
                 accessibilityRole="link"
                 accessibilityLabel={`Все товары: ${parent.name}`}
                 onPress={() =>
@@ -74,19 +73,14 @@ export default function CategoriesScreen() {
                     params: { category_id: parent.id, title: parent.name },
                   })
                 }
-                style={({ pressed }) => [
-                  styles.card,
-                  styles.allCard,
-                  { width: size, height: size },
-                  pressed && { opacity: 0.85 },
-                ]}
+                style={[styles.card, styles.allCard, { width: size, height: size }]}
               >
                 <Text style={[styles.name, { color: colors.white }]}>Все товары</Text>
                 <Text style={styles.allCount}>
                   {parent.product_count}{" "}
                   {plural(parent.product_count, "товар", "товара", "товаров")} →
                 </Text>
-              </Pressable>
+              </PressScale>
             )
           ) : (
             <CategoryCard category={item} size={size} onPress={() => openCategory(all, item)} />
@@ -108,16 +102,12 @@ function CategoryCard({
 }) {
   const src = assetUrl(c.image_url);
   return (
-    <Pressable
+    <PressScale
       accessibilityRole="link"
       accessibilityLabel={c.name}
       testID={`category-card-${c.id}`}
       onPress={onPress}
-      style={({ pressed }) => [
-        styles.card,
-        { width: size, height: size },
-        pressed && { backgroundColor: "#e7e5e4" },
-      ]}
+      style={[styles.card, { width: size, height: size }]}
     >
       {src ? (
         // White photo backgrounds melt into the card, as on Kaspi.
@@ -136,7 +126,7 @@ function CategoryCard({
       <Text style={styles.name} numberOfLines={2}>
         {c.name}
       </Text>
-    </Pressable>
+    </PressScale>
   );
 }
 

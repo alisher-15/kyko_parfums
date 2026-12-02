@@ -36,7 +36,7 @@ export function ProductCard({
     <Link href={`/products/${product.id}`} className={`group flex flex-col ${text}`}>
       {/* The photo is positioned absolutely: a tall portrait photo must not stretch the window. */}
       <div
-        className="relative aspect-[4/5] overflow-hidden rounded-lg transition group-hover:-translate-y-0.5 group-hover:shadow-lg group-hover:shadow-stone-300/40"
+        className="relative aspect-[4/5] overflow-hidden rounded-lg transition duration-200 ease-out motion-safe:group-hover:-translate-y-0.5 group-hover:shadow-lg group-hover:shadow-stone-300/40"
         style={{ background: `linear-gradient(#fff 5%, ${STUDIO[product.id % STUDIO.length]})` }}
       >
         <div className={`absolute mix-blend-multiply ${compact ? "inset-3" : "inset-5"}`}>

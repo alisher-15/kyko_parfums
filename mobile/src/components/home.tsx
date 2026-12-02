@@ -7,7 +7,6 @@ import { useEffect, type ReactNode } from "react";
 import {
   FlatList,
   Linking,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -26,7 +25,7 @@ import { prefs } from "@/lib/storage";
 import type { Brand, Page, ProductListItem } from "@/lib/types";
 import { colors, fonts, radius, space, type } from "@/theme";
 import { ProductCard } from "./product";
-import { Eyebrow, Muted, Pearl, Title, Txt } from "./ui";
+import { Eyebrow, Muted, Pearl, PressScale, Title, Txt } from "./ui";
 
 // The home screen's blocks, as on the website (frontend/src/app/home-sections.tsx) and in the
 // same order: trust, «С чего начнём?», «Хиты продаж», «Тестеры», «Выбор Kyko», «Подарок по
@@ -61,9 +60,9 @@ export function Section({
           {!!hint && <Muted style={{ fontSize: 13, marginTop: 2 }}>{hint}</Muted>}
         </View>
         {more && (
-          <Pressable accessibilityRole="link" onPress={more} hitSlop={8}>
+          <PressScale accessibilityRole="link" onPress={more} hitSlop={8}>
             <Txt style={styles.more}>{moreLabel}</Txt>
-          </Pressable>
+          </PressScale>
         )}
       </View>
       {children}
@@ -127,7 +126,7 @@ export function TrustRow() {
       style={{ marginTop: 16 }}
     >
       {TRUST.map((t) => (
-        <Pressable
+        <PressScale
           key={t.title}
           disabled={!t.href}
           accessibilityRole={t.href ? "link" : undefined}
@@ -141,7 +140,7 @@ export function TrustRow() {
             <Txt style={{ fontFamily: fonts.sansSemi, fontSize: 13 }}>{t.title}</Txt>
             <Muted style={{ fontSize: 11 }}>{t.text}</Muted>
           </View>
-        </Pressable>
+        </PressScale>
       ))}
     </ScrollView>
   );
@@ -219,15 +218,14 @@ function EntryTile({
 }) {
   const image = assetUrl(tile.image || data.items[0]?.image_url);
   return (
-    <Pressable
+    <PressScale
       accessibilityRole="link"
       accessibilityLabel={tile.title}
       onPress={tile.onPress ?? (() => openCollection(tile.title, tile.params))}
-      style={({ pressed }) => [
+      style={[
         styles.entry,
         { width: size, height: size },
         tile.accent && { backgroundColor: colors.champagne },
-        pressed && { opacity: 0.8 },
       ]}
     >
       <Text style={[styles.entryTitle, titleStyle]}>{tile.title}</Text>
@@ -247,7 +245,7 @@ function EntryTile({
           />
         </View>
       )}
-    </Pressable>
+    </PressScale>
   );
 }
 
@@ -311,9 +309,9 @@ export function StartGrid() {
     <LinearGradient colors={[colors.deep, colors.velvet]} style={styles.start} testID="start-grid">
       <View style={styles.startHead}>
         <Title style={{ flex: 1, color: colors.pearl }}>С чего начнём?</Title>
-        <Pressable accessibilityRole="link" onPress={() => router.push("/categories")} hitSlop={8}>
+        <PressScale accessibilityRole="link" onPress={() => router.push("/categories")} hitSlop={8}>
           <Txt style={[styles.more, { color: colors.champagne }]}>Все категории</Txt>
-        </Pressable>
+        </PressScale>
       </View>
       <View style={styles.grid} accessibilityState={{ busy: !shown }}>
         {shown
@@ -381,13 +379,13 @@ export function Testers() {
             Оригинальный парфюм в простой упаковке: без крышки или коробки
           </Text>
         </View>
-        <Pressable
+        <PressScale
           accessibilityRole="link"
           hitSlop={8}
           onPress={() => openCollection("Тестеры", { tester: "true" })}
         >
           <Txt style={[styles.more, { color: colors.champagne }]}>Все</Txt>
-        </Pressable>
+        </PressScale>
       </View>
       <Rail
         items={data.items}
@@ -436,15 +434,11 @@ function BudgetTile({ label, value, params, dark }: (typeof BUDGETS)[number]) {
   if (data.total === 0) return null;
   const image = assetUrl(data.items[0]?.image_url);
   return (
-    <Pressable
+    <PressScale
       accessibilityRole="link"
       accessibilityLabel={`${label} ${value}`}
       onPress={() => openCollection(`${label} ${value}`, params)}
-      style={({ pressed }) => [
-        styles.budget,
-        dark && { backgroundColor: colors.velvet },
-        pressed && { opacity: 0.85 },
-      ]}
+      style={[styles.budget, dark && { backgroundColor: colors.velvet }]}
     >
       <Eyebrow style={dark && { color: colors.onVelvetMuted }}>{label}</Eyebrow>
       <Text style={[styles.budgetValue, dark && { color: colors.white }]}>{value}</Text>
@@ -456,7 +450,7 @@ function BudgetTile({ label, value, params, dark }: (typeof BUDGETS)[number]) {
           <Image source={image} style={StyleSheet.absoluteFill} contentFit="contain" />
         </View>
       )}
-    </Pressable>
+    </PressScale>
   );
 }
 
@@ -488,25 +482,25 @@ export function Consult() {
         пришлём фото и цены. Бесплатно.
       </Txt>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 20 }}>
-        <Pressable
+        <PressScale
           accessibilityRole="link"
           onPress={() =>
             void Linking.openURL(whatsappAbout("Здравствуйте! Помогите подобрать аромат"))
           }
-          style={({ pressed }) => [styles.wa, pressed && { opacity: 0.85 }]}
+          style={[styles.wa]}
         >
           <Ionicons name="logo-whatsapp" size={18} color={colors.velvet} />
           <Text style={[styles.actionText, { color: colors.velvet }]}>Подобрать в WhatsApp</Text>
-        </Pressable>
+        </PressScale>
         {telegram && (
-          <Pressable
+          <PressScale
             accessibilityRole="link"
             onPress={() => void Linking.openURL(telegram.href)}
-            style={({ pressed }) => [styles.tg, pressed && { opacity: 0.7 }]}
+            style={[styles.tg]}
           >
             <Ionicons name="paper-plane-outline" size={17} color={colors.white} />
             <Text style={[styles.actionText, { color: colors.white }]}>Telegram</Text>
-          </Pressable>
+          </PressScale>
         )}
       </View>
     </View>
@@ -549,7 +543,7 @@ export function BrandsLine({ brands }: { brands: Brand[] }) {
         contentContainerStyle={{ gap: 8, paddingHorizontal: 10 }}
       >
         {shown.map((b) => (
-          <Pressable
+          <PressScale
             key={b.id}
             accessibilityRole="link"
             accessibilityLabel={b.name}
@@ -557,10 +551,10 @@ export function BrandsLine({ brands }: { brands: Brand[] }) {
             style={styles.brandChip}
           >
             <Text style={styles.brandName}>{b.name}</Text>
-          </Pressable>
+          </PressScale>
         ))}
       </ScrollView>
-      <Pressable
+      <PressScale
         accessibilityRole="link"
         hitSlop={8}
         onPress={() => router.push("/brands" as Href)}
@@ -568,7 +562,7 @@ export function BrandsLine({ brands }: { brands: Brand[] }) {
         style={{ paddingLeft: 10, paddingRight: 16 }}
       >
         <Txt style={styles.more}>Все</Txt>
-      </Pressable>
+      </PressScale>
     </View>
   );
 }
@@ -587,17 +581,17 @@ export function Wholesale() {
       <Muted style={{ fontSize: 14, marginTop: 6 }}>
         Оптовые цены — после регистрации и одобрения заявки
       </Muted>
-      <Pressable
+      <PressScale
         accessibilityRole="link"
         onPress={() =>
           router.push(
             user ? "/wholesale" : { pathname: "/register", params: { next: "/wholesale" } },
           )
         }
-        style={({ pressed }) => [styles.inkButton, pressed && { opacity: 0.85 }]}
+        style={[styles.inkButton]}
       >
         <Text style={[styles.actionText, { color: colors.white }]}>Стать оптовым клиентом</Text>
-      </Pressable>
+      </PressScale>
     </View>
   );
 }

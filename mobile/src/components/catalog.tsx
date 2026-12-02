@@ -2,6 +2,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import {
   Animated,
+  FlatList,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -20,11 +21,22 @@ import { useTabBarInset } from "./tab-stack";
 import { chipsFor, childrenOf, useCategories } from "@/lib/categories";
 import { useApi, useProducts, type ProductFilters } from "@/lib/queries";
 import { GENDER_LABELS, SORT_LABELS, plural } from "@/lib/format";
-import type { Filters, Gender, ProductSort } from "@/lib/types";
+import type { Filters, Gender, ProductListItem, ProductSort } from "@/lib/types";
 import { trackSearch } from "@/lib/analytics";
 import { colors, fonts, radius } from "@/theme";
 import { ProductCard } from "./product";
-import { Button, Chip, EmptyState, ErrorState, Field, Loader, Muted, Title, Txt } from "./ui";
+import {
+  Button,
+  Chip,
+  EmptyState,
+  ErrorState,
+  Field,
+  Loader,
+  Muted,
+  PressScale,
+  Title,
+  Txt,
+} from "./ui";
 
 type UserFilters = Omit<ProductFilters, "q" | "sort" | "promotion_id" | "category_id" | "id">;
 
@@ -68,14 +80,40 @@ export function CatalogView({
   // scrolled down since it last scrolled up, at most its height (a bounce above the top counts 0).
   const [topHeight, setTopHeight] = useState(0);
   const [scrollY] = useState(() => new Animated.Value(0));
-  const slide = useMemo(() => {
-    const room = Math.max(topHeight, 1);
-    return Animated.diffClamp(
-      scrollY.interpolate({ inputRange: [0, 1], outputRange: [0, 1], extrapolateLeft: "clamp" }),
-      0,
-      room,
-    ).interpolate({ inputRange: [0, room], outputRange: [0, -room], extrapolate: "clamp" });
-  }, [scrollY, topHeight]);
+  const room = Math.max(topHeight, 1);
+  const hiddenBy = useMemo(
+    () =>
+      Animated.diffClamp(
+        scrollY.interpolate({ inputRange: [0, 1], outputRange: [0, 1], extrapolateLeft: "clamp" }),
+        0,
+        room,
+      ),
+    [scrollY, room],
+  );
+  const slide = useMemo(
+    () =>
+      hiddenBy.interpolate({
+        inputRange: [0, room],
+        outputRange: [0, -room],
+        extrapolate: "clamp",
+      }),
+    [hiddenBy, room],
+  );
+  // When the list stops with the block half gone, the list scrolls the rest of the way: the block
+  // is then either all there or all away, never cut in the middle.
+  const hidden = useRef(0);
+  useEffect(() => {
+    const id = hiddenBy.addListener(({ value }) => (hidden.current = value));
+    return () => hiddenBy.removeListener(id);
+  }, [hiddenBy]);
+  const listRef = useRef<FlatList<ProductListItem>>(null);
+  const momentum = useRef(false);
+  const settle = (y: number) => {
+    const h = hidden.current;
+    if (h <= 0.5 || h >= room - 0.5) return;
+    const offset = h < room / 2 || y < room ? y - h : y + (room - h);
+    listRef.current?.scrollToOffset({ offset: Math.max(0, offset), animated: true });
+  };
   const { width } = useWindowDimensions();
   const columns = width >= 900 ? 4 : width >= 600 ? 3 : 2;
   const cardWidth = (Math.min(width, 1200) - 32 - 12 * (columns - 1)) / columns;
@@ -137,6 +175,7 @@ export function CatalogView({
     <View style={{ flex: 1, paddingTop: topHeight }}>{body}</View>
   ) : (
     <Animated.FlatList
+      ref={listRef}
       key={columns}
       data={items}
       numColumns={columns}
@@ -154,6 +193,17 @@ export function CatalogView({
         useNativeDriver: true,
       })}
       scrollEventThrottle={16}
+      onScrollEndDrag={(e) => {
+        const y = e.nativeEvent.contentOffset.y;
+        // A fling goes on by itself; it settles when it ends.
+        momentum.current = false;
+        setTimeout(() => !momentum.current && settle(y), 50);
+      }}
+      onMomentumScrollBegin={() => (momentum.current = true)}
+      onMomentumScrollEnd={(e) => {
+        momentum.current = false;
+        settle(e.nativeEvent.contentOffset.y);
+      }}
       renderItem={({ item }) => <ProductCard product={item} width={cardWidth} />}
       onEndReachedThreshold={0.6}
       onEndReached={() => {
@@ -216,13 +266,13 @@ export function CatalogView({
               accessibilityLabel="Поиск"
             />
             {!!text && (
-              <Pressable
+              <PressScale
                 accessibilityLabel="Очистить поиск"
                 onPress={() => setText("")}
                 hitSlop={8}
               >
                 <Ionicons name="close-circle" size={18} color={colors.faint} />
-              </Pressable>
+              </PressScale>
             )}
           </View>
           <View style={styles.toolbar}>
@@ -265,7 +315,7 @@ export function CatalogView({
       />
       <Sheet visible={sortOpen} title="Сортировка" onClose={() => setSortOpen(false)}>
         {SORTS.map((s) => (
-          <Pressable
+          <PressScale
             key={s}
             accessibilityRole="radio"
             aria-checked={s === sort}
@@ -279,7 +329,7 @@ export function CatalogView({
               {SORT_LABELS[s]}
             </Txt>
             {s === sort && <Ionicons name="checkmark" size={20} color={colors.gold} />}
-          </Pressable>
+          </PressScale>
         ))}
       </Sheet>
     </View>
@@ -355,20 +405,19 @@ function ToolButton({
   onPress: () => void;
 }) {
   return (
-    <Pressable
+    <PressScale
       accessibilityRole="button"
       onPress={onPress}
-      style={({ pressed }) => [
+      style={[
         styles.tool,
         active && { borderColor: colors.velvet, backgroundColor: colors.velvet },
-        pressed && { opacity: 0.7 },
       ]}
     >
       <Ionicons name={icon} size={16} color={active ? colors.white : colors.ink} />
       <Txt style={[styles.toolText, active && { color: colors.white }]} numberOfLines={1}>
         {label}
       </Txt>
-    </Pressable>
+    </PressScale>
   );
 }
 
@@ -396,14 +445,14 @@ export function Sheet({
       >
         <View style={styles.sheetHead}>
           <Title style={{ fontSize: 24 }}>{title}</Title>
-          <Pressable
+          <PressScale
             accessibilityRole="button"
             accessibilityLabel="Закрыть"
             onPress={onClose}
             hitSlop={10}
           >
             <Ionicons name="close" size={24} color={colors.ink} />
-          </Pressable>
+          </PressScale>
         </View>
         <ScrollView
           contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 8 }}
@@ -606,9 +655,9 @@ function BrandFilter({
           Бренд{selected.length ? ` · выбрано ${selected.length}` : ""}
         </Txt>
         {asList && !q && (
-          <Pressable accessibilityRole="button" hitSlop={8} onPress={() => setAll(false)}>
+          <PressScale accessibilityRole="button" hitSlop={8} onPress={() => setAll(false)}>
             <Txt style={styles.link}>Свернуть</Txt>
-          </Pressable>
+          </PressScale>
         )}
       </View>
       {brands.length > BRANDS_SHOWN && (

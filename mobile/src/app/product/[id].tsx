@@ -5,7 +5,6 @@ import { useEffect, useState } from "react";
 import {
   Linking,
   Platform,
-  Pressable,
   ScrollView,
   Share,
   StyleSheet,
@@ -26,10 +25,12 @@ import {
   IconButton,
   Loader,
   Muted,
+  PressScale,
   Title,
   Txt,
 } from "@/components/ui";
 import { ApiError } from "@/lib/api";
+import { haptic } from "@/lib/motion";
 import { useAuth } from "@/lib/auth";
 import { useCart } from "@/lib/cart";
 import { siteUrl } from "@/lib/config";
@@ -99,7 +100,10 @@ export default function ProductScreen() {
                   name={favorites.has(productId) ? "heart" : "heart-outline"}
                   color={favorites.has(productId) ? colors.gold : colors.ink}
                   label={favorites.has(productId) ? "Убрать из избранного" : "В избранное"}
-                  onPress={() => favorites.toggle(productId)}
+                  onPress={() => {
+                    haptic.tap();
+                    favorites.toggle(productId);
+                  }}
                 />
               )}
               {shopping && <CartButton />}
@@ -223,7 +227,7 @@ function ProductBody({
             // The product's section and group, as the website's breadcrumbs.
             <View style={styles.path} accessibilityLabel="Разделы">
               {(product.category_path ?? []).map((c, i) => (
-                <Pressable
+                <PressScale
                   key={c.id}
                   accessibilityRole="link"
                   hitSlop={6}
@@ -239,11 +243,11 @@ function ProductBody({
                   <Muted style={[styles.pathText, { textDecorationLine: "underline" }]}>
                     {c.name}
                   </Muted>
-                </Pressable>
+                </PressScale>
               ))}
             </View>
           )}
-          <Pressable
+          <PressScale
             accessibilityRole="link"
             onPress={() =>
               router.push({
@@ -253,7 +257,7 @@ function ProductBody({
             }
           >
             <Eyebrow style={{ fontSize: 12 }}>{product.brand.name}</Eyebrow>
-          </Pressable>
+          </PressScale>
           <Title style={styles.name} accessibilityRole="header">
             {product.name}
           </Title>
@@ -295,7 +299,7 @@ function ProductBody({
           )}
 
           {(!user || user.role === "retail") && (
-            <Pressable
+            <PressScale
               accessibilityRole="link"
               onPress={() =>
                 router.push(
@@ -316,7 +320,7 @@ function ProductBody({
                 </Txt>
               </View>
               <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-            </Pressable>
+            </PressScale>
           )}
 
           <NotesPyramid product={product} />
@@ -328,7 +332,7 @@ function ProductBody({
             </View>
           )}
 
-          <Pressable
+          <PressScale
             accessibilityRole="link"
             onPress={() =>
               Linking.openURL(
@@ -344,7 +348,7 @@ function ProductBody({
               Спросить об аромате в WhatsApp
             </Txt>
             <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-          </Pressable>
+          </PressScale>
         </View>
       </ScrollView>
 
@@ -425,17 +429,20 @@ function Purchase({
           {volumes.map((v) => {
             const on = v.id === variant.id;
             return (
-              <Pressable
+              <PressScale
                 key={v.id}
                 testID={`volume-${v.id}`}
                 accessibilityRole="radio"
                 aria-checked={on}
-                onPress={() => onSelect(v)}
+                onPress={() => {
+                  if (!on) haptic.select();
+                  onSelect(v);
+                }}
                 style={[styles.volume, on && styles.volumeOn]}
               >
                 <Txt style={styles.volumeMl}>{v.volume_ml} мл</Txt>
                 <Txt style={styles.volumePrice}>{money(v.price)}</Txt>
-              </Pressable>
+              </PressScale>
             );
           })}
         </View>
@@ -516,14 +523,17 @@ function KindButton({
   onPress: () => void;
 }) {
   return (
-    <Pressable
+    <PressScale
       accessibilityRole="radio"
       aria-checked={active}
-      onPress={onPress}
+      onPress={() => {
+        if (!active) haptic.select();
+        onPress();
+      }}
       style={[styles.kind, active && styles.kindOn]}
     >
       <Txt style={[styles.kindText, active && { color: colors.ink }]}>{title}</Txt>
-    </Pressable>
+    </PressScale>
   );
 }
 

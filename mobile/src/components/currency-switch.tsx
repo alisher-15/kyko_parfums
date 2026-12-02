@@ -1,5 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useCurrency } from "@/lib/currency";
+import { haptic } from "@/lib/motion";
 import { colors, fonts } from "@/theme";
 
 /**
@@ -18,7 +19,10 @@ export function CurrencySwitch({ tone = "light" }: { tone?: "light" | "dark" }) 
           accessibilityRole="radio"
           aria-checked={currency === c}
           accessibilityLabel={c === "KZT" ? "Цены в тенге" : "Цены в долларах"}
-          onPress={() => setCurrency(c)}
+          onPress={() => {
+            if (currency !== c) haptic.select();
+            setCurrency(c);
+          }}
           style={[
             styles.switchItem,
             currency === c && styles.switchActive,

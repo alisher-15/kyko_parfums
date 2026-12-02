@@ -168,7 +168,7 @@ function PromotionCard({ promotion: p }: { promotion: PromotionPublic }) {
         <img
           {...photo(p.image_url, "(min-width: 768px) 25vw, (min-width: 640px) 31vw, 44vw")}
           alt=""
-          className="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-105"
+          className="absolute inset-0 h-full w-full object-cover transition duration-300 ease-out motion-safe:group-hover:scale-105"
         />
       )}
       <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/25 to-transparent" />
@@ -341,7 +341,7 @@ function EntryTile({ tile, data, small }: { tile: StartTile; data: Page<ProductL
           <img
             {...photo(image, "(min-width: 768px) 15vw, 30vw")}
             alt=""
-            className="h-full w-full object-contain object-right-bottom mix-blend-multiply transition group-hover:scale-105"
+            className="h-full w-full object-contain object-right-bottom mix-blend-multiply transition duration-300 ease-out motion-safe:group-hover:scale-105"
           />
         </span>
       )}

@@ -3,17 +3,10 @@ import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
 import { useState } from "react";
-import {
-  FlatList,
-  Linking,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-  useWindowDimensions,
-} from "react-native";
+import { FlatList, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { api, errorText } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { openPage } from "@/lib/browser";
 import { useCart } from "@/lib/cart";
 import { OFFER_URL, PRIVACY_URL, assetUrl } from "@/lib/config";
 import { useCurrency } from "@/lib/currency";
@@ -329,7 +322,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  cartBadgeText: { fontFamily: fonts.sansBold, fontSize: 10, color: colors.white },
+  cartBadgeText: { fontFamily: fonts.sansBold, fontSize: 11, color: colors.white },
   bold: { fontFamily: fonts.sansBold },
   card: { borderRadius: radius.sm, overflow: "hidden", backgroundColor: colors.deep },
   cardText: { position: "absolute", left: 12, right: 12, bottom: 10, gap: 4 },
@@ -341,14 +334,14 @@ const styles = StyleSheet.create({
   },
   cardBadgeText: {
     fontFamily: fonts.sansBold,
-    fontSize: 10,
-    letterSpacing: 0.8,
+    fontSize: 11,
+    letterSpacing: 0.6,
     color: colors.velvet,
   },
   cardDates: {
     fontFamily: fonts.sansSemi,
-    fontSize: 10,
-    letterSpacing: 1.2,
+    fontSize: 11,
+    letterSpacing: 1,
     textTransform: "uppercase",
     color: "#efe4dc",
   },
@@ -370,7 +363,7 @@ const styles = StyleSheet.create({
 /**
  * The box a form can't be sent without, as on the website (components/Consent.tsx): consent to
  * the processing of personal data (the Law of Kazakhstan «О персональных данных и их защите»),
- * and on checkout the public offer too. The documents open on the website.
+ * and on checkout the public offer too. The documents open on the website, inside the app.
  */
 export function Consent({
   checked,
@@ -384,7 +377,7 @@ export function Consent({
   const doc = (url: string, text: string) => (
     <Txt
       accessibilityRole="link"
-      onPress={() => Linking.openURL(url)}
+      onPress={() => void openPage(url)}
       style={{ fontSize: 13, color: colors.gold, fontFamily: fonts.sansSemi }}
     >
       {text}

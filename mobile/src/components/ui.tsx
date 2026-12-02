@@ -189,7 +189,7 @@ export function Badge({
       <Text
         style={[
           styles.badgeText,
-          small && { fontSize: 9 },
+          small && { fontSize: 11, letterSpacing: 0.4 },
           tone === "ink" && { color: colors.ink },
         ]}
       >
@@ -376,7 +376,8 @@ export const styles = StyleSheet.create({
   text: { fontFamily: fonts.sans, fontSize: 15, lineHeight: 21, color: colors.ink },
   muted: { color: colors.muted },
   title: { ...type.h1, color: colors.ink },
-  eyebrow: { ...type.label, fontSize: 10, color: colors.muted },
+  // 11 pt: the smallest size Apple's HIG allows.
+  eyebrow: { ...type.label, fontSize: 11, letterSpacing: 1.4, color: colors.muted },
   button: {
     minHeight: 52,
     borderRadius: radius.sm,
@@ -416,8 +417,8 @@ export const styles = StyleSheet.create({
   badgeInk: { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line },
   badgeText: {
     fontFamily: fonts.sansBold,
-    fontSize: 10,
-    letterSpacing: 0.8,
+    fontSize: 11,
+    letterSpacing: 0.6,
     textTransform: "uppercase",
     color: colors.pearl,
   },

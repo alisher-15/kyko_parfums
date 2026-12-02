@@ -61,9 +61,7 @@ export default function AddedSheet() {
                 )}
               </View>
             )}
-            <Eyebrow style={{ fontSize: 10 }} numberOfLines={1}>
-              {item.brandName}
-            </Eyebrow>
+            <Eyebrow numberOfLines={1}>{item.brandName}</Eyebrow>
             <Text style={styles.name} numberOfLines={2}>
               {item.productName}
             </Text>

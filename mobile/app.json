@@ -86,7 +86,8 @@
         {
           "faceIDPermission": "Face ID нужен, чтобы входить в Kyko без пароля."
         }
-      ]
+      ],
+      "expo-web-browser"
     ],
     "experiments": {
       "typedRoutes": true

@@ -15,7 +15,7 @@ import { prefs, secure } from "./storage";
  */
 
 const TOKEN_KEY = "kyko.pushToken";
-// Set once the phone has answered the question at the first start (see askOnFirstLaunch).
+// Set once the phone has answered the staff's question (see askStaffOnce).
 const ASKED_KEY = "kyko.pushAsked.v2";
 // The Android channel the backend sends to («channelId» in services/push.py).
 const CHANNEL = "orders";
@@ -82,16 +82,16 @@ async function registered(): Promise<boolean> {
 }
 
 /**
- * The first start after installing (or after the update that brought this): the phone asks
- * whether the shop may send order notifications. Asked once per install; after a «no» the
- * account screen turns them on later. A guest who allows them is registered when they sign in
- * (syncPush).
+ * Staff (orders come to their phones) are asked by the phone itself once they are signed in, a
+ * moment after the first screen shows. Customers are never asked at start (Apple's HIG: ask when
+ * the benefit is clear): the order screen offers «Включить уведомления» right after an order
+ * (`PushOffer`), and the account screen turns them on later. Asked once per install.
  *
  * The «asked» mark lives in the Keychain / Keystore, not with the cart: Android's backup puts
  * AsyncStorage back into a reinstalled app, and then a new install never asked. It is set only
  * once the phone has really answered, so a prompt that never showed comes at the next start.
  */
-export async function askOnFirstLaunch(): Promise<void> {
+export async function askStaffOnce(): Promise<void> {
   if (!supported()) return;
   if (await secure.get(ASKED_KEY)) return;
   const before = await Notifications.getPermissionsAsync();

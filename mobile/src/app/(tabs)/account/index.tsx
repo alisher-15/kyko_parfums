@@ -14,6 +14,7 @@ import { CurrencySwitch } from "@/components/currency-switch";
 import { Button, Card, Divider, Eyebrow, MenuRow, Muted, Title, Txt } from "@/components/ui";
 import { errorText } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { openPage } from "@/lib/browser";
 import {
   biometricName,
   disableBiometricLogin,
@@ -133,7 +134,7 @@ export default function AccountScreen() {
           icon="help-circle-outline"
           title="Помощь и контакты"
           subtitle="Заказ, оплата, доставка · 10:00–22:00"
-          onPress={() => Linking.openURL(CONTACTS_URL)}
+          onPress={() => void openPage(CONTACTS_URL)}
         />
         {CONTACTS.map((c) => (
           <View key={c.kind}>
@@ -156,7 +157,7 @@ export default function AccountScreen() {
         <MenuRow
           icon="shield-checkmark-outline"
           title="Политика конфиденциальности"
-          onPress={() => Linking.openURL(PRIVACY_URL)}
+          onPress={() => void openPage(PRIVACY_URL)}
         />
       </Card>
 

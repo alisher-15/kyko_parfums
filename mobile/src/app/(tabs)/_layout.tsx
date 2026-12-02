@@ -48,7 +48,9 @@ function SystemTabs({
         <NativeTabs.Trigger.Label>Главная</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
       <NativeTabs.Trigger name="catalog" disableAutomaticContentInsets>
-        <NativeTabs.Trigger.Icon sf="magnifyingglass" />
+        <NativeTabs.Trigger.Icon
+          sf={{ default: "square.grid.2x2", selected: "square.grid.2x2.fill" }}
+        />
         <NativeTabs.Trigger.Label>Каталог</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
       {/* The staff shop at the till, not here: no favorites and no cart for them. */}
@@ -125,7 +127,7 @@ export default function TabsLayout() {
       />
       <Tabs.Screen
         name="catalog"
-        options={{ title: "Каталог", tabBarIcon: icon("search", "search-outline") }}
+        options={{ title: "Каталог", tabBarIcon: icon("grid", "grid-outline") }}
       />
       <Tabs.Screen
         name="favorites"

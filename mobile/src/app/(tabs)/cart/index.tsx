@@ -105,9 +105,7 @@ export default function CartScreen() {
                 </Pressable>
               </Link>
               <View style={{ flex: 1, gap: 2 }}>
-                <Eyebrow style={{ fontSize: 10 }} numberOfLines={1}>
-                  {item.brandName}
-                </Eyebrow>
+                <Eyebrow numberOfLines={1}>{item.brandName}</Eyebrow>
                 <Text style={styles.name} numberOfLines={2}>
                   {item.productName}
                 </Text>

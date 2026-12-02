@@ -12,16 +12,17 @@ import {
 } from "@expo-google-fonts/manrope";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useFonts } from "expo-font";
-import { Stack, usePathname } from "expo-router";
+import { router, Stack, usePathname } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useState } from "react";
-import { View } from "react-native";
+import { Platform, Pressable, Text, View } from "react-native";
 import { WhatsAppButton } from "@/components/whatsapp-button";
 import { AuthProvider, useAuth } from "@/lib/auth";
 import { CartProvider } from "@/lib/cart";
 import { CurrencyProvider } from "@/lib/currency";
 import { FavoritesProvider } from "@/lib/favorites";
-import { askOnFirstLaunch, useNotificationTaps } from "@/lib/notifications";
+import { askStaffOnce, useNotificationTaps } from "@/lib/notifications";
+import { isStaff } from "@/lib/staff";
 import { splashContentReady, splashSessionReady } from "@/lib/splash";
 import { useOtaUpdates } from "@/lib/updates";
 import { ApiError } from "@/lib/api";
@@ -70,7 +71,8 @@ export default function RootLayout() {
 }
 
 function Navigation() {
-  const { ready } = useAuth();
+  const { ready, user } = useAuth();
+  const staff = isStaff(user?.role);
   const pathname = usePathname();
   // The splash waits for the home screen's banners (lib/splash.ts); a link or a notification
   // that opens another screen first doesn't wait.
@@ -81,12 +83,13 @@ function Navigation() {
     // Only the first screen counts.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready]);
-  // A moment after the first screen shows, the phone asks about order notifications (once).
+  // Staff: a moment after the first screen shows, the phone asks about new-order notifications
+  // (once). Customers are offered them after their order instead (lib/notifications.ts).
   useEffect(() => {
-    if (!ready) return;
-    const timer = setTimeout(() => void askOnFirstLaunch(), 1200);
+    if (!ready || !staff) return;
+    const timer = setTimeout(() => void askStaffOnce(), 1200);
     return () => clearTimeout(timer);
-  }, [ready]);
+  }, [ready, staff]);
   useNotificationTaps(ready);
   useOtaUpdates();
   if (!ready) return null;
@@ -128,14 +131,35 @@ function Navigation() {
         <Stack.Screen name="change-password" options={{ title: "Смена пароля" }} />
         <Stack.Screen name="wholesale" options={{ title: "Оптовые цены" }} />
         <Stack.Screen name="delete-account" options={{ title: "Удаление аккаунта" }} />
-        <Stack.Screen name="login" options={{ title: "Вход", presentation: "modal" }} />
-        <Stack.Screen name="register" options={{ title: "Регистрация", presentation: "modal" }} />
-        <Stack.Screen
-          name="forgot-password"
-          options={{ title: "Восстановление", presentation: "modal" }}
-        />
+        <Stack.Screen name="login" options={{ title: "Вход", ...modal }} />
+        <Stack.Screen name="register" options={{ title: "Регистрация", ...modal }} />
+        <Stack.Screen name="forgot-password" options={{ title: "Восстановление", ...modal }} />
       </Stack>
       <WhatsAppButton />
     </View>
   );
 }
+
+/**
+ * A modal sheet (sign-in, registration, password reset). iOS shows no back button on a modal, and
+ * Apple's HIG wants a visible way out besides the swipe down: «Отмена» on the left. Android and
+ * the web keep their back arrow.
+ */
+const modal = {
+  presentation: "modal" as const,
+  headerLeft:
+    Platform.OS === "ios"
+      ? () => (
+          <Pressable
+            accessibilityRole="button"
+            hitSlop={10}
+            onPress={() => router.back()}
+            testID="modal-cancel"
+          >
+            <Text style={{ fontFamily: fonts.sansMedium, fontSize: 17, color: colors.gold }}>
+              Отмена
+            </Text>
+          </Pressable>
+        )
+      : undefined,
+};

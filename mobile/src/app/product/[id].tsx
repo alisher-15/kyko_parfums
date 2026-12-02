@@ -539,7 +539,7 @@ function PriceCell({ label, value, hint }: { label: string; value: number; hint?
       >
         {money(value)}
       </Txt>
-      {hint && <Muted style={{ fontSize: 10, textAlign: "center" }}>{hint}</Muted>}
+      {hint && <Muted style={{ fontSize: 11, textAlign: "center" }}>{hint}</Muted>}
     </View>
   );
 }

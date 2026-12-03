@@ -1,0 +1,302 @@
+# Карта проекта Kyko
+
+Обзор для нового разработчика и для ИИ-агента: из чего состоит Kyko, с какими внешними системами
+он говорит, как проходят данные, как собрать, проверить, задеплоить и выпустить приложение.
+Подробные правила бизнес-логики (цены, склад, поставщики, возвраты) — в [CLAUDE.md](../CLAUDE.md)
+и [README.md](../README.md); здесь карта и ссылки на них. Машиночитаемая версия этого графа —
+[knowledge-graph.json](knowledge-graph.json) (узлы и связи с путями к файлам).
+
+Секретов здесь нет и быть не должно: только имена переменных окружения и где они задаются.
+
+## 1. Одним абзацем
+
+Kyko — магазин парфюмерии в Казахстане (розница, опт, крупный опт) на домене **kyko.kz**. Один
+бэкенд **FastAPI + PostgreSQL** отдаёт API; сайт **Next.js** (витрина и админка `/admin`) —
+единственный origin для браузера и прокси `/api`, `/media` к бэкенду; мобильное приложение
+**Expo** (iOS и Android, `kz.kyko.parfums`) ходит в тот же API через сайт. Всё живёт на одном
+**VPS в Казахстане** (Docker Compose: PostgreSQL + all-in-one образ + Caddy с HTTPS), куда
+**GitHub Actions** деплоит `main` после зелёного CI. Заказы, оплата и доставка договариваются в
+**WhatsApp**.
+
+## 2. Граф системы
+
+```mermaid
+flowchart LR
+  subgraph clients["Клиенты"]
+    browser["Браузер<br/>покупатель / владелец"]
+    app["Приложение Expo<br/>iOS + Android<br/>mobile/"]
+  end
+
+  subgraph vps["VPS в Казахстане · deploy/vps/compose.yml"]
+    caddy["Caddy<br/>HTTPS, kyko.kz,<br/>www → kyko.kz"]
+    subgraph allinone["all-in-one образ · Dockerfile + deploy/start.sh"]
+      next["Next.js 16<br/>витрина + /admin<br/>frontend/"]
+      api["FastAPI<br/>/api/*<br/>backend/app/"]
+    end
+    pg[("PostgreSQL 16")]
+    media[("том media<br/>фото без R2")]
+    backup["backup.sh<br/>cron 03:15"]
+  end
+
+  subgraph ext["Внешние сервисы"]
+    r2["Cloudflare R2<br/>фото товаров"]
+    tg["Telegram Bot API<br/>новые заказы"]
+    expo_push["Expo Push → FCM / APNs"]
+    smtp["SMTP (Brevo)<br/>письма клиентам"]
+    sentry["Sentry<br/>ошибки"]
+    mig["mig.kz<br/>курс доллара"]
+    ga["Яндекс Метрика / GA4"]
+    wa["WhatsApp<br/>заказы и вопросы"]
+    uptime["UptimeRobot<br/>/api/health"]
+  end
+
+  subgraph delivery["Сборка и выпуск"]
+    gh["GitHub<br/>alisher-15/kyko_parfums"]
+    ci["GitHub Actions CI<br/>Backend · Frontend ·<br/>Mobile · Playwright"]
+    deploy["Deploy VPS<br/>ssh → deploy.sh"]
+    eas["EAS Build / Update"]
+    stores["App Store Connect<br/>Google Play Console"]
+  end
+
+  browser -->|HTTPS| caddy --> next
+  app -->|"HTTPS /api через сайт"| caddy
+  next -->|"rewrite /api, /media"| api
+  api --> pg
+  api --> media
+  api -->|boto3| r2
+  next -->|"оптимизатор картинок"| r2
+  api -->|"фон. задача"| tg
+  api -->|"фон. задача"| expo_push --> app
+  api -->|"фон. задача"| smtp
+  api --> sentry
+  next -->|"/api/client-errors"| api
+  api -->|"GET раз в 3 ч"| mig
+  browser --> ga
+  browser --> wa
+  app --> wa
+  uptime --> caddy
+  backup --> pg
+
+  gh --> ci -->|"зелёный main"| deploy -->|"git pull, compose up --build"| vps
+  gh --> eas -->|"сборка .apk/.aab/.ipa"| stores --> app
+  eas -->|"OTA-обновление JS"| app
+```
+
+## 3. Компоненты
+
+| Компонент | Где | Стек | Что делает |
+|---|---|---|---|
+| Backend API | `backend/app/` | Python 3.11, FastAPI, SQLAlchemy 2, Alembic, Pydantic 2, PyJWT, Pillow, openpyxl, boto3 | Все данные и правила: каталог, цены, заказы, склад, поставщики, аналитика. Swagger на `/docs`. |
+| База | PostgreSQL 16 | `pg_trgm`, своя plpgsql `search_fold` | 29 таблиц (`backend/app/models.py`), миграции `backend/alembic/versions/` (0001–0026). |
+| Сайт | `frontend/` | Next.js 16 (App Router), React 19, Tailwind 4 | Витрина и админка `/admin` в одном приложении; клиентский рендер, потому что цены зависят от роли. |
+| Мобильное приложение | `mobile/` | Expo SDK 58, Expo Router, React Native 0.88, React Query | Витрина и вся админка для сотрудников; своего бэкенда нет. |
+| Браузерные тесты | `e2e/` | Playwright | ~60 сценариев на сайте и API с чистой базой `kyko_e2e`. |
+| Деплой | `Dockerfile`, `deploy/`, `docker-compose.yml`, `render.yaml` | Docker, Caddy | All-in-one образ (боевой VPS, Render) и раздельные образы (локальный compose). |
+| Данные | `data/` | Excel | Исходные прайсы и каталог; в git только README. |
+
+### Бэкенд изнутри
+
+```mermaid
+flowchart TB
+  subgraph routers["routers/ (HTTP)"]
+    pub["Публичные и покупатель:<br/>auth.py · catalog.py · orders.py<br/>analytics.py · meta.py"]
+    adm["Только сотрудники: admin/*<br/>catalog · categories · users · orders · system<br/>store (касса) · warehouse · promotions · creatives<br/>currency · telegram · suppliers · analytics"]
+  end
+  subgraph core["Правила"]
+    pricing["pricing.py<br/>3 уровня цен, чистые функции"]
+    perms["permissions.py<br/>роли и зоны"]
+    avail["availability.py<br/>«Осталось мало»"]
+  end
+  subgraph services["services/"]
+    orders_s["orders"] --> stock_s["stock.move_stock<br/>журнал stock_movements"]
+    warehouse_s["warehouse<br/>приёмка, инвентаризация"] --> stock_s
+    suppliers_s["suppliers + price_lists"] --> markups_s["markups"]
+    suppliers_s --> ph["price_history<br/>before_flush hook"]
+    importer_s["importer / sheets"] --> ph
+    promo_s["promotions"]
+    search_s["search"]
+    integr["telegram · push · email · rates<br/>storage (R2/диск) · images · bottles<br/>creatives · analytics · throttle"]
+  end
+  pub --> pricing & promo_s & search_s & orders_s
+  adm --> perms
+  adm --> orders_s & warehouse_s & suppliers_s & importer_s & promo_s & integr
+  orders_s --> pricing
+```
+
+Ключевые инварианты (подробно в CLAUDE.md):
+
+- **Цены считает только сервер** (`POST /api/cart/quote`, `POST /api/orders`); розница и гости
+  никогда не видят оптовые цены (`visible_tiers`). Строка заказа хранит снимок цены.
+- **Любое изменение остатка** идёт через `services/stock.move_stock` с блокировкой строк.
+  Минус — это нормальный предзаказ, его нельзя стирать.
+- **Изменение цены** пишется в `price_changes` хуком; вызывайте `price_history.label(...)` перед ним.
+- **Миграция** обязана объявить `backward_compatible = True/False`.
+- **API, которым пользуется приложение, меняется только обратно совместимо**: старые версии
+  приложения на телефонах продолжают звать старую форму.
+
+## 4. Внешние системы
+
+| Система | Зачем | Кто вызывает | Код | Настройка (имена переменных) |
+|---|---|---|---|---|
+| **VPS в Казахстане** | Боевой сервер kyko.kz (закон о персданных: база в РК) | GitHub Actions по SSH | `deploy/vps/` | `deploy/vps/.env`: `DOMAIN`, `POSTGRES_PASSWORD`, `JWT_SECRET`, … |
+| **Caddy + Let's Encrypt** | HTTPS, редирект www | — | `deploy/vps/Caddyfile` | `DOMAIN` |
+| **GitHub Actions** | CI на каждый PR и `main`; деплой | GitHub | `.github/workflows/ci.yml`, `deploy.yml` | Секреты репозитория `VPS_HOST`, `VPS_SSH_KEY`, `VPS_KNOWN_HOSTS` |
+| **Cloudflare R2** | Хранилище фото (S3-совместимое) | бэкенд (boto3); сайт показывает через оптимизатор | `services/storage.py`, `services/bottles.py`, `frontend/next.config.ts` | `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PUBLIC_URL` (последний и как build arg сайта) |
+| **Telegram Bot API** | Новые онлайн-заказы владельцу и сотрудникам | бэкенд, фоновая задача | `services/telegram.py`, `routers/admin/telegram.py` | `TELEGRAM_BOT_TOKEN`; получатели — в админке «Настройки» |
+| **Expo Push** (→ FCM на Android, APNs на iOS) | Пуши о заказах: сотрудникам о новых, покупателю о статусе | бэкенд | `services/push.py`, `mobile/src/lib/notifications.ts` | `EXPO_PUSH_URL`, `EXPO_ACCESS_TOKEN`; ключ FCM V1 на EAS, `mobile/google-services.json`; APNs-ключ EAS создаст при первой iOS-сборке |
+| **SMTP** (Brevo) | Сброс пароля, письма о заказе | бэкенд, фоновая задача | `services/email.py` | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_TLS` |
+| **Sentry** | Ошибки бэкенда и браузера (без PII) | бэкенд; браузер через `/api/client-errors` | `app/main.py`, `components/ErrorReporter.tsx` | `SENTRY_DSN`, `SENTRY_ENVIRONMENT` |
+| **mig.kz** | Курс доллара для переключателя ₸/$ | бэкенд, по запросу, раз в 3 ч | `services/rates.py` | `rate_source_url` (пусто = не читать) |
+| **Яндекс Метрика, GA4** | Источники трафика | браузер | `components/Analytics.tsx` | `NEXT_PUBLIC_YM_ID`, `NEXT_PUBLIC_GA_ID` (build args) |
+| **Своя аналитика** | Просмотры, поиски, «искали, но не нашли» | сайт и приложение → `POST /api/events` | `services/analytics.py` | — |
+| **WhatsApp** | Заказы, оплата, доставка, консультации | покупатель по ссылке | `WhatsAppButton.tsx`, `lib/contacts.ts`, `lib/order-messages.ts` | номер в коде (`contacts.ts`) |
+| **Expo / EAS** | Облачные сборки, OTA-обновления, подпись | разработчик вручную | `mobile/eas.json`, `mobile/app.json` | проект EAS `1be8691a-…`; каналы `preview`, `production` |
+| **Google Play Console** | Публикация Android | разработчик | — | аккаунт «Kyko»; закрытый тест 14 дней с 12 тестерами |
+| **App Store Connect** | Публикация iOS | разработчик | — | индивидуальный аккаунт Apple Developer; только iPhone |
+| **Android App Links** | Ссылки `kyko.kz/products/…` открываются в приложении | Android при установке | `frontend/public/.well-known/assetlinks.json`, `app.json` `intentFilters`, `mobile/src/app/+native-intent.tsx` | SHA-256 ключа EAS (и ключа Google Play после публикации) |
+| **UptimeRobot** | Мониторинг доступности | внешний | `GET /api/health` (503, если база упала) | — |
+| **Render** (запасной) | Бесплатный деплой для теста | Render | `render.yaml` | Blueprint; диск стирается при деплое |
+
+## 5. Потоки данных
+
+### Покупка на сайте или в приложении
+
+```mermaid
+sequenceDiagram
+  participant C as Покупатель (сайт / приложение)
+  participant N as Next.js
+  participant A as FastAPI
+  participant DB as PostgreSQL
+  participant T as Telegram
+  participant P as Expo Push
+  participant M as SMTP
+  C->>N: GET /api/products, /api/cart/quote
+  N->>A: rewrite /api/*
+  A->>DB: цены по роли + акции (pricing, promotions)
+  A-->>C: цены (оптовые только оптовикам)
+  C->>N: POST /api/orders (request_key)
+  N->>A: rewrite
+  A->>DB: lock_variants → заказ, снимок цен, move_stock (можно в минус)
+  A-->>C: заказ (гостю — guest_key)
+  par фоновые задачи после ответа
+    A->>T: сообщение о заказе
+    A->>P: пуш сотрудникам
+    A->>M: письмо «заказ оформлен»
+  end
+  Note over C: дальше — WhatsApp: оплата и доставка
+```
+
+### Остальные потоки
+
+- **Касса (POS)**: `/admin/pos` на сайте или «Касса» в приложении → `routers/admin/store.py` →
+  заказ канала `store` сразу «доставлен», скидка кассира ≤ `max_store_discount_percent`,
+  проверка `expected_total`.
+- **Склад**: сканер (камера `expo-camera` / клавиатурный сканер) → штрихкод (`services/barcodes.py`,
+  UPC-A = EAN-13) → приёмка (`warehouse.py`, средняя себестоимость) или инвентаризация.
+- **Прайсы поставщиков** (Канат — главный, формат 1С; Эрик — по штрихкоду): Excel →
+  `POST /admin/suppliers/{id}/price-list` (по умолчанию `dry_run`) → сопоставление →
+  `supplier_prices` → себестоимость → цены по запомненной наценке, никогда не ниже текущих.
+- **Каталог из Excel**: «Импорт Excel» или `python -m app.cli import-catalog` → `services/importer.py`;
+  экспорт `GET /admin/products/export` импортируется обратно без изменений.
+- **Фото**: загрузка в админке → `services/images.py` (600×600, белый квадрат) →
+  `services/storage.py` → R2 или том `media` → сайт отдаёт через оптимизатор Next.
+- **Курс**: `GET /api/currency` → устаревший курс обновляется с mig.kz; цены хранятся и
+  оплачиваются только в тенге.
+- **Вход**: JWT access + refresh (`ver` = `token_version`); на сайте в localStorage, в приложении
+  в Keychain/Keystore; Face ID — `POST /auth/device-login`.
+
+## 6. Роли
+
+| Роль | Видит | Зоны админки (`app/permissions.py`) |
+|---|---|---|
+| гость | розничные цены, может заказать | — |
+| `retail` | розничные цены | — |
+| `wholesale` | оптовые + тизер крупного опта | — |
+| `bulk_wholesale` | цены крупного опта | — |
+| `cashier` | розница на витрине | касса + заказы |
+| `warehouse` | розница на витрине | склад + заказы |
+| `admin` (владелец) | всё | всё |
+
+Роли и зоны продублированы в `backend/app/permissions.py`, `frontend/src/lib/staff.ts`,
+`mobile/src/lib/staff.ts` — меняйте все три вместе.
+
+## 7. Где что лежит
+
+| Нужно поменять… | Смотрите |
+|---|---|
+| Правило цены, уровня, акции | `backend/app/pricing.py`, `services/promotions.py` (SQL `price_expr` держать в шаге с `deal_price`) |
+| Схему БД | `backend/app/models.py` + новая миграция `backend/alembic/versions/YYYYMMDD_NNNN_*.py` |
+| Публичный API | `backend/app/routers/{auth,catalog,orders}.py`, схемы `backend/app/schemas/`; затем типы `frontend/src/lib/types.ts` и `mobile/src/lib/types.ts` |
+| Админский API | `backend/app/routers/admin/*.py`; типы `frontend/src/lib/types.ts`, `mobile/src/lib/admin-types.ts` |
+| Страницу сайта | `frontend/src/app/…`, общие компоненты `frontend/src/components/` |
+| Экран приложения | `mobile/src/app/…` (вкладки в `(tabs)/`, админка в `admin/`), компоненты `mobile/src/components/` |
+| API-клиент | `frontend/src/lib/api.ts`, `mobile/src/lib/api.ts` (адрес — `mobile/src/lib/config.ts`) |
+| Тексты юр. страниц | `frontend/src/app/{offer,privacy,contacts}`, `frontend/src/lib/legal.ts` |
+| CSP, прокси, хосты картинок | `frontend/next.config.ts` |
+| Переменные окружения | `backend/app/config.py`, `backend/.env.example`, `deploy/vps/compose.yml`, `render.yaml` |
+
+**Правило зеркала**: сайт и приложение не должны расходиться. Изменили экран, текст, поток или
+поле API на сайте — то же в `mobile/` в том же PR.
+
+## 8. Как работать
+
+### Локально
+
+```bash
+# backend/  (нужен PostgreSQL с базами kyko и kyko_test, владелец kyko/kyko)
+pip install -r requirements-dev.txt && cp .env.example .env
+python -m app.cli migrate && python -m app.cli seed-demo
+uvicorn app.main:app --reload                       # :8000, Swagger /docs
+
+# frontend/
+npm run dev                                         # :3000, /api → :8000
+
+# mobile/
+npx expo start                                      # Expo Go, по умолчанию боевой kyko.kz
+EXPO_PUBLIC_SITE_URL=http://localhost:3000 npx expo start --web
+
+# всё сразу
+docker compose up -d --build
+```
+
+### Проверки (как в CI)
+
+| Задача CI | Команды |
+|---|---|
+| Backend (ruff, pytest) | `cd backend && ruff check . && ruff format --check . && pytest` |
+| Frontend (eslint, tsc, build) | `cd frontend && npm run lint && npm run typecheck && npm run build` |
+| Mobile (tsc, eslint, prettier, bundles) | `cd mobile && npm run typecheck && npm run lint && npm run format:check && npx expo export --platform ios --platform android` |
+| Browser tests (Playwright) | `cd e2e && npx playwright test` (собранный сайт + API на базе `kyko_e2e`) |
+
+### Путь изменения до пользователей
+
+```mermaid
+flowchart LR
+  br["ветка + PR в main"] --> ci["CI: 4 задачи зелёные"] --> merge["merge в main"]
+  merge --> dep["Deploy VPS (автоматически):<br/>backup → git pull → compose up --build<br/>→ ждёт /api/health"]
+  dep --> site["kyko.kz обновлён<br/>миграции на старте контейнера"]
+  merge --> q{"изменился только JS<br/>приложения?"}
+  q -- да --> ota["вручную: eas update<br/>--channel preview"]
+  q -- "нет, нативное<br/>(пакет, app.json, плагин)" --> build["вручную: eas build<br/>→ Play / App Store"]
+```
+
+- **Сайт и API** выкатываются сами после зелёного CI на `main` (проверка «Deploy to the VPS» на
+  merge-коммите). Перед обновлением `deploy.sh` делает дамп базы; ночные копии — `backup.sh`.
+  Откат и восстановление — в [deploy/vps/README.md](../deploy/vps/README.md).
+- **Приложение** само не выкатывается. Только JS → OTA из `mobile/`:
+  `EXPO_PUBLIC_SITE_URL=https://kyko.kz npx eas-cli@latest update --channel preview --environment preview --platform android --message "…"`
+  (сначала сверить `npx expo-updates fingerprint:generate --platform android` с runtime version
+  установленной сборки). Нативные изменения → новая сборка `eas build`.
+
+## 9. Подводные камни
+
+- Next.js 16 и Expo SDK 58 новее обучающих данных моделей: читайте
+  `frontend/node_modules/next/dist/docs/` и [mobile/AGENTS.md](../mobile/AGENTS.md), а не память.
+- Rewrites Next.js вычисляются при сборке: `BACKEND_URL`, `SITE_URL`, `R2_PUBLIC_URL`,
+  `NEXT_PUBLIC_*` — build args, их смена требует пересборки.
+- Enum в базе — VARCHAR + CHECK: новое значение требует миграции.
+- e2e-тесты делят одну базу: каждый тест создаёт своих пользователей и штрихкоды.
+- Новый домен приложения требует новой сборки (intent filter и `EXPO_PUBLIC_SITE_URL` зашиты).
+- Telegram-бот: локально используйте отдельного бота, иначе два сервера отнимают друг у друга
+  `getUpdates`.
+- Парсер курса mig.kz намеренно строгий; не ослабляйте его.

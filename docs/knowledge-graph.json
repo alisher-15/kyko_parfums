@@ -1,0 +1,676 @@
+{
+ "name": "Kyko knowledge graph",
+ "description": "Components, external systems and data flows of kyko.kz. Human-readable version: docs/ARCHITECTURE.md. No secrets: env var names only.",
+ "updated": "2026-12-03",
+ "nodes": [
+  {
+   "id": "backend",
+   "type": "component",
+   "label": "FastAPI backend",
+   "description": "All data and business rules; /api/*, Swagger at /docs",
+   "paths": [
+    "backend/app/"
+   ],
+   "stack": "Python 3.11, FastAPI, SQLAlchemy 2, Alembic, Pydantic 2"
+  },
+  {
+   "id": "postgres",
+   "type": "datastore",
+   "label": "PostgreSQL 16",
+   "description": "Main database; 29 tables; pg_trgm; search_fold function",
+   "paths": [
+    "backend/app/models.py",
+    "backend/alembic/versions/"
+   ]
+  },
+  {
+   "id": "frontend",
+   "type": "component",
+   "label": "Next.js site + admin",
+   "description": "Storefront and /admin on kyko.kz; the browser's only origin; proxies /api and /media to the backend",
+   "paths": [
+    "frontend/"
+   ],
+   "stack": "Next.js 16, React 19, Tailwind 4"
+  },
+  {
+   "id": "mobile",
+   "type": "component",
+   "label": "Expo mobile app",
+   "description": "iOS + Android customer app with the full admin panel for staff; calls ${EXPO_PUBLIC_SITE_URL}/api",
+   "paths": [
+    "mobile/"
+   ],
+   "stack": "Expo SDK 58, Expo Router, React Native 0.88",
+   "bundle_id": "kz.kyko.parfums"
+  },
+  {
+   "id": "e2e",
+   "type": "component",
+   "label": "Playwright browser tests",
+   "description": "~60 scenarios against the built site and the API on a wiped kyko_e2e database",
+   "paths": [
+    "e2e/"
+   ]
+  },
+  {
+   "id": "media_volume",
+   "type": "datastore",
+   "label": "media volume",
+   "description": "Uploaded photos when R2 is not configured",
+   "paths": [
+    "backend/app/services/storage.py"
+   ]
+  },
+  {
+   "id": "data_dir",
+   "type": "datastore",
+   "label": "data/",
+   "description": "Source Excel catalog and price lists; not in git",
+   "paths": [
+    "data/README.md"
+   ]
+  },
+  {
+   "id": "vps",
+   "type": "infra",
+   "label": "VPS in Kazakhstan",
+   "description": "Live shop kyko.kz: PostgreSQL + all-in-one image + Caddy via docker compose",
+   "paths": [
+    "deploy/vps/compose.yml",
+    "deploy/vps/README.md"
+   ]
+  },
+  {
+   "id": "allinone",
+   "type": "infra",
+   "label": "All-in-one Docker image",
+   "description": "migrate -> bootstrap -> uvicorn :8000 -> Next standalone on $PORT",
+   "paths": [
+    "Dockerfile",
+    "deploy/start.sh"
+   ]
+  },
+  {
+   "id": "caddy",
+   "type": "infra",
+   "label": "Caddy",
+   "description": "HTTPS via Let's Encrypt, www -> apex redirect",
+   "paths": [
+    "deploy/vps/Caddyfile"
+   ]
+  },
+  {
+   "id": "backup",
+   "type": "infra",
+   "label": "backup.sh",
+   "description": "Nightly pg_dump (cron 03:15, keeps 14) + dump before each deploy",
+   "paths": [
+    "deploy/vps/backup.sh",
+    "deploy/vps/deploy.sh"
+   ]
+  },
+  {
+   "id": "render",
+   "type": "infra",
+   "label": "Render (spare)",
+   "description": "Free-tier blueprint for test deploys; disk wiped on deploy",
+   "paths": [
+    "render.yaml"
+   ]
+  },
+  {
+   "id": "compose_local",
+   "type": "infra",
+   "label": "Local docker compose",
+   "description": "Separate backend and frontend images for local full stack",
+   "paths": [
+    "docker-compose.yml"
+   ]
+  },
+  {
+   "id": "github",
+   "type": "service",
+   "label": "GitHub repo",
+   "description": "alisher-15/kyko_parfums; PRs into main",
+   "paths": []
+  },
+  {
+   "id": "ci",
+   "type": "service",
+   "label": "GitHub Actions CI",
+   "description": "Jobs: Backend (ruff, pytest), Frontend (eslint, tsc, build), Mobile (tsc, eslint, prettier, bundles), Browser tests (Playwright)",
+   "paths": [
+    ".github/workflows/ci.yml"
+   ]
+  },
+  {
+   "id": "deploy_workflow",
+   "type": "service",
+   "label": "Deploy VPS workflow",
+   "description": "After green CI on main: ssh with a forced-command deploy key -> deploy.sh",
+   "paths": [
+    ".github/workflows/deploy.yml",
+    "deploy/vps/deploy.sh",
+    "deploy/vps/setup-deploy-key.sh"
+   ],
+   "secrets": [
+    "VPS_HOST",
+    "VPS_SSH_KEY",
+    "VPS_KNOWN_HOSTS"
+   ]
+  },
+  {
+   "id": "r2",
+   "type": "external",
+   "label": "Cloudflare R2",
+   "description": "Product photo storage (S3 API)",
+   "paths": [
+    "backend/app/services/storage.py",
+    "backend/app/services/bottles.py",
+    "frontend/next.config.ts"
+   ],
+   "env": [
+    "R2_ENDPOINT",
+    "R2_ACCESS_KEY_ID",
+    "R2_SECRET_ACCESS_KEY",
+    "R2_BUCKET",
+    "R2_PUBLIC_URL"
+   ]
+  },
+  {
+   "id": "telegram",
+   "type": "external",
+   "label": "Telegram Bot API",
+   "description": "New online orders to staff chats; getUpdates, no webhook",
+   "paths": [
+    "backend/app/services/telegram.py",
+    "backend/app/routers/admin/telegram.py"
+   ],
+   "env": [
+    "TELEGRAM_BOT_TOKEN"
+   ]
+  },
+  {
+   "id": "expo_push",
+   "type": "external",
+   "label": "Expo Push service",
+   "description": "Push notifications via FCM (Android) / APNs (iOS)",
+   "paths": [
+    "backend/app/services/push.py",
+    "mobile/src/lib/notifications.ts",
+    "mobile/google-services.json"
+   ],
+   "env": [
+    "EXPO_PUSH_URL",
+    "EXPO_ACCESS_TOKEN"
+   ]
+  },
+  {
+   "id": "smtp",
+   "type": "external",
+   "label": "SMTP (Brevo)",
+   "description": "Password resets and order emails",
+   "paths": [
+    "backend/app/services/email.py"
+   ],
+   "env": [
+    "SMTP_HOST",
+    "SMTP_PORT",
+    "SMTP_USER",
+    "SMTP_PASSWORD",
+    "SMTP_FROM",
+    "SMTP_TLS"
+   ]
+  },
+  {
+   "id": "sentry",
+   "type": "external",
+   "label": "Sentry",
+   "description": "Backend and browser errors, no PII",
+   "paths": [
+    "backend/app/main.py",
+    "frontend/src/components/ErrorReporter.tsx"
+   ],
+   "env": [
+    "SENTRY_DSN",
+    "SENTRY_ENVIRONMENT"
+   ]
+  },
+  {
+   "id": "migkz",
+   "type": "external",
+   "label": "mig.kz",
+   "description": "USD rate for the ₸/$ view switch; strict parser",
+   "paths": [
+    "backend/app/services/rates.py"
+   ],
+   "env": [
+    "rate_source_url"
+   ]
+  },
+  {
+   "id": "web_analytics",
+   "type": "external",
+   "label": "Yandex Metrica / GA4",
+   "description": "Traffic sources on the site",
+   "paths": [
+    "frontend/src/components/Analytics.tsx"
+   ],
+   "env": [
+    "NEXT_PUBLIC_YM_ID",
+    "NEXT_PUBLIC_GA_ID"
+   ]
+  },
+  {
+   "id": "whatsapp",
+   "type": "external",
+   "label": "WhatsApp",
+   "description": "Orders, payment, delivery and advice are agreed here",
+   "paths": [
+    "frontend/src/lib/contacts.ts",
+    "frontend/src/components/WhatsAppButton.tsx",
+    "mobile/src/components/whatsapp-button.tsx"
+   ]
+  },
+  {
+   "id": "uptimerobot",
+   "type": "external",
+   "label": "UptimeRobot",
+   "description": "Uptime monitor on /api/health",
+   "paths": [
+    "backend/app/routers/meta.py"
+   ]
+  },
+  {
+   "id": "eas",
+   "type": "external",
+   "label": "Expo EAS",
+   "description": "Cloud builds (eas build) and OTA updates (eas update); channels preview, production",
+   "paths": [
+    "mobile/eas.json",
+    "mobile/app.json"
+   ]
+  },
+  {
+   "id": "google_play",
+   "type": "external",
+   "label": "Google Play Console",
+   "description": "Android distribution; personal account 'Kyko'",
+   "paths": []
+  },
+  {
+   "id": "app_store",
+   "type": "external",
+   "label": "App Store Connect",
+   "description": "iOS distribution; iPhone only",
+   "paths": []
+  },
+  {
+   "id": "app_links",
+   "type": "external",
+   "label": "Android App Links",
+   "description": "kyko.kz/products/* opens in the app",
+   "paths": [
+    "frontend/public/.well-known/assetlinks.json",
+    "mobile/src/app/+native-intent.tsx"
+   ]
+  },
+  {
+   "id": "own_analytics",
+   "type": "module",
+   "label": "Own analytics",
+   "description": "Anonymous view/search/cart events from site and app",
+   "paths": [
+    "backend/app/services/analytics.py",
+    "backend/app/routers/analytics.py"
+   ]
+  },
+  {
+   "id": "pricing",
+   "type": "module",
+   "label": "Pricing",
+   "description": "See CLAUDE.md Architecture",
+   "paths": [
+    "backend/app/pricing.py"
+   ]
+  },
+  {
+   "id": "stock",
+   "type": "module",
+   "label": "Stock journal",
+   "description": "See CLAUDE.md Architecture",
+   "paths": [
+    "backend/app/services/stock.py"
+   ]
+  },
+  {
+   "id": "orders",
+   "type": "module",
+   "label": "Orders",
+   "description": "See CLAUDE.md Architecture",
+   "paths": [
+    "backend/app/services/orders.py"
+   ]
+  },
+  {
+   "id": "warehouse",
+   "type": "module",
+   "label": "Receipts and stock counts",
+   "description": "See CLAUDE.md Architecture",
+   "paths": [
+    "backend/app/services/warehouse.py"
+   ]
+  },
+  {
+   "id": "suppliers",
+   "type": "module",
+   "label": "Supplier price lists",
+   "description": "See CLAUDE.md Architecture",
+   "paths": [
+    "backend/app/services/suppliers.py"
+   ]
+  },
+  {
+   "id": "importer",
+   "type": "module",
+   "label": "Excel import/export",
+   "description": "See CLAUDE.md Architecture",
+   "paths": [
+    "backend/app/services/importer.py"
+   ]
+  },
+  {
+   "id": "promotions",
+   "type": "module",
+   "label": "Promotions",
+   "description": "See CLAUDE.md Architecture",
+   "paths": [
+    "backend/app/services/promotions.py"
+   ]
+  },
+  {
+   "id": "search",
+   "type": "module",
+   "label": "Search",
+   "description": "See CLAUDE.md Architecture",
+   "paths": [
+    "backend/app/services/search.py"
+   ]
+  },
+  {
+   "id": "price_history",
+   "type": "module",
+   "label": "Price history",
+   "description": "See CLAUDE.md Architecture",
+   "paths": [
+    "backend/app/services/price_history.py"
+   ]
+  },
+  {
+   "id": "permissions",
+   "type": "module",
+   "label": "Roles and areas",
+   "description": "See CLAUDE.md Architecture",
+   "paths": [
+    "backend/app/permissions.py"
+   ]
+  },
+  {
+   "id": "pos",
+   "type": "module",
+   "label": "Till (POS)",
+   "description": "See CLAUDE.md Architecture",
+   "paths": [
+    "backend/app/routers/admin/store.py"
+   ]
+  }
+ ],
+ "edges": [
+  {
+   "source": "frontend",
+   "target": "backend",
+   "relation": "proxies /api,/media (rewrites, build-time BACKEND_URL)"
+  },
+  {
+   "source": "mobile",
+   "target": "frontend",
+   "relation": "calls /api through the site"
+  },
+  {
+   "source": "backend",
+   "target": "postgres",
+   "relation": "reads/writes"
+  },
+  {
+   "source": "backend",
+   "target": "media_volume",
+   "relation": "stores photos without R2"
+  },
+  {
+   "source": "backend",
+   "target": "r2",
+   "relation": "uploads photos"
+  },
+  {
+   "source": "frontend",
+   "target": "r2",
+   "relation": "image optimizer"
+  },
+  {
+   "source": "backend",
+   "target": "telegram",
+   "relation": "new order messages (background task)"
+  },
+  {
+   "source": "backend",
+   "target": "expo_push",
+   "relation": "order pushes (background task)"
+  },
+  {
+   "source": "expo_push",
+   "target": "mobile",
+   "relation": "delivers notifications"
+  },
+  {
+   "source": "backend",
+   "target": "smtp",
+   "relation": "emails (background task)"
+  },
+  {
+   "source": "backend",
+   "target": "sentry",
+   "relation": "errors"
+  },
+  {
+   "source": "frontend",
+   "target": "sentry",
+   "relation": "via POST /api/client-errors"
+  },
+  {
+   "source": "backend",
+   "target": "migkz",
+   "relation": "reads USD rate every 3 h on demand"
+  },
+  {
+   "source": "frontend",
+   "target": "web_analytics",
+   "relation": "page views"
+  },
+  {
+   "source": "frontend",
+   "target": "whatsapp",
+   "relation": "links"
+  },
+  {
+   "source": "mobile",
+   "target": "whatsapp",
+   "relation": "links"
+  },
+  {
+   "source": "frontend",
+   "target": "own_analytics",
+   "relation": "events"
+  },
+  {
+   "source": "mobile",
+   "target": "own_analytics",
+   "relation": "events"
+  },
+  {
+   "source": "uptimerobot",
+   "target": "backend",
+   "relation": "checks /api/health"
+  },
+  {
+   "source": "caddy",
+   "target": "allinone",
+   "relation": "reverse proxy :10000"
+  },
+  {
+   "source": "allinone",
+   "target": "frontend",
+   "relation": "runs"
+  },
+  {
+   "source": "allinone",
+   "target": "backend",
+   "relation": "runs"
+  },
+  {
+   "source": "vps",
+   "target": "caddy",
+   "relation": "hosts"
+  },
+  {
+   "source": "vps",
+   "target": "allinone",
+   "relation": "hosts"
+  },
+  {
+   "source": "vps",
+   "target": "postgres",
+   "relation": "hosts"
+  },
+  {
+   "source": "backup",
+   "target": "postgres",
+   "relation": "dumps"
+  },
+  {
+   "source": "github",
+   "target": "ci",
+   "relation": "triggers on PR and main"
+  },
+  {
+   "source": "ci",
+   "target": "deploy_workflow",
+   "relation": "green main triggers"
+  },
+  {
+   "source": "deploy_workflow",
+   "target": "vps",
+   "relation": "ssh deploy.sh"
+  },
+  {
+   "source": "render",
+   "target": "allinone",
+   "relation": "alternative host"
+  },
+  {
+   "source": "compose_local",
+   "target": "backend",
+   "relation": "local"
+  },
+  {
+   "source": "compose_local",
+   "target": "frontend",
+   "relation": "local"
+  },
+  {
+   "source": "eas",
+   "target": "mobile",
+   "relation": "builds and OTA updates"
+  },
+  {
+   "source": "eas",
+   "target": "google_play",
+   "relation": "submits builds"
+  },
+  {
+   "source": "eas",
+   "target": "app_store",
+   "relation": "submits builds"
+  },
+  {
+   "source": "app_links",
+   "target": "mobile",
+   "relation": "opens product links"
+  },
+  {
+   "source": "e2e",
+   "target": "frontend",
+   "relation": "tests"
+  },
+  {
+   "source": "e2e",
+   "target": "backend",
+   "relation": "tests"
+  },
+  {
+   "source": "data_dir",
+   "target": "importer",
+   "relation": "source files"
+  },
+  {
+   "source": "orders",
+   "target": "stock",
+   "relation": "move_stock"
+  },
+  {
+   "source": "warehouse",
+   "target": "stock",
+   "relation": "move_stock"
+  },
+  {
+   "source": "orders",
+   "target": "pricing",
+   "relation": "quotes"
+  },
+  {
+   "source": "pos",
+   "target": "orders",
+   "relation": "store channel"
+  },
+  {
+   "source": "suppliers",
+   "target": "price_history",
+   "relation": "labels price changes"
+  },
+  {
+   "source": "importer",
+   "target": "price_history",
+   "relation": "labels price changes"
+  },
+  {
+   "source": "orders",
+   "target": "promotions",
+   "relation": "deal prices"
+  },
+  {
+   "source": "backend",
+   "target": "pricing",
+   "relation": "contains"
+  },
+  {
+   "source": "backend",
+   "target": "search",
+   "relation": "contains"
+  },
+  {
+   "source": "backend",
+   "target": "permissions",
+   "relation": "contains"
+  }
+ ]
+}

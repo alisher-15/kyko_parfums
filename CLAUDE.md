@@ -4,6 +4,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Kyko is a perfume marketplace for retail and wholesale buyers. The backend is FastAPI + SQLAlchemy 2 + Alembic + PostgreSQL 16 in `backend/`. The frontend is Next.js 16 (App Router) + React 19 + Tailwind 4 in `frontend/`, and the admin panel lives at `/admin` in the same app. The customer mobile app (iOS and Android) is Expo SDK 58 + Expo Router in `mobile/`; it uses the same public API. The README and the UI are in Russian; code and comments are in English. [README.md](README.md) is the detailed product spec (pricing rules, POS, returns, warehouse). Read it before you change business logic.
 
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) is the map of the project: components, external services (VPS, R2, Telegram, Expo/EAS, stores, SMTP, Sentry, mig.kz), data flows and the path of a change to users, with Mermaid diagrams; [docs/knowledge-graph.json](docs/knowledge-graph.json) is the same graph as nodes and edges with file paths. Update both when you add a component, an external service or an env var.
+
 ## Commands
 
 Backend (run from `backend/`; needs a local PostgreSQL with DBs `kyko` and `kyko_test`, owner `kyko`/`kyko`):

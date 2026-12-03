@@ -14,6 +14,8 @@ MVP веб-платформы для розничной и оптовой про
 | Мобильное приложение | Expo (React Native) для iOS и Android в `mobile/`, работает через тот же API — см. [mobile/README.md](mobile/README.md) |
 | Инфраструктура | Docker Compose (db + backend + frontend) |
 
+Карта проекта (компоненты, внешние сервисы, потоки данных, деплой и выпуск приложения): [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
 ## Быстрый старт (Docker)
 
 ```bash

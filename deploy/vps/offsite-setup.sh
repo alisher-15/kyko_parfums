@@ -1,7 +1,7 @@
 #!/bin/sh
 # One-time setup of the off-site copy of the nightly backup on Google Drive (deploy/vps/README.md
 # «Копия на Google Диске»). Run on the server as root:
-#   deploy/vps/offsite-setup.sh '<what `rclone authorize` printed on your computer>'
+#   deploy/vps/offsite-setup.sh   (asks for what `rclone authorize` printed on your computer; or pass it)
 # rclone 1.6x prints the token JSON ({"access_token":…}); newer ones print a base64 block between
 # «Paste the following into your remote machine --->» and «<---End paste». Either works.
 # It installs rclone and gpg, makes the encryption passphrase, adds the «gdrive» remote with the
@@ -10,7 +10,13 @@
 # and makes a first backup to check it all.
 set -eu
 cd "$(dirname "$0")"
-ANSWER=${1:?usage: offsite-setup.sh '<what: rclone authorize "drive" "eyJzY29wZSI6ImRyaXZlLmZpbGUifQ" printed>'}
+ANSWER=${1:-}
+if [ -z "$ANSWER" ]; then
+  echo "Вставьте ключ, который показал rclone authorize на компьютере (длинная строка между --->"
+  echo "и <---End paste), и нажмите Enter:"
+  read -r ANSWER
+fi
+[ -n "$ANSWER" ] || { echo "Нет ключа: rclone authorize \"drive\" \"eyJzY29wZSI6ImRyaXZlLmZpbGUifQ\"" >&2; exit 1; }
 case "$ANSWER" in
   "{"*) TOKEN=$ANSWER ;;
   *) TOKEN=$(printf %s "$ANSWER" | tr -d ' \n' | base64 -d | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])') ;;
@@ -27,7 +33,12 @@ if [ ! -s "$PASS" ]; then
   cat "$PASS"
 fi
 
-rclone config create gdrive drive scope=drive.file token="$TOKEN" >/dev/null
+# Written straight into rclone.conf: `rclone config create … token=` still starts the browser
+# sign-in on a server, where there is no browser.
+CONF=$(rclone config file | tail -n 1)
+mkdir -p "$(dirname "$CONF")"
+rclone config delete gdrive 2>/dev/null || true
+(umask 077; printf '\n[gdrive]\ntype = drive\nscope = drive.file\ntoken = %s\n' "$TOKEN" >> "$CONF")
 rclone mkdir gdrive:kyko-backups
 REMOTES="gdrive:kyko-backups"
 
@@ -39,7 +50,7 @@ if [ -n "$(setting R2_ENDPOINT)" ] && [ -n "$(setting R2_ACCESS_KEY_ID)" ]; then
   BUCKET=${BUCKET:-$(setting R2_BUCKET)}
   rclone config create r2 s3 provider=Cloudflare endpoint="$(setting R2_ENDPOINT)" \
     access_key_id="$(setting R2_ACCESS_KEY_ID)" secret_access_key="$(setting R2_SECRET_ACCESS_KEY)" \
-    no_check_bucket=true >/dev/null
+    no_check_bucket=true --non-interactive >/dev/null
   REMOTES="$REMOTES r2:$BUCKET/kyko-backups"
 else
   echo "R2 не настроен в .env: копия будет только на Google Диске."

@@ -27,7 +27,12 @@ if [ ! -s "$PASS" ]; then
   cat "$PASS"
 fi
 
-rclone config create gdrive drive scope=drive.file token="$TOKEN" >/dev/null
+# Written straight into rclone.conf: `rclone config create … token=` still starts the browser
+# sign-in on a server, where there is no browser.
+CONF=$(rclone config file | tail -n 1)
+mkdir -p "$(dirname "$CONF")"
+rclone config delete gdrive 2>/dev/null || true
+(umask 077; printf '\n[gdrive]\ntype = drive\nscope = drive.file\ntoken = %s\n' "$TOKEN" >> "$CONF")
 rclone mkdir gdrive:kyko-backups
 REMOTES="gdrive:kyko-backups"
 
@@ -39,7 +44,7 @@ if [ -n "$(setting R2_ENDPOINT)" ] && [ -n "$(setting R2_ACCESS_KEY_ID)" ]; then
   BUCKET=${BUCKET:-$(setting R2_BUCKET)}
   rclone config create r2 s3 provider=Cloudflare endpoint="$(setting R2_ENDPOINT)" \
     access_key_id="$(setting R2_ACCESS_KEY_ID)" secret_access_key="$(setting R2_SECRET_ACCESS_KEY)" \
-    no_check_bucket=true >/dev/null
+    no_check_bucket=true --non-interactive >/dev/null
   REMOTES="$REMOTES r2:$BUCKET/kyko-backups"
 else
   echo "R2 не настроен в .env: копия будет только на Google Диске."

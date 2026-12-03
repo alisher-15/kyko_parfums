@@ -48,6 +48,7 @@ flowchart LR
     ga["Яндекс Метрика / GA4"]
     wa["WhatsApp<br/>заказы и вопросы"]
     uptime["UptimeRobot<br/>/api/health"]
+    gdrive["Google Диск<br/>шифр. копии базы"]
   end
 
   subgraph delivery["Сборка и выпуск"]
@@ -76,6 +77,7 @@ flowchart LR
   app --> wa
   uptime --> caddy
   backup --> pg
+  backup -->|"gpg + rclone, каждую ночь"| gdrive
 
   gh --> ci -->|"зелёный main"| deploy -->|"git pull, compose up --build"| vps
   gh --> eas -->|"сборка .apk/.aab/.ipa"| stores --> app
@@ -155,6 +157,7 @@ flowchart TB
 | **App Store Connect** | Публикация iOS | разработчик | — | индивидуальный аккаунт Apple Developer; только iPhone |
 | **Android App Links** | Ссылки `kyko.kz/products/…` открываются в приложении | Android при установке | `frontend/public/.well-known/assetlinks.json`, `app.json` `intentFilters`, `mobile/src/app/+native-intent.tsx` | SHA-256 ключа EAS (и ключа Google Play после публикации) |
 | **UptimeRobot** | Мониторинг доступности | внешний | `GET /api/health` (503, если база упала) | — |
+| **Google Диск** | Зашифрованная ночная копия базы вне сервера (30 дней) | `backup.sh` через rclone (`drive.file`) | `deploy/vps/backup.sh`, `offsite-setup.sh` | `OFFSITE_REMOTE`, `OFFSITE_KEEP_DAYS`; пароль шифрования в `/root/.kyko-backup-passphrase` |
 | **Render** (запасной) | Бесплатный деплой для теста | Render | `render.yaml` | Blueprint; диск стирается при деплое |
 
 ## 5. Потоки данных
@@ -281,7 +284,7 @@ flowchart LR
 ```
 
 - **Сайт и API** выкатываются сами после зелёного CI на `main` (проверка «Deploy to the VPS» на
-  merge-коммите). Перед обновлением `deploy.sh` делает дамп базы; ночные копии — `backup.sh`.
+  merge-коммите). Перед обновлением `deploy.sh` делает дамп базы; ночные копии — `backup.sh`, зашифрованная копия уходит на Google Диск.
   Откат и восстановление — в [deploy/vps/README.md](../deploy/vps/README.md).
 - **Приложение** само не выкатывается. Только JS → OTA из `mobile/`:
   `EXPO_PUBLIC_SITE_URL=https://kyko.kz npx eas-cli@latest update --channel preview --environment preview --platform android --message "…"`

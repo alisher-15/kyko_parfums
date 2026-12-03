@@ -104,10 +104,11 @@
    "id": "backup",
    "type": "infra",
    "label": "backup.sh",
-   "description": "Nightly pg_dump (cron 03:15, keeps 14) + dump before each deploy",
+   "description": "Nightly pg_dump (cron 03:15, keeps 14) + dump before each deploy; nightly dump encrypted (gpg) and copied to Google Drive by rclone",
    "paths": [
     "deploy/vps/backup.sh",
-    "deploy/vps/deploy.sh"
+    "deploy/vps/deploy.sh",
+    "deploy/vps/offsite-setup.sh"
    ]
   },
   {
@@ -424,6 +425,21 @@
    "paths": [
     "backend/app/routers/admin/store.py"
    ]
+  },
+  {
+   "id": "gdrive",
+   "type": "external",
+   "label": "Google Drive",
+   "description": "Encrypted off-site copies of the nightly database backup (folder kyko-backups, 30 days); rclone with drive.file scope",
+   "paths": [
+    "deploy/vps/backup.sh",
+    "deploy/vps/offsite-setup.sh"
+   ],
+   "env": [
+    "OFFSITE_REMOTE",
+    "OFFSITE_KEEP_DAYS",
+    "OFFSITE_PASSPHRASE_FILE"
+   ]
   }
  ],
  "edges": [
@@ -671,6 +687,11 @@
    "source": "backend",
    "target": "permissions",
    "relation": "contains"
+  },
+  {
+   "source": "backup",
+   "target": "gdrive",
+   "relation": "uploads encrypted nightly dump (rclone)"
   }
  ]
 }

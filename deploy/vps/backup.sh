@@ -30,13 +30,14 @@ else
 fi
 echo "$(date '+%F %T') backup $FILE ($(du -h "$FILE" | cut -f1))"
 
-# Off-site copy of the nightly dump (deploy/vps/README.md «Копия на Google Диске»): encrypted
-# with the passphrase in $OFFSITE_PASSPHRASE_FILE, uploaded by rclone to $OFFSITE_REMOTE (in
-# deploy/vps/.env, e.g. gdrive:kyko-backups), copies older than $OFFSITE_KEEP_DAYS removed there.
-# The dump holds customers' personal data, so it never leaves the server unencrypted.
+# Off-site copies of the nightly dump (deploy/vps/README.md «Копии вне сервера»): encrypted with
+# the passphrase in $OFFSITE_PASSPHRASE_FILE and uploaded by rclone to every remote in
+# $OFFSITE_REMOTE (deploy/vps/.env, space-separated, e.g. "gdrive:kyko-backups r2:bucket/kyko-backups"),
+# copies older than $OFFSITE_KEEP_DAYS removed there. The dump holds customers' personal data, so
+# it never leaves the server unencrypted. One remote failing doesn't stop the others.
 setting() { sed -n "s/^$1=//p" .env 2>/dev/null | tail -n 1; }
-REMOTE=${OFFSITE_REMOTE:-$(setting OFFSITE_REMOTE)}
-[ -n "$REMOTE" ] && [ "$PREFIX" = "kyko-" ] || exit 0
+REMOTES=${OFFSITE_REMOTE:-$(setting OFFSITE_REMOTE)}
+[ -n "$REMOTES" ] && [ "$PREFIX" = "kyko-" ] || exit 0
 PASS=${OFFSITE_PASSPHRASE_FILE:-$(setting OFFSITE_PASSPHRASE_FILE)}
 PASS=${PASS:-/root/.kyko-backup-passphrase}
 KEEP_DAYS=${OFFSITE_KEEP_DAYS:-$(setting OFFSITE_KEEP_DAYS)}
@@ -48,12 +49,15 @@ fi
 SEALED="$FILE.gpg"
 gpg --batch --yes --quiet --pinentry-mode loopback --passphrase-file "$PASS" \
   --symmetric --cipher-algo AES256 -o "$SEALED" "$FILE"
-if rclone copy "$SEALED" "$REMOTE"; then
-  rm -f -- "$SEALED"
-  rclone delete --min-age "${KEEP_DAYS}d" --include "kyko-*.dump.gpg" "$REMOTE"
-  echo "$(date '+%F %T') off-site copy $REMOTE/$(basename "$SEALED")"
-else
-  rm -f -- "$SEALED"
-  echo "$(date '+%F %T') off-site copy FAILED ($REMOTE)" >&2
-  exit 1
-fi
+FAILED=0
+for REMOTE in $REMOTES; do
+  if rclone copy "$SEALED" "$REMOTE"; then
+    rclone delete --min-age "${KEEP_DAYS}d" --include "kyko-*.dump.gpg" "$REMOTE" || true
+    echo "$(date '+%F %T') off-site copy $REMOTE/$(basename "$SEALED")"
+  else
+    echo "$(date '+%F %T') off-site copy FAILED ($REMOTE)" >&2
+    FAILED=1
+  fi
+done
+rm -f -- "$SEALED"
+exit "$FAILED"

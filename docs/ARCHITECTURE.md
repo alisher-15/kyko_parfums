@@ -78,6 +78,7 @@ flowchart LR
   uptime --> caddy
   backup --> pg
   backup -->|"gpg + rclone, каждую ночь"| gdrive
+  backup -->|"вторая шифр. копия"| r2
 
   gh --> ci -->|"зелёный main"| deploy -->|"git pull, compose up --build"| vps
   gh --> eas -->|"сборка .apk/.aab/.ipa"| stores --> app
@@ -143,7 +144,7 @@ flowchart TB
 | **VPS в Казахстане** | Боевой сервер kyko.kz (закон о персданных: база в РК) | GitHub Actions по SSH | `deploy/vps/` | `deploy/vps/.env`: `DOMAIN`, `POSTGRES_PASSWORD`, `JWT_SECRET`, … |
 | **Caddy + Let's Encrypt** | HTTPS, редирект www | — | `deploy/vps/Caddyfile` | `DOMAIN` |
 | **GitHub Actions** | CI на каждый PR и `main`; деплой | GitHub | `.github/workflows/ci.yml`, `deploy.yml` | Секреты репозитория `VPS_HOST`, `VPS_SSH_KEY`, `VPS_KNOWN_HOSTS` |
-| **Cloudflare R2** | Хранилище фото (S3-совместимое) | бэкенд (boto3); сайт показывает через оптимизатор | `services/storage.py`, `services/bottles.py`, `frontend/next.config.ts` | `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PUBLIC_URL` (последний и как build arg сайта) |
+| **Cloudflare R2** | Хранилище фото (S3-совместимое) и вторая зашифрованная копия базы (`kyko-backups/`) | бэкенд (boto3); сайт показывает через оптимизатор | `services/storage.py`, `services/bottles.py`, `frontend/next.config.ts` | `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PUBLIC_URL` (последний и как build arg сайта) |
 | **Telegram Bot API** | Новые онлайн-заказы владельцу и сотрудникам | бэкенд, фоновая задача | `services/telegram.py`, `routers/admin/telegram.py` | `TELEGRAM_BOT_TOKEN`; получатели — в админке «Настройки» |
 | **Expo Push** (→ FCM на Android, APNs на iOS) | Пуши о заказах: сотрудникам о новых, покупателю о статусе | бэкенд | `services/push.py`, `mobile/src/lib/notifications.ts` | `EXPO_PUSH_URL`, `EXPO_ACCESS_TOKEN`; ключ FCM V1 на EAS, `mobile/google-services.json`; APNs-ключ EAS создаст при первой iOS-сборке |
 | **SMTP** (Brevo) | Сброс пароля, письма о заказе | бэкенд, фоновая задача | `services/email.py` | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_TLS` |
@@ -284,7 +285,7 @@ flowchart LR
 ```
 
 - **Сайт и API** выкатываются сами после зелёного CI на `main` (проверка «Deploy to the VPS» на
-  merge-коммите). Перед обновлением `deploy.sh` делает дамп базы; ночные копии — `backup.sh`, зашифрованная копия уходит на Google Диск.
+  merge-коммите). Перед обновлением `deploy.sh` делает дамп базы; ночные копии — `backup.sh`, зашифрованные копии уходят на Google Диск и в R2.
   Откат и восстановление — в [deploy/vps/README.md](../deploy/vps/README.md).
 - **Приложение** само не выкатывается. Только JS → OTA из `mobile/`:
   `EXPO_PUBLIC_SITE_URL=https://kyko.kz npx eas-cli@latest update --channel preview --environment preview --platform android --message "…"`

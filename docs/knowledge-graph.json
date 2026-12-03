@@ -104,7 +104,7 @@
    "id": "backup",
    "type": "infra",
    "label": "backup.sh",
-   "description": "Nightly pg_dump (cron 03:15, keeps 14) + dump before each deploy; nightly dump encrypted (gpg) and copied to Google Drive by rclone",
+   "description": "Nightly pg_dump (cron 03:15, keeps 14) + dump before each deploy; nightly dump encrypted (gpg) and copied to Google Drive by rclone; second copy to Cloudflare R2",
    "paths": [
     "deploy/vps/backup.sh",
     "deploy/vps/deploy.sh",
@@ -165,7 +165,7 @@
    "id": "r2",
    "type": "external",
    "label": "Cloudflare R2",
-   "description": "Product photo storage (S3 API)",
+   "description": "Product photo storage (S3 API) and encrypted off-site database backups under kyko-backups/",
    "paths": [
     "backend/app/services/storage.py",
     "backend/app/services/bottles.py",
@@ -692,6 +692,11 @@
    "source": "backup",
    "target": "gdrive",
    "relation": "uploads encrypted nightly dump (rclone)"
+  },
+  {
+   "source": "backup",
+   "target": "r2",
+   "relation": "uploads encrypted nightly dump to kyko-backups/ (rclone)"
   }
  ]
 }

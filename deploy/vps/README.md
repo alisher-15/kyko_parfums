@@ -121,9 +121,10 @@ Google Диске магазина; копии старше 30 дней (`OFFSIT
 
 1. На своём компьютере: `brew install rclone` (Mac) и
    `rclone authorize "drive" "eyJzY29wZSI6ImRyaXZlLmZpbGUifQ"`. Откроется браузер: войдите в
-   Google-аккаунт магазина и разрешите доступ. В терминале появится токен — строка JSON
-   `{"access_token":…}`; скопируйте её целиком.
-2. На сервере: `/opt/kyko/deploy/vps/offsite-setup.sh '<этот JSON>'`. Скрипт поставит rclone,
+   Google-аккаунт магазина и разрешите доступ. В терминале появится длинная строка между
+   «Paste the following into your remote machine --->» и «<---End paste» (у старых rclone —
+   JSON `{"access_token":…}`); скопируйте её целиком. Это ключ к Диску: никому не пересылайте.
+2. На сервере: `/opt/kyko/deploy/vps/offsite-setup.sh '<эта строка>'`. Скрипт поставит rclone,
    создаст пароль шифрования в `/root/.kyko-backup-passphrase` и **один раз покажет его — сохраните
    его в менеджере паролей**: без него копию с Диска не открыть. Затем он сделает первую копию
    и покажет её в списке.

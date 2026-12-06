@@ -13,7 +13,7 @@
 Kyko — магазин парфюмерии в Казахстане (розница, опт, крупный опт) на домене **kyko.kz**. Один
 бэкенд **FastAPI + PostgreSQL** отдаёт API; сайт **Next.js** (витрина и админка `/admin`) —
 единственный origin для браузера и прокси `/api`, `/media` к бэкенду; мобильное приложение
-**Expo** (iOS и Android, `kz.kyko.parfums`) ходит в тот же API через сайт. Всё живёт на одном
+**Expo** (iOS `kz.kyko.shop`, Android `kz.kyko.parfums`) ходит в тот же API через сайт. Всё живёт на одном
 **VPS в Казахстане** (Docker Compose: PostgreSQL + all-in-one образ + Caddy с HTTPS), куда
 **GitHub Actions** деплоит `main` после зелёного CI. Заказы, оплата и доставка договариваются в
 **WhatsApp**.

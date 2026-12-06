@@ -131,8 +131,8 @@ npx expo export --platform ios --platform android   # собираются ли 
 5. Адрес магазина зашит в сборку (`EXPO_PUBLIC_SITE_URL` в `eas.json`, сейчас
    `https://kyko.kz` в обоих профилях): смена домена — это новая сборка.
 
-Идентификаторы приложения: `kz.kyko.parfums` (iOS bundle id и Android package) — меняются
-в `app.json` только до первой публикации. Иконка и заставка — в `assets/` (логотип «K» сайта).
+Идентификаторы приложения: iOS bundle id `kz.kyko.shop` (`kz.kyko.parfums` в Apple занят чужой
+командой), Android package `kz.kyko.parfums` — меняются в `app.json` только до первой публикации. Иконка и заставка — в `assets/` (логотип «K» сайта).
 
 Перед подачей в сторы:
 

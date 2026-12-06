@@ -42,7 +42,8 @@
     "mobile/"
    ],
    "stack": "Expo SDK 58, Expo Router, React Native 0.88",
-   "bundle_id": "kz.kyko.parfums"
+   "bundle_id": "kz.kyko.shop",
+   "android_package": "kz.kyko.parfums"
   },
   {
    "id": "e2e",

@@ -8,7 +8,7 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "ios": {
-      "bundleIdentifier": "kz.kyko.parfums",
+      "bundleIdentifier": "kz.kyko.shop",
       "supportsTablet": false,
       "config": {
         "usesNonExemptEncryption": false

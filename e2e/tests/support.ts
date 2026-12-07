@@ -94,6 +94,7 @@ export interface NewVolume {
   bulk_price?: number;
   is_tester?: boolean;
   is_decant?: boolean;
+  photo_url?: string;
 }
 
 /** A fresh product of a fresh brand, with volumes (and testers) as given. */

@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ProductImage, QuantityStepper } from "@/components/product";
+import { ProductGallery } from "@/components/product-gallery";
 import { CartButton } from "@/components/shop";
 import {
   Badge,
@@ -37,6 +38,7 @@ import { siteUrl } from "@/lib/config";
 import { whatsappAbout } from "@/lib/contacts";
 import { useCurrency } from "@/lib/currency";
 import { useFavorites } from "@/lib/favorites";
+import { gallerySlides } from "@/lib/gallery";
 import {
   GENDER_LABELS,
   TIER_LABELS,
@@ -187,6 +189,7 @@ function ProductBody({
   const { width, height } = useWindowDimensions();
   // The stage: the bottle large, under the transparent header; the sheet slides over its foot.
   const photoHeight = Math.max(360, Math.round(height * 0.58));
+  const gallery = variant ? gallerySlides(product, variant) : null;
   const { user } = useAuth();
   const shopping = useShopping();
   const { add, count } = useCart();
@@ -234,13 +237,24 @@ function ProductBody({
   return (
     <View style={{ flex: 1 }}>
       <ScrollView contentContainerStyle={{ paddingBottom: 24 + (shopping ? 0 : insets.bottom) }}>
-        <ProductImage
-          uri={variant?.photo_url ?? product.image_url}
-          seed={product.id}
-          style={[styles.photo, { height: photoHeight }]}
-          iconSize={56}
-          studio
-        />
+        {gallery ? (
+          // With decants shown: one photo per size, then the bottle (lib/gallery.ts).
+          <ProductGallery
+            slides={gallery.slides}
+            index={gallery.index}
+            seed={product.id}
+            width={width}
+            height={photoHeight}
+          />
+        ) : (
+          <ProductImage
+            uri={variant?.photo_url ?? product.image_url}
+            seed={product.id}
+            style={[styles.photo, { height: photoHeight }]}
+            iconSize={56}
+            studio
+          />
+        )}
         <View style={styles.content}>
           {(product.category_path ?? []).length > 0 && (
             // The product's section and group, as the website's breadcrumbs.

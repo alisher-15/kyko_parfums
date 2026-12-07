@@ -3,12 +3,14 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ShareIcon } from "@/components/icons";
+import { ProductGallery } from "@/components/ProductGallery";
 import { UpgradeRequest } from "@/components/UpgradeRequest";
 import { Breadcrumbs, ErrorBox, ProductImage, QuantityInput, Spinner } from "@/components/ui";
 import { track } from "@/lib/analytics";
 import { useAuth } from "@/lib/auth";
 import { useCart } from "@/lib/cart";
 import { useCurrency } from "@/lib/currency";
+import { gallerySlides } from "@/lib/gallery";
 import {
   GENDER_LABELS,
   TIER_LABELS,
@@ -52,6 +54,7 @@ export function ProductView({ id }: { id: number }) {
   if (!product) return <Spinner />;
 
   const variant = product.variants.find((v) => v.id === selectedId) ?? mainVariant(product.variants);
+  const gallery = gallerySlides(product, variant);
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
@@ -67,21 +70,26 @@ export function ProductView({ id }: { id: number }) {
         ]}
       />
       <div className="grid gap-10 md:grid-cols-2">
-        {/* The studio: the bottle on soft mother-of-pearl, the photo's white multiplied away. */}
-        <div
-          className="aspect-square overflow-hidden rounded-xl p-10"
-          style={{ background: "linear-gradient(#fff 5%, #f1dfd9)" }}
-        >
-          <div className="h-full w-full mix-blend-multiply">
-            <ProductImage
-              src={variant?.photo_url ?? product.image_url}
-              alt={`${product.brand.name} ${product.name}`}
-              seed={product.id}
-              sizes="(min-width: 768px) 45vw, 90vw"
-              eager
-            />
+        {/* The studio: the bottle on soft mother-of-pearl, the photo's white multiplied away.
+            With decants shown: one photo per size, then the bottle (lib/gallery.ts). */}
+        {gallery ? (
+          <ProductGallery slides={gallery.slides} index={gallery.index} seed={product.id} />
+        ) : (
+          <div
+            className="aspect-square overflow-hidden rounded-xl p-10"
+            style={{ background: "linear-gradient(#fff 5%, #f1dfd9)" }}
+          >
+            <div className="h-full w-full mix-blend-multiply">
+              <ProductImage
+                src={variant?.photo_url ?? product.image_url}
+                alt={`${product.brand.name} ${product.name}`}
+                seed={product.id}
+                sizes="(min-width: 768px) 45vw, 90vw"
+                eager
+              />
+            </div>
           </div>
-        </div>
+        )}
 
         <div>
           <div className="flex items-center justify-between gap-3">

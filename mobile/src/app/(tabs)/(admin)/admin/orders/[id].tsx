@@ -14,9 +14,9 @@ import {
   ROLE_LABELS,
   STATUS_LABELS,
   dateTime,
+  itemLabel,
   percentOff,
   tenge,
-  volumeLabel,
 } from "@/lib/format";
 import { customerChat, orderMessages, phoneDigits } from "@/lib/order-messages";
 import { useApi } from "@/lib/queries";
@@ -215,7 +215,7 @@ function OrderAdmin({ id }: { id: number }) {
             <View key={i.id} style={{ gap: 2 }}>
               {n > 0 && <Divider style={{ marginBottom: 8 }} />}
               <Txt style={{ fontFamily: fonts.sansSemi, fontSize: 14 }}>
-                {i.brand_name} {i.product_name}, {volumeLabel(i.volume_ml, i.is_tester)}
+                {i.brand_name} {itemLabel(i.product_name, i.volume_ml, i.is_tester, i.option)}
               </Txt>
               <KV
                 label={`${tenge(i.price_applied)} × ${i.quantity}${

@@ -245,6 +245,7 @@ def test_a_big_order_fits_in_one_message():
         brand_name="Maison Francis Kurkdjian",
         product_name="Baccarat Rouge 540 Extrait de Parfum",
         volume_ml=70,
+        option="",
         is_tester=False,
         quantity=12,
         backordered=0,

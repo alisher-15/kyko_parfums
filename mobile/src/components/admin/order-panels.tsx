@@ -5,7 +5,7 @@ import { QuantityStepper } from "@/components/product";
 import { Button, Chip, Field, Muted, Notice, Txt } from "@/components/ui";
 import type { AdminOrder, VariantSearchItem } from "@/lib/admin-types";
 import { ApiError, api, errorText } from "@/lib/api";
-import { PAYMENT_LABELS, tenge, volumeLabel } from "@/lib/format";
+import { PAYMENT_LABELS, itemLabel, tenge, volumeLabel } from "@/lib/format";
 import { prefs } from "@/lib/storage";
 import type { OrderItem, PaymentMethod } from "@/lib/types";
 import { colors, fonts } from "@/theme";
@@ -15,7 +15,7 @@ import { ScanField, type ScanResult } from "./scan";
 const PAYMENTS: PaymentMethod[] = ["cash", "card", "transfer", "other"];
 
 function label(i: OrderItem) {
-  return `${i.brand_name} ${i.product_name}, ${volumeLabel(i.volume_ml, i.is_tester)}`;
+  return `${i.brand_name} ${itemLabel(i.product_name, i.volume_ml, i.is_tester, i.option)}`;
 }
 
 function useSubmit(onDone: (o: AdminOrder) => void) {
@@ -309,7 +309,7 @@ export function PickingPanel({
       }
       throw e;
     }
-    const volume = volumeLabel(found.volume_ml, found.is_tester);
+    const volume = volumeLabel(found.volume_ml, found.is_tester, found.option);
     const name = `${found.brand_name} ${found.product_name}, ${volume}`;
     const line = lines.find((i) => i.variant_id === found.variant_id);
     if (!line) {

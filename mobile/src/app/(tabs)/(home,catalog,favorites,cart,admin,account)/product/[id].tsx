@@ -11,7 +11,6 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ProductImage, QuantityStepper } from "@/components/product";
 import { CartButton } from "@/components/shop";
 import {
@@ -166,7 +165,7 @@ function mainVariant(variants: VariantPublic[]): VariantPublic | undefined {
   return (
     kind.find((v) => v.volume_ml === 100) ??
     kind.reduce<VariantPublic | undefined>(
-      (best, v) => (!best || v.volume_ml > best.volume_ml ? v : best),
+      (best, v) => (!best || (v.volume_ml ?? 0) > (best.volume_ml ?? 0) ? v : best),
       undefined,
     )
   );
@@ -183,7 +182,6 @@ function ProductBody({
   rules: PricingRules | undefined;
   onSelect: (id: number) => void;
 }) {
-  const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   // The stage: the bottle large, under the transparent header; the sheet slides over its foot.
   const photoHeight = Math.max(360, Math.round(height * 0.58));
@@ -207,6 +205,7 @@ function ProductBody({
         productName: product.name,
         brandName: product.brand.name,
         volumeMl: variant.volume_ml,
+        option: variant.option,
         isTester: variant.is_tester,
         imageUrl: variant.photo_url ?? product.image_url,
       },
@@ -231,7 +230,7 @@ function ProductBody({
 
   return (
     <View style={{ flex: 1 }}>
-      <ScrollView contentContainerStyle={{ paddingBottom: 24 + (shopping ? 0 : insets.bottom) }}>
+      <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
         <ProductImage
           uri={variant?.photo_url ?? product.image_url}
           seed={product.id}
@@ -354,7 +353,7 @@ function ProductBody({
             onPress={() =>
               Linking.openURL(
                 whatsappAbout(
-                  `Здравствуйте! Вопрос про ${product.brand.name} ${product.name}${variant ? `, ${volumeLabel(variant.volume_ml, variant.is_tester)}` : ""}: ${siteUrl(`/products/${product.id}`)}`,
+                  `Здравствуйте! Вопрос про ${product.brand.name} ${product.name}${variant ? `, ${volumeLabel(variant.volume_ml, variant.is_tester, variant.option)}` : ""}: ${siteUrl(`/products/${product.id}`)}`,
                 ),
               )
             }
@@ -371,7 +370,7 @@ function ProductBody({
 
       {/* «В корзину»: for those who shop (the staff sell at the till). */}
       {variant && shopping && (
-        <View style={[styles.bar, { paddingBottom: insets.bottom + 10 }]}>
+        <View style={styles.bar}>
           <View style={{ flexDirection: "row", gap: 10, alignItems: "center" }}>
             <QuantityStepper value={qty} onChange={setQty} />
             <Button
@@ -411,8 +410,16 @@ function Purchase({
   // Switching between the bottle and the tester keeps the volume when there is one.
   const target = (kind: VariantPublic[]) =>
     kind.find((v) => v.id === variant.id) ??
+    kind.find(
+      (v) => v.volume_ml === variant.volume_ml && (v.option ?? "") === (variant.option ?? ""),
+    ) ??
     kind.find((v) => v.volume_ml === variant.volume_ml) ??
     kind[0];
+  // Perfumes are chosen by volume; bags and shades by their option («Чёрная», «02»). A product
+  // with one unnamed variant (a bag) has nothing to choose.
+  const byVolume = volumes.every((v) => v.volume_ml !== null && !v.option);
+  const showChoice =
+    volumes.length > 1 || volumes.some((v) => volumeLabel(v.volume_ml, false, v.option));
 
   return (
     <View style={{ marginTop: 20, gap: 16 }}>
@@ -440,8 +447,8 @@ function Purchase({
         </View>
       )}
 
-      <View style={{ gap: 8 }}>
-        <Txt style={styles.label}>Объём</Txt>
+      <View style={{ gap: 8, display: showChoice ? "flex" : "none" }}>
+        <Txt style={styles.label}>{byVolume ? "Объём" : "Вариант"}</Txt>
         <View style={styles.volumes}>
           {volumes.map((v) => {
             const on = v.id === variant.id;
@@ -457,7 +464,9 @@ function Purchase({
                 }}
                 style={[styles.volume, on && styles.volumeOn]}
               >
-                <Txt style={styles.volumeMl}>{v.volume_ml} мл</Txt>
+                <Txt style={styles.volumeMl}>
+                  {volumeLabel(v.volume_ml, false, v.option) || "Стандарт"}
+                </Txt>
                 <Txt style={styles.volumePrice}>{money(v.price)}</Txt>
               </PressScale>
             );
@@ -768,6 +777,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.cream,
     paddingHorizontal: 16,
     paddingTop: 12,
+    // The tab bar is right under it (iOS: the screen ends above the floating bar).
+    paddingBottom: 10,
     gap: 8,
   },
   added: { flexDirection: "row", alignItems: "center", gap: 6, justifyContent: "center" },

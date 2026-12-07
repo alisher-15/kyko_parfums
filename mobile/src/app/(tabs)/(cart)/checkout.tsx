@@ -19,7 +19,7 @@ import { ApiError, api, errorText, newNonce, onSignedOut, requestKey } from "@/l
 import { useAuth } from "@/lib/auth";
 import { useCart } from "@/lib/cart";
 import { useCurrency } from "@/lib/currency";
-import { formatPhone, volumeLabel } from "@/lib/format";
+import { formatPhone, itemLabel } from "@/lib/format";
 import { useQuote } from "@/lib/queries";
 import { rememberGuestOrder } from "@/lib/guest-orders";
 import type { Order } from "@/lib/types";
@@ -230,7 +230,7 @@ export default function CheckoutScreen() {
               style={{ flexDirection: "row", justifyContent: "space-between", gap: 12 }}
             >
               <Txt style={{ flex: 1, fontSize: 14 }}>
-                {l.brand_name} {l.product_name}, {volumeLabel(l.volume_ml, l.is_tester)} ×{" "}
+                {l.brand_name} {itemLabel(l.product_name, l.volume_ml, l.is_tester, l.option)} ×{" "}
                 {l.quantity}
               </Txt>
               <Txt style={{ fontSize: 14, fontFamily: fonts.sansSemi }}>{money(l.line_total)}</Txt>

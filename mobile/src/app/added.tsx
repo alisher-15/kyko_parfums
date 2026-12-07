@@ -65,7 +65,9 @@ export default function AddedSheet() {
             <Text style={styles.name} numberOfLines={2}>
               {item.productName}
             </Text>
-            <Muted style={{ fontSize: 13 }}>{volumeLabel(item.volumeMl, item.isTester)}</Muted>
+            <Muted style={{ fontSize: 13 }}>
+              {volumeLabel(item.volumeMl, item.isTester, item.option)}
+            </Muted>
             <View style={{ marginTop: 6, alignSelf: "flex-start" }}>
               <QuantityStepper value={item.quantity} onChange={(n) => setQuantity(variantId, n)} />
             </View>

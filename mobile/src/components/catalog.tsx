@@ -56,6 +56,8 @@ function countFilters(f: UserFilters): number {
   );
 }
 
+const NO_FILTERS: ProductFilters = {};
+
 /**
  * The catalog: search, filters, sort and a grid that loads more as the customer scrolls.
  * `fixed` filters come from where the customer came from (a brand, a promotion) and stay on.
@@ -65,7 +67,7 @@ function countFilters(f: UserFilters): number {
  * soon as it scrolls up; the screen's header stays.
  */
 export function CatalogView({
-  fixed = {},
+  fixed: given,
   autoFocus,
   query,
   focusKey,
@@ -75,7 +77,11 @@ export function CatalogView({
   query?: string;
   focusKey?: string;
 }) {
-  const tabInset = useTabBarInset();
+  // The catalog tab scrolls under the floating iOS tab bar; a collection opened on top of a tab
+  // already ends above it (the tab's stack pads its pushed screens).
+  const barInset = useTabBarInset();
+  const tabInset = given ? 0 : barInset;
+  const fixed = given ?? NO_FILTERS;
   // The top block's height, measured, and how far it has slid away: as far as the list
   // scrolled down since it last scrolled up, at most its height (a bounce above the top counts 0).
   const [topHeight, setTopHeight] = useState(0);

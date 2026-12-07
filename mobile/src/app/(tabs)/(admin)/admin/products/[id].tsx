@@ -107,7 +107,12 @@ function EditProduct({ id }: { id: number }) {
         />
       </View>
       <ProductForm key={p.updated_at} product={p} onSaved={() => void refresh()} />
-      <VariantsEditor productId={id} variants={p.variants} onChanged={() => void refresh()} />
+      <VariantsEditor
+        productId={id}
+        kind={p.kind}
+        variants={p.variants}
+        onChanged={() => void refresh()}
+      />
       <StockHistory productId={id} />
       <PriceHistory productId={id} />
       {error && <Notice tone="error">{error}</Notice>}
@@ -424,7 +429,7 @@ function StockHistory({ productId }: { productId: number }) {
       {shown.map((m) => (
         <HistoryLine
           key={m.id}
-          left={`${volumeLabel(m.volume_ml, m.is_tester)} · ${STOCK_REASON_LABELS[m.reason]}`}
+          left={`${volumeLabel(m.volume_ml, m.is_tester, m.option)} · ${STOCK_REASON_LABELS[m.reason]}`}
           right={
             <Txt
               style={{ fontFamily: fonts.sansBold, color: m.delta > 0 ? colors.ok : colors.danger }}
@@ -481,7 +486,7 @@ function PriceHistory({ productId }: { productId: number }) {
         return (
           <HistoryLine
             key={c.id}
-            left={`${volumeLabel(c.volume_ml, c.is_tester)} · ${FIELD_LABELS[c.field]}`}
+            left={`${volumeLabel(c.volume_ml, c.is_tester, c.option)} · ${FIELD_LABELS[c.field]}`}
             right={
               <Txt style={{ fontSize: 14 }}>
                 <Text style={{ color: colors.muted }}>

@@ -11,7 +11,7 @@ import { ApiError, api, newNonce, requestKey, sessionWasEnded } from "@/lib/api"
 import { useAuth } from "@/lib/auth";
 import { useCart } from "@/lib/cart";
 import { TengeNote, useCurrency } from "@/lib/currency";
-import { formatPhone, volumeLabel } from "@/lib/format";
+import { formatPhone, itemLabel } from "@/lib/format";
 import { rememberGuestOrder } from "@/lib/guest-orders";
 import type { Order, User } from "@/lib/types";
 import { useQuote } from "@/lib/use-quote";
@@ -247,7 +247,7 @@ function Checkout({ user }: { user: User | null }) {
               {quote?.lines.map((l) => (
                 <li key={l.variant_id} className="flex justify-between gap-3">
                   <span>
-                    {l.brand_name} {l.product_name}, {volumeLabel(l.volume_ml, l.is_tester)} × {l.quantity}
+                    {l.brand_name} {itemLabel(l.product_name, l.volume_ml, l.is_tester, l.option)} × {l.quantity}
                   </span>
                   <span className="shrink-0 font-semibold">{money(l.line_total)}</span>
                 </li>

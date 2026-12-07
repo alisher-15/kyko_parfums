@@ -29,7 +29,8 @@ class QuoteLineOut(BaseModel):
     product_id: int
     product_name: str
     brand_name: str
-    volume_ml: int
+    volume_ml: int | None
+    option: str = ""
     is_tester: bool = False
     image_url: str | None
     quantity: int
@@ -98,7 +99,8 @@ class OrderItemOut(ORMModel):
     product_id: int | None
     brand_name: str
     product_name: str
-    volume_ml: int
+    volume_ml: int | None
+    option: str = ""
     is_tester: bool = False
     quantity: int
     original_quantity: int

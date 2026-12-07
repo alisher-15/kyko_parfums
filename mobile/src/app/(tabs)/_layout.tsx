@@ -43,24 +43,24 @@ function SystemTabs({
 }) {
   return (
     <NativeTabs tintColor={colors.gold} minimizeBehavior="never">
-      <NativeTabs.Trigger name="index" disableAutomaticContentInsets>
+      <NativeTabs.Trigger name="(home)" disableAutomaticContentInsets>
         <NativeTabs.Trigger.Icon sf={{ default: "house", selected: "house.fill" }} />
         <NativeTabs.Trigger.Label>Главная</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="catalog" disableAutomaticContentInsets>
+      <NativeTabs.Trigger name="(catalog)" disableAutomaticContentInsets>
         <NativeTabs.Trigger.Icon
           sf={{ default: "square.grid.2x2", selected: "square.grid.2x2.fill" }}
         />
         <NativeTabs.Trigger.Label>Каталог</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
       {/* The staff shop at the till, not here: no favorites and no cart for them. */}
-      <NativeTabs.Trigger name="favorites" hidden={staff} disableAutomaticContentInsets>
+      <NativeTabs.Trigger name="(favorites)" hidden={staff} disableAutomaticContentInsets>
         <NativeTabs.Trigger.Icon sf={{ default: "heart", selected: "heart.fill" }} />
         <NativeTabs.Trigger.Label>Избранное</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Badge hidden={!favorites}>{String(favorites)}</NativeTabs.Trigger.Badge>
       </NativeTabs.Trigger>
       <NativeTabs.Trigger
-        name="cart"
+        name="(cart)"
         hidden={staff}
         disableAutomaticContentInsets
         testID="tab-cart"
@@ -73,7 +73,7 @@ function SystemTabs({
       </NativeTabs.Trigger>
       {/* Staff only: owner, cashier, warehouse (lib/staff.ts). */}
       <NativeTabs.Trigger
-        name="admin"
+        name="(admin)"
         hidden={!staff}
         disableAutomaticContentInsets
         testID="tab-admin"
@@ -81,7 +81,7 @@ function SystemTabs({
         <NativeTabs.Trigger.Icon sf={{ default: "briefcase", selected: "briefcase.fill" }} />
         <NativeTabs.Trigger.Label>Админка</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="account" disableAutomaticContentInsets>
+      <NativeTabs.Trigger name="(account)" disableAutomaticContentInsets>
         <NativeTabs.Trigger.Icon sf={{ default: "person", selected: "person.fill" }} />
         <NativeTabs.Trigger.Label>Профиль</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
@@ -97,7 +97,7 @@ export default function TabsLayout() {
     return <SystemTabs cart={count} favorites={favorites.ids.length} staff={isStaff(user?.role)} />;
   }
   // Android and the web: the velvet pill (components/tab-bar.tsx). Each tab's header comes from
-  // its own stack (components/tab-stack.tsx), as on iOS.
+  // its own stack (`(home,catalog,…)/_layout.tsx`), as on iOS.
   return (
     <Tabs
       tabBar={(props) => <JewelTabBar {...props} />}
@@ -122,15 +122,15 @@ export default function TabsLayout() {
       }}
     >
       <Tabs.Screen
-        name="index"
+        name="(home)"
         options={{ title: "Главная", headerShown: false, tabBarIcon: icon("home", "home-outline") }}
       />
       <Tabs.Screen
-        name="catalog"
+        name="(catalog)"
         options={{ title: "Каталог", tabBarIcon: icon("grid", "grid-outline") }}
       />
       <Tabs.Screen
-        name="favorites"
+        name="(favorites)"
         options={{
           title: "Избранное",
           // The staff shop at the till, not here (lib/shopping.ts).
@@ -140,7 +140,7 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
-        name="cart"
+        name="(cart)"
         options={{
           title: "Корзина",
           href: isStaff(user?.role) ? null : undefined,
@@ -150,7 +150,7 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
-        name="admin"
+        name="(admin)"
         options={{
           title: "Админка",
           // Staff only: owner, cashier, warehouse (lib/staff.ts).
@@ -160,7 +160,7 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
-        name="account"
+        name="(account)"
         options={{ title: "Профиль", tabBarIcon: icon("person", "person-outline") }}
       />
     </Tabs>

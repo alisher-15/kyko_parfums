@@ -74,7 +74,7 @@ export default function SearchScreen() {
       <ScrollView
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
+        contentContainerStyle={{ paddingBottom: 24 }}
       >
         <Panel text={text} s={suggestions} onPickQuery={setText} />
       </ScrollView>

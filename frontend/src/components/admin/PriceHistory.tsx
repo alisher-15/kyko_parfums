@@ -44,7 +44,7 @@ export function PriceHistory({ productId, version }: { productId: number; versio
                 return (
                   <tr key={c.id}>
                     <td className="text-xs whitespace-nowrap">{dateTime(c.created_at)}</td>
-                    <td>{volumeLabel(c.volume_ml, c.is_tester, c.option)}</td>
+                    <td>{volumeLabel(c.volume_ml, c.is_tester, c.option, c.is_decant)}</td>
                     <td className="text-xs">{FIELD_LABELS[c.field]}</td>
                     <td className="tabular-nums text-muted">
                       {c.old_value === null ? "—" : money(c.old_value)}

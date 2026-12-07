@@ -192,7 +192,7 @@ function ReceiptView({ id }: { id: number }) {
                   setUnknown(null);
                   return r;
                 },
-                `Штрихкод привязан к «${item.brand_name} ${itemLabel(item.product_name, item.volume_ml, item.is_tester, item.option)}», +1 шт.`,
+                `Штрихкод привязан к «${item.brand_name} ${itemLabel(item.product_name, item.volume_ml, item.is_tester, item.option, item.is_decant)}», +1 шт.`,
               )
             }
           />
@@ -203,7 +203,7 @@ function ReceiptView({ id }: { id: number }) {
               onPick={(item) =>
                 void run(
                   () => api<Receipt>(`${base}/lines`, { body: { variant_id: item.variant_id } }),
-                  `Добавлено: ${item.brand_name} ${itemLabel(item.product_name, item.volume_ml, item.is_tester, item.option)}`,
+                  `Добавлено: ${item.brand_name} ${itemLabel(item.product_name, item.volume_ml, item.is_tester, item.option, item.is_decant)}`,
                 )
               }
             />

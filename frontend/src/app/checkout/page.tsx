@@ -247,7 +247,7 @@ function Checkout({ user }: { user: User | null }) {
               {quote?.lines.map((l) => (
                 <li key={l.variant_id} className="flex justify-between gap-3">
                   <span>
-                    {l.brand_name} {itemLabel(l.product_name, l.volume_ml, l.is_tester, l.option)} × {l.quantity}
+                    {l.brand_name} {itemLabel(l.product_name, l.volume_ml, l.is_tester, l.option, l.is_decant)} × {l.quantity}
                   </span>
                   <span className="shrink-0 font-semibold">{money(l.line_total)}</span>
                 </li>

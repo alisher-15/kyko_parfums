@@ -250,6 +250,7 @@ export function VariantRow({
     | "volume_ml"
     | "option"
     | "is_tester"
+    | "is_decant"
     | "sku"
     | "image_url"
     | "stock"
@@ -269,7 +270,7 @@ export function VariantRow({
           {v.brand_name} {v.product_name}
         </Txt>
         <Muted style={{ fontSize: 12 }}>
-          {volumeLabel(v.volume_ml, v.is_tester, v.option)}
+          {volumeLabel(v.volume_ml, v.is_tester, v.option, v.is_decant)}
           {v.sku ? ` · ${v.sku}` : ""} · остаток {v.stock}
         </Muted>
         <Txt style={{ fontSize: 13 }}>

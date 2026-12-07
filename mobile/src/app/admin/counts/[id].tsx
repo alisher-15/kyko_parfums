@@ -190,7 +190,7 @@ function CountView({ id }: { id: number }) {
                   setUnknown(null);
                   return c;
                 },
-                `Штрихкод привязан к «${item.brand_name} ${itemLabel(item.product_name, item.volume_ml, item.is_tester, item.option)}», посчитано +1`,
+                `Штрихкод привязан к «${item.brand_name} ${itemLabel(item.product_name, item.volume_ml, item.is_tester, item.option, item.is_decant)}», посчитано +1`,
               )
             }
           />
@@ -204,7 +204,7 @@ function CountView({ id }: { id: number }) {
                     api<StockCount>(`${base}/lines`, {
                       body: { variant_id: item.variant_id, quantity: 0 },
                     }),
-                  `Добавлено: ${item.brand_name} ${itemLabel(item.product_name, item.volume_ml, item.is_tester, item.option)} — укажите количество`,
+                  `Добавлено: ${item.brand_name} ${itemLabel(item.product_name, item.volume_ml, item.is_tester, item.option, item.is_decant)} — укажите количество`,
                 )
               }
             />

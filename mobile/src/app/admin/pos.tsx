@@ -125,7 +125,7 @@ function Pos() {
   /** A found product goes to the receipt; the result offers −/+ and undo. */
   const addItem = (item: VariantSearchItem): ScanResult => {
     setDone(null);
-    const name = `${item.brand_name} ${itemLabel(item.product_name, item.volume_ml, item.is_tester, item.option)}`;
+    const name = `${item.brand_name} ${itemLabel(item.product_name, item.volume_ml, item.is_tester, item.option, item.is_decant)}`;
     const prev = linesRef.current;
     const before = prev.find((l) => l.item.variant_id === item.variant_id)?.quantity ?? 0;
     if (before >= item.stock) {

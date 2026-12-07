@@ -36,7 +36,7 @@ export function StockHistory({ productId, version }: { productId: number; versio
               {data.map((m) => (
                 <tr key={m.id}>
                   <td className="text-xs whitespace-nowrap">{dateTime(m.created_at)}</td>
-                  <td>{volumeLabel(m.volume_ml, m.is_tester, m.option)}</td>
+                  <td>{volumeLabel(m.volume_ml, m.is_tester, m.option, m.is_decant)}</td>
                   <td
                     className={`font-semibold tabular-nums ${m.delta > 0 ? "text-emerald-700" : "text-red-600"}`}
                   >

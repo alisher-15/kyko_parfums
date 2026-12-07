@@ -78,7 +78,7 @@ export function VariantPicker({
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-semibold">
-                    {r.brand_name} {itemLabel(r.product_name, r.volume_ml, r.is_tester, r.option)}
+                    {r.brand_name} {itemLabel(r.product_name, r.volume_ml, r.is_tester, r.option, r.is_decant)}
                   </div>
                   <div className="text-xs text-muted">
                     {r.stock} шт. на складе{r.sku ? ` · ${r.sku}` : ""}

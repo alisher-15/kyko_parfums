@@ -60,8 +60,15 @@ def check_price_order(retail, wholesale, bulk) -> None:
         raise ValueError("Цена крупного опта не может быть выше розничной")
 
 
+def _clean_option(v):
+    return " ".join(v.split()) if isinstance(v, str) else v
+
+
 class VariantIn(BaseModel):
-    volume_ml: int = Field(gt=0, le=100_000)
+    # None: no volume (cosmetics, accessories); perfumes need one (categories.check_variant).
+    volume_ml: int | None = Field(default=None, gt=0, le=100_000)
+    # A colour, a size, a shade: «Чёрная», «Большая», «02».
+    option: str = Field(default="", max_length=64)
     is_tester: bool = False
     sku: str | None = Field(default=None, max_length=64)
     stock: int = Field(default=0, ge=0)
@@ -74,6 +81,7 @@ class VariantIn(BaseModel):
     is_active: bool = True
 
     _sku = field_validator("sku", "photo_url", mode="before")(_blank_to_none)
+    _option = field_validator("option", mode="before")(_clean_option)
 
     @model_validator(mode="after")
     def prices(self):
@@ -82,7 +90,9 @@ class VariantIn(BaseModel):
 
 
 class VariantUpdate(BaseModel):
+    # An explicit null takes the volume away (not for perfumes); left out: unchanged.
     volume_ml: int | None = Field(default=None, gt=0, le=100_000)
+    option: str | None = Field(default=None, max_length=64)
     is_tester: bool | None = None
     sku: str | None = Field(default=None, max_length=64)
     # Absolute stock. Sending the volume's current stock changes nothing, even below zero (what
@@ -101,12 +111,14 @@ class VariantUpdate(BaseModel):
     is_active: bool | None = None
 
     _sku = field_validator("sku", "photo_url", mode="before")(_blank_to_none)
+    _option = field_validator("option", mode="before")(_clean_option)
 
 
 class AdminVariantOut(ORMModel):
     id: int
     product_id: int
-    volume_ml: int
+    volume_ml: int | None
+    option: str = ""
     is_tester: bool
     sku: str | None
     stock: int
@@ -358,7 +370,8 @@ class StoreQuoteLine(BaseModel):
     product_id: int
     brand_name: str
     product_name: str
-    volume_ml: int
+    volume_ml: int | None
+    option: str = ""
     is_tester: bool = False
     sku: str | None
     image_url: str | None
@@ -393,7 +406,8 @@ class VariantSearchItem(BaseModel):
     product_id: int
     brand_name: str
     product_name: str
-    volume_ml: int
+    volume_ml: int | None
+    option: str = ""
     is_tester: bool = False
     sku: str | None
     image_url: str | None
@@ -409,7 +423,8 @@ class VariantSearchItem(BaseModel):
 class StockMovementOut(ORMModel):
     id: int
     variant_id: int
-    volume_ml: int
+    volume_ml: int | None
+    option: str = ""
     is_tester: bool = False
     delta: int
     stock_after: int
@@ -425,7 +440,8 @@ class StockMovementOut(ORMModel):
 class PriceChangeOut(BaseModel):
     id: int
     variant_id: int
-    volume_ml: int
+    volume_ml: int | None
+    option: str = ""
     is_tester: bool = False
     field: PriceField
     old_value: Money | None

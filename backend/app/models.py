@@ -125,9 +125,15 @@ class OrderEventKind(enum.StrEnum):
 
 
 class CategoryKind(enum.StrEnum):
-    # Perfumes have a concentration (EDP, EDT…), notes, an olfactory group and longevity.
+    """What a section sells, which decides a product's fields (`categories.check_variant`)."""
+
+    # Perfumes have a concentration (EDP, EDT…), notes, an olfactory group and longevity; every
+    # variant has a volume in ml, and a volume may have a tester.
     perfume = "perfume"
+    # Creams, make-up: a volume if it has one, else an option («10 г», «оттенок 02»).
     cosmetics = "cosmetics"
+    # Bags and the like: no volume and no testers; variants are options («Чёрная», «Большая»).
+    accessories = "accessories"
 
 
 class PricingMode(enum.StrEnum):
@@ -144,9 +150,23 @@ class PriceFormat(enum.StrEnum):
     barcode_kzt = "barcode_kzt"
 
 
-def volume_label(volume_ml: int, is_tester: bool = False) -> str:
-    """How a volume is named everywhere: "100 мл" or "100 мл, тестер"."""
-    return f"{volume_ml} мл, тестер" if is_tester else f"{volume_ml} мл"
+def volume_label(volume_ml: int | None, is_tester: bool = False, option: str | None = "") -> str:
+    """How a variant is named everywhere: "100 мл", "100 мл, тестер", "Чёрная", "50 мл, 02".
+    Empty for the only variant of a product without volumes and options (a bag)."""
+    parts = [f"{volume_ml} мл"] if volume_ml else []
+    if option:
+        parts.append(option)
+    if is_tester:
+        parts.append("тестер")
+    return ", ".join(parts)
+
+
+def item_label(
+    name: str, volume_ml: int | None, is_tester: bool = False, option: str | None = ""
+) -> str:
+    """ "Coco Mademoiselle, 100 мл" — the name alone when the variant has no label."""
+    label = volume_label(volume_ml, is_tester, option)
+    return f"{name}, {label}" if label else name
 
 
 def _enum(e: type[enum.Enum], name: str) -> Enum:
@@ -310,8 +330,8 @@ class Product(TimestampMixin, Base):
     variants: Mapped[list[ProductVariant]] = relationship(
         back_populates="product",
         cascade="all, delete-orphan",
-        # Bottles first, then testers; each by volume.
-        order_by="[ProductVariant.is_tester, ProductVariant.volume_ml]",
+        # Bottles first, then testers; each by volume, then option.
+        order_by="[ProductVariant.is_tester, ProductVariant.volume_ml, ProductVariant.option]",
     )
 
     @property
@@ -322,9 +342,6 @@ class Product(TimestampMixin, Base):
 class ProductVariant(TimestampMixin, Base):
     __tablename__ = "product_variants"
     __table_args__ = (
-        UniqueConstraint(
-            "product_id", "volume_ml", "is_tester", name="uq_variant_product_volume_tester"
-        ),
         CheckConstraint("volume_ml > 0", name="ck_variant_volume_positive"),
         CheckConstraint("retail_price >= 0", name="ck_variant_retail_price"),
         CheckConstraint("wholesale_price IS NULL OR wholesale_price >= 0", name="ck_variant_wh"),
@@ -335,7 +352,11 @@ class ProductVariant(TimestampMixin, Base):
     product_id: Mapped[int] = mapped_column(
         ForeignKey("products.id", ondelete="CASCADE"), index=True
     )
-    volume_ml: Mapped[int] = mapped_column(Integer)
+    # NULL: no volume (a bag); perfumes always have one (categories.check_variant).
+    volume_ml: Mapped[int | None] = mapped_column(Integer)
+    # What else tells the product's variants apart: a colour, a size, a shade. "" = nothing.
+    # Variants are unique by (volume, option, tester): see the index below the class.
+    option: Mapped[str] = mapped_column(String(64), default="", server_default="")
     # A tester of this volume: the same perfume in plain packaging, with its own prices, stock
     # and barcodes. It shares the product's photos.
     is_tester: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
@@ -364,8 +385,23 @@ class ProductVariant(TimestampMixin, Base):
 
     @property
     def label(self) -> str:
-        volume = volume_label(self.volume_ml, self.is_tester)
-        return f"{self.product.brand.name} {self.product.name}, {volume}"
+        return item_label(
+            f"{self.product.brand.name} {self.product.name}",
+            self.volume_ml,
+            self.is_tester,
+            self.option,
+        )
+
+
+# A product has one variant of each volume, option and tester (the option whatever the case).
+Index(
+    "uq_variant_product_volume_option_tester",
+    ProductVariant.product_id,
+    func.coalesce(ProductVariant.volume_ml, 0),
+    func.lower(ProductVariant.option),
+    ProductVariant.is_tester,
+    unique=True,
+)
 
 
 class VariantBarcode(Base):
@@ -589,7 +625,8 @@ class OrderItem(Base):
     brand_name: Mapped[str] = mapped_column(String(255))
     product_name: Mapped[str] = mapped_column(String(255))
     product_id: Mapped[int | None] = mapped_column(Integer)
-    volume_ml: Mapped[int] = mapped_column(Integer)
+    volume_ml: Mapped[int | None] = mapped_column(Integer)
+    option: Mapped[str] = mapped_column(String(64), default="", server_default="")
     is_tester: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # The promotion the unit price came from (its discount is in discount_percent).
     promotion_id: Mapped[int | None] = mapped_column(
@@ -609,7 +646,7 @@ class OrderItem(Base):
 
     @property
     def label(self) -> str:
-        return f"{self.product_name}, {volume_label(self.volume_ml, self.is_tester)}"
+        return item_label(self.product_name, self.volume_ml, self.is_tester, self.option)
 
     @property
     def returned_quantity(self) -> int:

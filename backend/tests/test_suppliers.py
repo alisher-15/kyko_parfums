@@ -313,7 +313,7 @@ def test_links_from_a_file_and_back(client, auth, db, catalog, suppliers):
     assert (report["rows"], report["linked"], report["ignored"]) == (5, 2, 1)
     assert [(p["line"], p["error"]) for p in report["problems"]] == [
         ("Unknown line", "нет такого товара на сайте"),
-        ("Coco 30", "у товара нет такого объёма"),
+        ("Coco 30", "у товара нет такого объёма или варианта"),
     ]
 
     report = _upload(
@@ -330,10 +330,10 @@ def test_links_from_a_file_and_back(client, auth, db, catalog, suppliers):
     assert got[0][:3] == ["Строка прайса", "Бренд", "Название"]
     assert sorted(got[1:]) == sorted(
         [
-            ["CHANEL Coco Mademoiselle L EdP 50", "Chanel", "Coco Mademoiselle", "EDP", 50, "нет",
-             None],
-            ["DIOR Sauvage M EdT 100", "Dior", "Sauvage", "EDT", 100, "нет", None],
-            ["Флаконы КАПЛЯ 10 ml", None, None, None, None, None, "да"],
+            ["CHANEL Coco Mademoiselle L EdP 50", "Chanel", "Coco Mademoiselle", "EDP", 50, None,
+             "нет", None],
+            ["DIOR Sauvage M EdT 100", "Dior", "Sauvage", "EDT", 100, None, "нет", None],
+            ["Флаконы КАПЛЯ 10 ml", None, None, None, None, None, None, "да"],
         ]
     )  # fmt: skip
 

@@ -23,7 +23,7 @@ def _photo_url(product: Product) -> str | None:
     """The product's photo, else the first volume's own."""
     if product.image_url:
         return product.image_url
-    for v in sorted(product.variants, key=lambda v: (v.volume_ml, v.is_tester)):
+    for v in sorted(product.variants, key=lambda v: (v.volume_ml or 0, v.option, v.is_tester)):
         if v.photo_url:
             return v.photo_url
     return None

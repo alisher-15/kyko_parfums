@@ -45,7 +45,8 @@ class DealOut(BaseModel):
 
 class VariantPublic(BaseModel):
     id: int
-    volume_ml: int
+    volume_ml: int | None
+    option: str = ""
     # The same perfume in plain packaging, with its own prices (see ProductVariant.is_tester).
     is_tester: bool = False
     sku: str | None
@@ -69,7 +70,8 @@ class VariantPublic(BaseModel):
 class TesterOffer(BaseModel):
     """A tester next to its bottle, at the prices this viewer pays (the home page's «Тестеры»)."""
 
-    volume_ml: int
+    volume_ml: int | None
+    option: str = ""
     price: Money
     bottle_price: Money
 
@@ -92,6 +94,8 @@ class ProductListItem(BaseModel):
     min_price: Money | None
     # Distinct volumes (a bottle and a tester of the same size count once).
     volumes: list[int]
+    # Distinct options of the variants («Чёрная», «Большая»), in the variants' order.
+    options: list[str] = []
     # Marked «Новинка» by an admin.
     is_new: bool = False
     # A running promotion lowers a price this viewer pays (the badge "−15%").

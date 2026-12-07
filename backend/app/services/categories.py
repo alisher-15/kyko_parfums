@@ -44,7 +44,7 @@ DEFAULT_TREE: list[tuple[str, CategoryKind, list[str]]] = [
         CategoryKind.cosmetics,
         ["Шампуни", "Бальзамы и кондиционеры", "Маски", "Стайлинг"],
     ),
-    ("Аксессуары", CategoryKind.cosmetics, []),
+    ("Аксессуары", CategoryKind.accessories, []),
 ]
 
 
@@ -122,6 +122,20 @@ def kind_of(product: Product) -> CategoryKind:
     """Products not placed in the tree yet are the perfumes the shop started with."""
     node = product.catalog_category
     return node.kind if node is not None else CategoryKind.perfume
+
+
+def check_variant(kind: CategoryKind, volume_ml: int | None, option: str, is_tester: bool) -> None:
+    """What a variant of a product of this kind must have; ValueError says what is wrong.
+
+    Perfumes have a volume in ml; cosmetics a volume or not (a shade, «10 г» goes in the option);
+    accessories (bags) have no testers, and their variants are options. A product's kind is only
+    checked when a variant is written: moving a product hides fields, it never loses data."""
+    if kind == CategoryKind.perfume and volume_ml is None:
+        raise ValueError("Укажите объём, мл: у парфюмерии он обязателен")
+    if kind == CategoryKind.accessories and is_tester:
+        raise ValueError("У аксессуаров не бывает тестеров")
+    if is_tester and volume_ml is None and not option:
+        raise ValueError("Укажите, тестер какого объёма или варианта")
 
 
 def default_perfume_section(db: Session) -> Category | None:

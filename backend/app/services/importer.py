@@ -31,6 +31,7 @@ from sqlalchemy.orm import Session, contains_eager, joinedload, selectinload
 
 from app.models import (
     Brand,
+    CategoryKind,
     Gender,
     Product,
     ProductVariant,
@@ -73,6 +74,7 @@ COLUMN_ALIASES: dict[str, list[str]] = {
     "description": ["description", "описание"],
     "image_url": ["image_url", "image", "фото", "photo", "photo_url", "изображение", "картинка"],
     "volume_ml": ["volume_ml", "volume", "объем", "объем мл", "мл", "объем ml"],
+    "option": ["option", "вариант", "цвет", "оттенок", "размер"],
     "is_tester": [
         "is_tester", "tester", "тестер", "товар/тестер", "тестер/товар", "товар или тестер",
     ],
@@ -110,6 +112,7 @@ TEMPLATE_COLUMNS = [
     ("description", "Описание"),
     ("image_url", "Фото"),
     ("volume_ml", "Объём, мл"),
+    ("option", "Вариант"),
     ("is_tester", "Тестер"),
     ("retail_price", "Розничная цена"),
     ("wholesale_price", "Оптовая цена"),
@@ -422,6 +425,7 @@ def import_catalog(
             is_active = parse_bool(cell(cells, "is_active"))
 
             volume = parse_int(raw_volume)
+            option = " ".join((_text(cell(cells, "option")) or "").split())[:64]
             retail = parse_decimal(cell(cells, "retail_price"))
             wholesale = parse_decimal(cell(cells, "wholesale_price"))
             bulk = parse_decimal(cell(cells, "bulk_price"))
@@ -477,14 +481,34 @@ def import_catalog(
                 touched_products.add(id(product))
                 st.products_updated += 1
 
-        # Variant: the bottle and the tester of one volume are two variants.
-        if volume is None:
-            continue
-        what = volume_label(volume, tester)
+        # Variant: the bottle and the tester of one volume are two variants; a variant is a
+        # volume, an option («Чёрная») or both. A row without either is about the product
+        # alone, except outside perfumes, where it is the product's only variant when the row
+        # has a price or the product has such a variant (a bag).
+        node = tree.by_id.get(product.category_id) if product.category_id else None
+        kind = node.kind if node is not None else CategoryKind.perfume
         variant = next(
-            (v for v in product.variants if v.volume_ml == volume and v.is_tester == tester),
+            (
+                v
+                for v in product.variants
+                if v.volume_ml == volume
+                and v.option.lower() == option.lower()
+                and v.is_tester == tester
+            ),
             None,
         )
+        if (
+            volume is None
+            and not option
+            and (kind == CategoryKind.perfume or (variant is None and retail is None))
+        ):
+            continue
+        what = volume_label(volume, tester, option) or "вариант"
+        try:
+            categories.check_variant(kind, volume, option, tester)
+        except ValueError as e:
+            st.errors.append(ImportRowError(row=row_no, error=f"{what}: {e}"))
+            continue
         if sku and sku in sku_owner and sku_owner[sku] is not variant:
             st.errors.append(
                 ImportRowError(row=row_no, error=f"артикул {sku} уже занят — артикул не сохранён")
@@ -503,6 +527,7 @@ def import_catalog(
                 continue
             variant = ProductVariant(
                 volume_ml=volume,
+                option=option,
                 is_tester=tester,
                 retail_price=retail,
                 wholesale_price=wholesale,
@@ -618,6 +643,15 @@ TEMPLATE_ROWS: list[dict[str, Any]] = [
         "retail_price": 24000, "wholesale_price": 20000, "bulk_price": 18000, "stock": 6,
         "sku": "CL-MS-50",
     },
+    {
+        "brand": "Kyko", "name": "Косметичка дорожная", "section": "Аксессуары",
+        "description": "Без объёма: варианты по цвету", "option": "Чёрная",
+        "retail_price": 9000, "stock": 4, "sku": "KY-BAG-BLK",
+    },
+    {
+        "brand": "Kyko", "name": "Косметичка дорожная", "section": "Аксессуары",
+        "option": "Бежевая", "retail_price": 9000, "stock": 2, "sku": "KY-BAG-BEI",
+    },
 ]
 # fmt: on
 
@@ -702,7 +736,7 @@ def export_rows(
             "is_active": "да" if p.is_active else "нет",
             **{f: getattr(p, f) for f in PRODUCT_TEXT_FIELDS},
         }
-        variants = sorted(p.variants, key=lambda v: (v.volume_ml, v.is_tester))
+        variants = sorted(p.variants, key=lambda v: (v.volume_ml or 0, v.option, v.is_tester))
         if only_without_barcode:
             variants = [v for v in variants if not v.barcodes]
             if not variants:
@@ -714,6 +748,7 @@ def export_rows(
                 {
                     **base,
                     "volume_ml": v.volume_ml,
+                    "option": v.option or None,
                     "is_tester": "да" if v.is_tester else "нет",
                     "retail_price": _number(v.retail_price),
                     "wholesale_price": _number(v.wholesale_price),

@@ -23,7 +23,7 @@ from app.models import (
     User,
     UserRole,
     VariantBarcode,
-    volume_label,
+    item_label,
 )
 from app.permissions import require_staff
 from app.pricing import (
@@ -64,6 +64,7 @@ def variant_item(v: ProductVariant) -> VariantSearchItem:
         brand_name=v.product.brand.name,
         product_name=v.product.name,
         volume_ml=v.volume_ml,
+        option=v.option,
         is_tester=v.is_tester,
         sku=v.sku,
         image_url=_image(v),
@@ -189,7 +190,7 @@ def _price(db: Session, data: StoreQuoteIn | StoreSaleIn, lock: bool, user: User
         v = variants.get(item.variant_id)
         if v is None:
             continue
-        name = f"{v.product.name}, {volume_label(v.volume_ml, v.is_tester)}"
+        name = item_label(v.product.name, v.volume_ml, v.is_tester, v.option)
         if item.discount_percent > max_discount:
             errors.append(f"{name}: скидка больше допустимой ({max_discount.normalize():f}%)")
         if v.stock < item.quantity:
@@ -223,6 +224,7 @@ def quote(data: StoreQuoteIn, db: Session = Depends(get_db), user: User = Depend
                 brand_name=ln.variant.product.brand.name,
                 product_name=ln.variant.product.name,
                 volume_ml=ln.variant.volume_ml,
+                option=ln.variant.option,
                 is_tester=ln.variant.is_tester,
                 sku=ln.variant.sku,
                 image_url=_image(ln.variant),
@@ -302,6 +304,7 @@ def create_sale(
                 product_name=v.product.name,
                 product_id=v.product_id,
                 volume_ml=v.volume_ml,
+                option=v.option,
                 is_tester=v.is_tester,
                 cost_price=v.cost_price,
             )

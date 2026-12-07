@@ -25,6 +25,7 @@ from app.models import (
     StockReason,
     User,
 )
+from app.services import decants
 from app.services.stock import lock_variants, move_stock
 
 # Allowed status transitions. Cancelled and delivered are final.
@@ -48,7 +49,7 @@ STATUS_LABELS = {
 def load_sellable_variants(
     db: Session, variant_ids: Iterable[int], lock: bool = False
 ) -> dict[int, ProductVariant]:
-    """Active variants of active products, keyed by id.
+    """Active variants of active products (decants only while shown), keyed by id.
 
     With ``lock=True`` the variant rows are locked (``FOR UPDATE``) in id order so that
     concurrent checkouts cannot oversell stock.
@@ -59,7 +60,8 @@ def load_sellable_variants(
     stmt = (
         select(ProductVariant)
         .join(Product, Product.id == ProductVariant.product_id)
-        .where(ProductVariant.id.in_(ids), ProductVariant.is_active, Product.is_active)
+        # Decants are sold only while the shop shows them (services/decants.py).
+        .where(ProductVariant.id.in_(ids), decants.customer_visible(db), Product.is_active)
         .order_by(ProductVariant.id)
     )
     if lock:

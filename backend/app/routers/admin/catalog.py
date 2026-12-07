@@ -303,11 +303,11 @@ def create_product(
     elif db.get(Category, data.category_id) is None:
         raise HTTPException(422, "Категория не найдена")
     kind = _kind(db, data.category_id)
-    keys = [(v.volume_ml, v.option.lower(), v.is_tester) for v in data.variants]
+    keys = [(v.volume_ml, v.option.lower(), v.is_tester, v.is_decant) for v in data.variants]
     if len(keys) != len(set(keys)):
         raise HTTPException(422, "Варианты не должны повторяться")
     for v in data.variants:
-        _check_kind(kind, v.volume_ml, v.option, v.is_tester)
+        _check_kind(kind, v.volume_ml, v.option, v.is_tester, v.is_decant)
     product = Product(**data.model_dump(exclude={"variants", "is_new"}))
     _mark_new(product, data.is_new)
     for v in data.variants:
@@ -370,9 +370,15 @@ def _kind(db: Session, category_id: int | None) -> CategoryKind:
     return node.kind if node is not None else CategoryKind.perfume
 
 
-def _check_kind(kind: CategoryKind, volume_ml: int | None, option: str, is_tester: bool) -> None:
+def _check_kind(
+    kind: CategoryKind,
+    volume_ml: int | None,
+    option: str,
+    is_tester: bool,
+    is_decant: bool = False,
+) -> None:
     try:
-        categories.check_variant(kind, volume_ml, option, is_tester)
+        categories.check_variant(kind, volume_ml, option, is_tester, is_decant)
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
 
@@ -383,19 +389,23 @@ def _check_unique_volume(
     volume_ml: int | None,
     option: str,
     is_tester: bool,
+    is_decant: bool = False,
     variant_id: int | None = None,
 ) -> None:
-    """A product has one variant per volume and option, and one tester of each."""
+    """A product has one variant per volume and option, and one tester and decant of each."""
     same = select(ProductVariant.id).where(
         ProductVariant.product_id == product_id,
         ProductVariant.volume_ml.is_not_distinct_from(volume_ml),
         func.lower(ProductVariant.option) == option.lower(),
         ProductVariant.is_tester == is_tester,
+        ProductVariant.is_decant == is_decant,
     )
     if variant_id is not None:
         same = same.where(ProductVariant.id != variant_id)
     if db.scalar(same.limit(1)) is not None:
-        what = volume_label(volume_ml, is_tester, option) or "вариант без объёма и названия"
+        what = (
+            volume_label(volume_ml, is_tester, option, is_decant) or "вариант без объёма и названия"
+        )
         raise HTTPException(status.HTTP_409_CONFLICT, f"У товара уже есть {what}")
 
 
@@ -432,8 +442,12 @@ def create_variant(
     product = db.get(Product, product_id)
     if product is None:
         raise HTTPException(404, "Товар не найден")
-    _check_kind(_kind(db, product.category_id), data.volume_ml, data.option, data.is_tester)
-    _check_unique_volume(db, product_id, data.volume_ml, data.option, data.is_tester)
+    _check_kind(
+        _kind(db, product.category_id), data.volume_ml, data.option, data.is_tester, data.is_decant
+    )
+    _check_unique_volume(
+        db, product_id, data.volume_ml, data.option, data.is_tester, data.is_decant
+    )
     _check_free_sku(db, data.sku)
     variant = ProductVariant(product_id=product_id, **data.model_dump(exclude={"stock"}), stock=0)
     markups.remember(variant)
@@ -455,7 +469,7 @@ def update_variant(
         raise HTTPException(404, "Вариант не найден")
     changes = data.model_dump(exclude_unset=True)
     # An explicit null volume takes it away; a null option or tester is no change.
-    for required in ("option", "is_tester"):
+    for required in ("option", "is_tester", "is_decant"):
         if required in changes and changes[required] is None:
             del changes[required]
     if changes.get("retail_price", variant.retail_price) is None:
@@ -468,13 +482,14 @@ def update_variant(
         )
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
-    if {"volume_ml", "option", "is_tester"} & changes.keys():
+    if {"volume_ml", "option", "is_tester", "is_decant"} & changes.keys():
         volume = changes.get("volume_ml", variant.volume_ml)
         option = changes.get("option", variant.option)
         tester = changes.get("is_tester", variant.is_tester)
+        decant = changes.get("is_decant", variant.is_decant)
         product = db.get(Product, variant.product_id)
-        _check_kind(_kind(db, product.category_id), volume, option, tester)
-        _check_unique_volume(db, variant.product_id, volume, option, tester, variant.id)
+        _check_kind(_kind(db, product.category_id), volume, option, tester, decant)
+        _check_unique_volume(db, variant.product_id, volume, option, tester, decant, variant.id)
     if changes.get("sku"):
         _check_free_sku(db, changes["sku"], variant.id)
     stock_note = changes.pop("stock_note", None)
@@ -535,6 +550,7 @@ def price_history_of(
             volume_ml=v.volume_ml,
             option=v.option,
             is_tester=v.is_tester,
+            is_decant=v.is_decant,
             field=c.field,
             old_value=c.old_value,
             new_value=c.new_value,
@@ -570,6 +586,7 @@ def stock_movements(
             volume_ml=m.variant.volume_ml,
             option=m.variant.option,
             is_tester=m.variant.is_tester,
+            is_decant=m.variant.is_decant,
             delta=m.delta,
             stock_after=m.stock_after,
             reason=m.reason,

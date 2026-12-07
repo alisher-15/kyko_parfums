@@ -59,7 +59,10 @@ def get_pricing(db: Session = Depends(get_db)):
 @router.put("/settings/pricing", response_model=PricingSettingsOut)
 def update_pricing(data: PricingSettingsIO, db: Session = Depends(get_db)):
     s = get_pricing_settings(db)
-    for k, v in data.model_dump().items():
+    for k, v in data.model_dump(exclude_none=False).items():
+        # Left out by an older client: the switch for decants stays as it is.
+        if k == "show_decants" and v is None:
+            continue
         setattr(s, k, v)
     db.commit()
     db.refresh(s)

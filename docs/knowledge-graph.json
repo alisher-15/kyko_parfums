@@ -322,10 +322,12 @@
    "id": "own_analytics",
    "type": "module",
    "label": "Own analytics",
-   "description": "Anonymous view/search/cart events from site and app",
+   "description": "Anonymous session_start/view/search/cart/whatsapp_click events from site and app; orders keep platform, app version and first-touch source (never the device id)",
    "paths": [
     "backend/app/services/analytics.py",
-    "backend/app/routers/analytics.py"
+    "backend/app/routers/analytics.py",
+    "frontend/src/lib/analytics.ts",
+    "mobile/src/lib/analytics.ts"
    ]
   },
   {

@@ -10,6 +10,22 @@ import { colors, fonts, radius } from "@/theme";
 
 const PERIODS = [7, 30, 90] as const;
 const PLATFORMS: Record<string, string> = { web: "Сайт", ios: "iPhone", android: "Android" };
+/** Where the WhatsApp button was tapped: the site's pages and the app's screens. */
+const CONTEXTS: Record<string, string> = {
+  home: "Главная",
+  product: "Товар",
+  catalog: "Каталог",
+  categories: "Разделы",
+  brands: "Бренды",
+  cart: "Корзина",
+  search: "Поиск",
+  collection: "Подборка",
+  contacts: "Контакты",
+  favorites: "Избранное",
+};
+
+const platformName = (p: string | null) => (p ? (PLATFORMS[p] ?? p) : "Не указано");
+const contextName = (c: string | null) => (c ? (CONTEXTS[c] ?? c) : "Не указано");
 
 /**
  * «Аналитика», as on the website: what shoppers looked at, searched for and didn't find, on the
@@ -58,10 +74,38 @@ function Report() {
         <>
           <View style={styles.grid}>
             <Tile label="Посетители" value={d.devices} hint="Разные устройства" />
+            <Tile label="Визиты" value={d.sessions} hint="Новый после 30 минут тишины" />
             <Tile label="Просмотры товаров" value={d.views} />
             <Tile label="Поиски" value={d.searches} />
             <Tile label="В корзину" value={d.carts} />
-            <Tile label="Заказы с сайта и приложения" value={d.orders} />
+            <Tile
+              label="WhatsApp"
+              value={d.whatsapp_clicks}
+              hint={
+                d.whatsapp_contexts.length
+                  ? d.whatsapp_contexts
+                      .slice(0, 3)
+                      .map((c) => `${contextName(c.context)} ${c.clicks}`)
+                      .join(" · ")
+                  : "Нажатия на кнопку WhatsApp"
+              }
+            />
+            <Tile
+              label="Заказы с сайта и приложения"
+              value={d.orders}
+              hint={
+                d.orders_by_platform.length
+                  ? d.orders_by_platform
+                      .map((p) => `${platformName(p.platform)} ${p.orders}`)
+                      .join(" · ")
+                  : undefined
+              }
+            />
+            <Tile
+              label="Заказы на 100 визитов"
+              value={d.sessions ? Math.round((d.orders / d.sessions) * 1000) / 10 : 0}
+              hint="Онлайн-заказы ÷ визиты"
+            />
           </View>
 
           <Block title="Посетители по дням">
@@ -74,6 +118,23 @@ function Report() {
                 : "Пока никто не заходил"}
             </Muted>
             {d.devices > 0 && <Bars daily={d.daily} />}
+          </Block>
+
+          <Block title="Откуда приходят на сайт">
+            <Muted style={{ fontSize: 13 }}>
+              Метка utm_source ссылки или сайт, с которого перешли. Заказы — оформленные на сайте.
+            </Muted>
+            {d.sources.length === 0 ? (
+              <Muted>Пока нет визитов.</Muted>
+            ) : (
+              d.sources.map((s) => (
+                <KV
+                  key={s.source ?? ""}
+                  label={s.source ?? "Прямые заходы и закладки"}
+                  value={`${s.sessions} виз. · заказов ${s.orders}`}
+                />
+              ))
+            )}
           </Block>
 
           <Block title="Что смотрят">

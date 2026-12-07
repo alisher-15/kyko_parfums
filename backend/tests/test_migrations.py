@@ -84,3 +84,30 @@ def test_refuses_a_newer_database_that_needs_newer_code(newer_database, capsys):
     newer_database("9999", "9998")
     assert migrate() == 1
     assert "not starting" in capsys.readouterr().err
+
+
+def test_new_event_kinds_go_with_a_downgrade():
+    # 0027 lets the statistics keep visits and WhatsApp clicks; going back drops those rows,
+    # since the older check can't hold them, and keeps the rest.
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO analytics_events (kind, device, platform, product_id, props) VALUES "
+                "('view', 'device-01', 'web', 1, NULL), "
+                "('session_start', 'device-01', 'web', NULL, '{\"source\": \"ig\"}')"
+            )
+        )
+    cfg = alembic_config()
+    command.downgrade(cfg, "0026")
+    with engine.connect() as conn:
+        assert conn.scalars(text("SELECT kind FROM analytics_events")).all() == ["view"]
+    command.upgrade(cfg, "head")
+    assert marker() == "0003"
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO analytics_events (kind, device, platform) "
+                "VALUES ('whatsapp_click', 'device-01', 'ios')"
+            )
+        )
+        conn.execute(text("DELETE FROM analytics_events"))

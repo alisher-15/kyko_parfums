@@ -151,7 +151,7 @@ flowchart TB
 | **Sentry** | Ошибки бэкенда и браузера (без PII) | бэкенд; браузер через `/api/client-errors` | `app/main.py`, `components/ErrorReporter.tsx` | `SENTRY_DSN`, `SENTRY_ENVIRONMENT` |
 | **mig.kz** | Курс доллара для переключателя ₸/$ | бэкенд, по запросу, раз в 3 ч | `services/rates.py` | `rate_source_url` (пусто = не читать) |
 | **Яндекс Метрика, GA4** | Источники трафика | браузер | `components/Analytics.tsx` | `NEXT_PUBLIC_YM_ID`, `NEXT_PUBLIC_GA_ID` (build args) |
-| **Своя аналитика** | Просмотры, поиски, «искали, но не нашли» | сайт и приложение → `POST /api/events` | `services/analytics.py` | — |
+| **Своя аналитика** | Визиты и их источник (utm, сайт-источник), просмотры, поиски, «искали, но не нашли», нажатия WhatsApp; заказы по платформам | сайт и приложение → `POST /api/events`; оформление заказа → `orders.platform/source` | `services/analytics.py`, `lib/analytics.ts` | — |
 | **WhatsApp** | Заказы, оплата, доставка, консультации | покупатель по ссылке | `WhatsAppButton.tsx`, `lib/contacts.ts`, `lib/order-messages.ts` | номер в коде (`contacts.ts`) |
 | **Expo / EAS** | Облачные сборки, OTA-обновления, подпись | разработчик вручную | `mobile/eas.json`, `mobile/app.json` | проект EAS `1be8691a-…`; каналы `preview`, `production` |
 | **Google Play Console** | Публикация Android | разработчик | — | аккаунт «Kyko»; закрытый тест 14 дней с 12 тестерами |

@@ -25,6 +25,7 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app import top_brands
@@ -79,10 +80,15 @@ class PaymentMethod(enum.StrEnum):
 
 class EventKind(enum.StrEnum):
     # The shop's own statistics (services/analytics.py): a product page opened, a search with
-    # its number of results, a volume put in the cart.
+    # its number of results, a volume put in the cart, a visit beginning (`session_start`: the
+    # site after 30 min idle, the app's cold start or return after 30 min) and a tap on the
+    # floating WhatsApp button (`whatsapp_click`), where orders are agreed. A new kind needs a
+    # migration of the CHECK (0027); until then the server drops it (services/analytics.record).
     view = "view"
     search = "search"
     cart = "cart"
+    session_start = "session_start"
+    whatsapp_click = "whatsapp_click"
 
 
 class PriceField(enum.StrEnum):
@@ -506,6 +512,15 @@ class Order(TimestampMixin, Base):
     # A key the site or app makes for one checkout or till sale: sending it again (a retry after a
     # timeout) returns the order already placed instead of placing a second one.
     request_key: Mapped[str | None] = mapped_column(String(64))
+    # Where an online order came from (CheckoutIn): "web", "ios" or "android", the app's version,
+    # and the first touch of the site's visit (utm_source or the referring host, utm_medium,
+    # utm_campaign). Facts of the order only: never the device id of the statistics, so those
+    # stay not linked to a person.
+    platform: Mapped[str | None] = mapped_column(String(16))
+    app_version: Mapped[str | None] = mapped_column(String(32))
+    source: Mapped[str | None] = mapped_column(String(100))
+    medium: Mapped[str | None] = mapped_column(String(100))
+    campaign: Mapped[str | None] = mapped_column(String(100))
 
     user: Mapped[User | None] = relationship(back_populates="orders", foreign_keys=[user_id])
     created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
@@ -986,7 +1001,10 @@ class AnalyticsEvent(Base):
     """
 
     __tablename__ = "analytics_events"
-    __table_args__ = (Index("ix_analytics_events_created_at", "created_at"),)
+    __table_args__ = (
+        Index("ix_analytics_events_created_at", "created_at"),
+        Index("ix_analytics_events_kind_created_at", "kind", "created_at"),
+    )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     kind: Mapped[EventKind] = mapped_column(_enum(EventKind, "event_kind"))
@@ -998,6 +1016,11 @@ class AnalyticsEvent(Base):
     # A search as typed (trimmed, lower case) and how many products it found.
     query: Mapped[str | None] = mapped_column(String(100))
     results: Mapped[int | None] = mapped_column(Integer)
+    # The app's version (app.json), so a release or an update that hurts can be seen.
+    app_version: Mapped[str | None] = mapped_column(String(32))
+    # Rarer facts of a kind: a session's first touch (`source`, `medium`, `campaign` from the
+    # link's utm_*, `referrer` host), a WhatsApp click's `context` (the page or screen).
+    props: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

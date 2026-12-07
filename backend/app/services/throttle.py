@@ -39,7 +39,16 @@ class Throttle:
                 return 0
             return int(hits[0] + self.window - now) + 1
 
-    def hit(self, key: str) -> None:
+    def room(self, key: str) -> int:
+        """How many more hits the key may have now."""
+        with self._lock:
+            hits = self._prune(key, time.monotonic())
+            return self.limit - (len(hits) if hits else 0)
+
+    def hit(self, key: str, n: int = 1) -> None:
+        """Count ``n`` attempts at once (a batch of statistics events counts each event)."""
+        if n <= 0:
+            return
         with self._lock:
             now = time.monotonic()
             if len(self._hits) >= MAX_KEYS:
@@ -59,7 +68,7 @@ class Throttle:
                         del self._hits[k]
             # Moved to the end: the dict runs from the key hit least lately to the latest.
             hits = self._hits.pop(key, None) or deque()
-            hits.append(now)
+            hits.extend([now] * n)
             self._hits[key] = hits
 
     def reset(self, key: str) -> None:

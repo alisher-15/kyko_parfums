@@ -10,6 +10,22 @@ import { useApi } from "@/lib/use-api";
 
 const PERIODS = [7, 30, 90] as const;
 const PLATFORMS: Record<string, string> = { web: "Сайт", ios: "iPhone", android: "Android" };
+/** Where the WhatsApp button was tapped (lib/analytics.ts pageContext; the app's screens). */
+const CONTEXTS: Record<string, string> = {
+  home: "Главная",
+  product: "Товар",
+  catalog: "Каталог",
+  categories: "Разделы",
+  brands: "Бренды",
+  cart: "Корзина",
+  search: "Поиск",
+  collection: "Подборка",
+  contacts: "Контакты",
+  favorites: "Избранное",
+};
+
+const platformName = (p: string | null) => (p ? (PLATFORMS[p] ?? p) : "Не указано");
+const contextName = (c: string | null) => (c ? (CONTEXTS[c] ?? c) : "Не указано");
 
 function Tile({ label, value, hint }: { label: string; value: number; hint?: string }) {
   return (
@@ -91,12 +107,38 @@ export default function AnalyticsPage() {
       {!data && !error && <Spinner />}
       {data && (
         <div className="space-y-6">
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <Tile label="Посетители" value={data.devices} hint="Разные устройства" />
+            <Tile label="Визиты" value={data.sessions} hint="Новый после 30 минут тишины" />
             <Tile label="Просмотры товаров" value={data.views} />
             <Tile label="Поиски" value={data.searches} />
             <Tile label="В корзину" value={data.carts} />
-            <Tile label="Заказы с сайта и приложения" value={data.orders} />
+            <Tile
+              label="WhatsApp"
+              value={data.whatsapp_clicks}
+              hint={
+                data.whatsapp_contexts.length
+                  ? data.whatsapp_contexts
+                      .slice(0, 3)
+                      .map((c) => `${contextName(c.context)} ${c.clicks}`)
+                      .join(" · ")
+                  : "Нажатия на кнопку WhatsApp"
+              }
+            />
+            <Tile
+              label="Заказы с сайта и приложения"
+              value={data.orders}
+              hint={
+                data.orders_by_platform.length
+                  ? data.orders_by_platform.map((p) => `${platformName(p.platform)} ${p.orders}`).join(" · ")
+                  : undefined
+              }
+            />
+            <Tile
+              label="Заказы на 100 визитов"
+              value={data.sessions ? Math.round((data.orders / data.sessions) * 1000) / 10 : 0}
+              hint="Онлайн-заказы ÷ визиты"
+            />
           </div>
 
           <section className="card p-5">
@@ -112,7 +154,7 @@ export default function AnalyticsPage() {
                   {data.daily.map((d) => (
                     <div
                       key={d.day}
-                      title={`${dayMonth(d.day)}: ${d.devices} посетит., ${d.views} просмотров`}
+                      title={`${dayMonth(d.day)}: ${d.devices} посетит., ${d.sessions} визитов, ${d.views} просмотров`}
                       className={`max-w-7 flex-1 rounded-t ${d.devices ? "bg-gold/75" : "bg-line"}`}
                       style={{ height: d.devices ? `${Math.max(8, (d.devices / peak) * 100)}%` : "2px" }}
                     />
@@ -124,6 +166,35 @@ export default function AnalyticsPage() {
                   <span>сегодня</span>
                 </div>
               </>
+            )}
+          </section>
+
+          <section className="card overflow-x-auto p-5">
+            <h2 className="font-serif text-2xl font-semibold">Откуда приходят на сайт</h2>
+            <p className="mt-1 text-sm text-muted">
+              Метка utm_source ссылки или сайт, с которого перешли. Заказы — оформленные на сайте.
+            </p>
+            {data.sources.length === 0 ? (
+              <p className="mt-3 text-sm text-muted">Пока нет визитов.</p>
+            ) : (
+              <table className="table-base mt-3">
+                <thead>
+                  <tr>
+                    <th>Источник</th>
+                    <th className="text-right">Визиты</th>
+                    <th className="text-right">Заказы</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.sources.map((s) => (
+                    <tr key={s.source ?? ""}>
+                      <td>{s.source ?? <span className="text-muted">Прямые заходы и закладки</span>}</td>
+                      <td className="text-right">{s.sessions}</td>
+                      <td className="text-right">{s.orders}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             )}
           </section>
 

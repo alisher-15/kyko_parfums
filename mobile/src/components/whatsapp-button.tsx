@@ -3,6 +3,7 @@ import { GlassView } from "expo-glass-effect";
 import { usePathname } from "expo-router";
 import { Linking, Pressable, StyleSheet } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { screenContext, track } from "@/lib/analytics";
 import { whatsappAbout } from "@/lib/contacts";
 import { siteUrl } from "@/lib/config";
 import { useGlass } from "./glass";
@@ -22,7 +23,8 @@ const CART_BAR = 76;
 
 /**
  * WhatsApp in the corner of every shop screen, as on the website: orders, payment and delivery
- * are agreed there. On a product screen the first message carries the product's link.
+ * are agreed there. On a product screen the first message carries the product's link. A tap is
+ * counted in «Аналитика» (`whatsapp_click` with the screen), the shop's main conversion.
  */
 export function WhatsAppButton() {
   const pathname = usePathname();
@@ -43,7 +45,10 @@ export function WhatsAppButton() {
       accessibilityRole="link"
       accessibilityLabel="Написать в WhatsApp"
       testID="whatsapp-button"
-      onPress={() => void Linking.openURL(whatsappAbout(text))}
+      onPress={() => {
+        track({ kind: "whatsapp_click", context: screenContext(pathname) });
+        void Linking.openURL(whatsappAbout(text));
+      }}
       style={({ pressed }) => [
         styles.button,
         glass && styles.glass,

@@ -20,8 +20,32 @@ export function tenge(value: number | null | undefined): string {
 }
 
 /** How a volume is named everywhere: "100 мл" or "100 мл, тестер" (same as the backend). */
-export function volumeLabel(volumeMl: number, isTester?: boolean): string {
-  return isTester ? `${volumeMl} мл, тестер` : `${volumeMl} мл`;
+export function volumeLabel(volumeMl: number | null, isTester?: boolean, option?: string): string {
+  const parts = volumeMl ? [`${volumeMl} мл`] : [];
+  if (option) parts.push(option);
+  if (isTester) parts.push("тестер");
+  return parts.join(", ");
+}
+
+/** "Coco Mademoiselle, 100 мл"; the name alone when the variant has no label (a bag). */
+export function itemLabel(
+  name: string,
+  volumeMl: number | null,
+  isTester?: boolean,
+  option?: string,
+): string {
+  const label = volumeLabel(volumeMl, isTester, option);
+  return label ? `${name}, ${label}` : name;
+}
+
+/** A product's variants in a card: "50 / 100 мл", else "Чёрная / Бежевая", else "5 вариантов". */
+export function variantsLine(p: { volumes: number[]; options?: string[] }): string {
+  if (p.volumes.length) return `${p.volumes.join(" / ")} мл`;
+  const options = p.options ?? [];
+  if (options.length > 3) {
+    return `${options.length} ${plural(options.length, "вариант", "варианта", "вариантов")}`;
+  }
+  return options.join(" / ");
 }
 
 const MONTHS = [

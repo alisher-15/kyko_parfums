@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { money } from "@/lib/format";
+import { money, variantsLine } from "@/lib/format";
 import { SITE_IMAGE, SITE_OPEN_GRAPH, SITE_URL, absoluteUrl, publicProduct } from "@/lib/site";
 import type { ProductDetail } from "@/lib/types";
 import { ProductView } from "./product-view";
@@ -10,7 +10,7 @@ function title(p: ProductDetail): string {
 
 function description(p: ProductDetail): string {
   const parts = [title(p)];
-  if (p.volumes.length) parts.push(`${p.volumes.join(", ")} мл`);
+  if (variantsLine(p)) parts.push(variantsLine(p));
   if (p.min_price !== null) parts.push(`цена от ${money(p.min_price)}`);
   const notes = [p.top_notes, p.mid_notes, p.base_notes].filter(Boolean).join(", ");
   if (notes) parts.push(`ноты: ${notes}`);

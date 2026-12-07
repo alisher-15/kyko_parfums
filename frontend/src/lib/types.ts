@@ -78,7 +78,9 @@ export interface Deal {
 
 export interface VariantPublic {
   id: number;
-  volume_ml: number;
+  volume_ml: number | null;
+  /** A colour, a size, a shade («Чёрная»); "" when the volume says it all. */
+  option?: string;
   /** The same perfume in plain packaging, sold next to the bottle of the same volume. */
   is_tester: boolean;
   sku: string | null;
@@ -96,7 +98,8 @@ export interface VariantPublic {
   deal: Deal | null;
 }
 
-export type CategoryKind = "perfume" | "cosmetics";
+/** What a section sells: perfumes need a volume, accessories have options and no testers. */
+export type CategoryKind = "perfume" | "cosmetics" | "accessories";
 
 /** A node of the catalog tree: a section (parent_id null: a tile on the home page) or a group.
  *  The API sends them in tree order, each section followed by its groups. */
@@ -139,6 +142,8 @@ export interface ProductListItem {
   min_price: number | null;
   /** Distinct volumes: a bottle and a tester of one size count once. */
   volumes: number[];
+  /** Distinct options of the variants («Чёрная», «Большая»). */
+  options?: string[];
   /** Marked «Выбор Kyko» by an admin (products.new_at). */
   is_new: boolean;
   /** A running promotion lowers a price the viewer pays (the "−15%" badge). */
@@ -150,7 +155,9 @@ export interface ProductListItem {
 }
 
 export interface TesterOffer {
-  volume_ml: number;
+  volume_ml: number | null;
+  /** A colour, a size, a shade («Чёрная»); "" when the volume says it all. */
+  option?: string;
   price: number;
   bottle_price: number;
 }
@@ -205,7 +212,9 @@ export interface QuoteLine {
   product_id: number;
   product_name: string;
   brand_name: string;
-  volume_ml: number;
+  volume_ml: number | null;
+  /** A colour, a size, a shade («Чёрная»); "" when the volume says it all. */
+  option?: string;
   is_tester: boolean;
   image_url: string | null;
   quantity: number;
@@ -243,7 +252,9 @@ export interface OrderItem {
   product_id: number | null;
   brand_name: string;
   product_name: string;
-  volume_ml: number;
+  volume_ml: number | null;
+  /** A colour, a size, a shade («Чёрная»); "" when the volume says it all. */
+  option?: string;
   is_tester: boolean;
   quantity: number;
   original_quantity: number;
@@ -322,7 +333,9 @@ export interface OrderBrief {
 export interface AdminVariant {
   id: number;
   product_id: number;
-  volume_ml: number;
+  volume_ml: number | null;
+  /** A colour, a size, a shade («Чёрная»); "" when the volume says it all. */
+  option?: string;
   is_tester: boolean;
   sku: string | null;
   stock: number;
@@ -344,6 +357,8 @@ export interface AdminProduct {
   brand_id: number;
   /** The node of the catalog tree; null: not placed yet. */
   category_id: number | null;
+  /** The section's kind (older servers: absent = perfume). */
+  kind?: CategoryKind;
   brand: BrandBrief;
   name: string;
   type: string | null;
@@ -566,7 +581,9 @@ export interface VariantSearchItem {
   product_id: number;
   brand_name: string;
   product_name: string;
-  volume_ml: number;
+  volume_ml: number | null;
+  /** A colour, a size, a shade («Чёрная»); "" when the volume says it all. */
+  option?: string;
   is_tester: boolean;
   sku: string | null;
   image_url: string | null;
@@ -584,7 +601,9 @@ export interface StoreQuoteLine {
   product_id: number;
   brand_name: string;
   product_name: string;
-  volume_ml: number;
+  volume_ml: number | null;
+  /** A colour, a size, a shade («Чёрная»); "" when the volume says it all. */
+  option?: string;
   is_tester: boolean;
   sku: string | null;
   image_url: string | null;
@@ -617,7 +636,9 @@ export interface StoreQuote {
 export interface StockMovement {
   id: number;
   variant_id: number;
-  volume_ml: number;
+  volume_ml: number | null;
+  /** A colour, a size, a shade («Чёрная»); "" when the volume says it all. */
+  option?: string;
   is_tester: boolean;
   delta: number;
   stock_after: number;
@@ -636,7 +657,9 @@ export type PriceField = "cost" | "retail" | "wholesale" | "bulk";
 export interface PriceChange {
   id: number;
   variant_id: number;
-  volume_ml: number;
+  volume_ml: number | null;
+  /** A colour, a size, a shade («Чёрная»); "" when the volume says it all. */
+  option?: string;
   is_tester: boolean;
   field: PriceField;
   old_value: number | null;

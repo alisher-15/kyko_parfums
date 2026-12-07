@@ -20,12 +20,12 @@ import type { AdminOrder, AdminUser, StoreQuote, VariantSearchItem } from "@/lib
 import { ApiError, api, errorText, newNonce, requestKey } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import {
-  formatPhone,
   PAYMENT_LABELS,
   ROLE_LABELS,
-  tenge,
   TIER_LABELS,
-  volumeLabel,
+  formatPhone,
+  itemLabel,
+  tenge,
 } from "@/lib/format";
 import { useApi } from "@/lib/queries";
 import { prefs } from "@/lib/storage";
@@ -125,7 +125,7 @@ function Pos() {
   /** A found product goes to the receipt; the result offers −/+ and undo. */
   const addItem = (item: VariantSearchItem): ScanResult => {
     setDone(null);
-    const name = `${item.brand_name} ${item.product_name}, ${volumeLabel(item.volume_ml, item.is_tester)}`;
+    const name = `${item.brand_name} ${itemLabel(item.product_name, item.volume_ml, item.is_tester, item.option)}`;
     const prev = linesRef.current;
     const before = prev.find((l) => l.item.variant_id === item.variant_id)?.quantity ?? 0;
     if (before >= item.stock) {
@@ -334,7 +334,12 @@ function Pos() {
                     <View style={{ flex: 1 }}>
                       <Muted style={{ fontSize: 11 }}>{l.item.brand_name}</Muted>
                       <Txt style={{ fontFamily: fonts.sansSemi, fontSize: 14 }}>
-                        {l.item.product_name}, {volumeLabel(l.item.volume_ml, l.item.is_tester)}
+                        {itemLabel(
+                          l.item.product_name,
+                          l.item.volume_ml,
+                          l.item.is_tester,
+                          l.item.option,
+                        )}
                       </Txt>
                       <Txt
                         style={{

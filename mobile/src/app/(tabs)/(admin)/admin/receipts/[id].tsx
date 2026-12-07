@@ -25,7 +25,7 @@ import { UnknownBarcode } from "@/components/admin/unknown";
 import { Button, Chip, ErrorState, Field, Loader, Muted, Notice, Txt } from "@/components/ui";
 import type { Receipt, ReceiptLine } from "@/lib/admin-types";
 import { ApiError, api, errorText } from "@/lib/api";
-import { dateTime, tenge, volumeLabel } from "@/lib/format";
+import { dateTime, itemLabel, tenge } from "@/lib/format";
 import { useApi } from "@/lib/queries";
 import { colors, fonts, radius } from "@/theme";
 
@@ -192,7 +192,7 @@ function ReceiptView({ id }: { id: number }) {
                   setUnknown(null);
                   return r;
                 },
-                `Штрихкод привязан к «${item.brand_name} ${item.product_name}, ${volumeLabel(item.volume_ml, item.is_tester)}», +1 шт.`,
+                `Штрихкод привязан к «${item.brand_name} ${itemLabel(item.product_name, item.volume_ml, item.is_tester, item.option)}», +1 шт.`,
               )
             }
           />
@@ -203,7 +203,7 @@ function ReceiptView({ id }: { id: number }) {
               onPick={(item) =>
                 void run(
                   () => api<Receipt>(`${base}/lines`, { body: { variant_id: item.variant_id } }),
-                  `Добавлено: ${item.brand_name} ${item.product_name}, ${volumeLabel(item.volume_ml, item.is_tester)}`,
+                  `Добавлено: ${item.brand_name} ${itemLabel(item.product_name, item.volume_ml, item.is_tester, item.option)}`,
                 )
               }
             />

@@ -9,6 +9,7 @@ import { useApi } from "./use-api";
 export const KIND_LABELS: Record<CategoryKind, string> = {
   perfume: "Парфюмерия",
   cosmetics: "Косметика",
+  accessories: "Аксессуары",
 };
 
 /** The shop's tree: only the nodes with active products. */

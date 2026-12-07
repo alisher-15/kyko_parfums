@@ -120,7 +120,11 @@ export default function CartScreen() {
                   {item.productName}
                 </Text>
                 <Muted style={{ fontSize: 13 }}>
-                  {volumeLabel(item.volumeMl, line?.is_tester ?? item.isTester)}
+                  {volumeLabel(
+                    item.volumeMl,
+                    line?.is_tester ?? item.isTester,
+                    line?.option ?? item.option,
+                  )}
                 </Muted>
                 {gone && (
                   <Txt style={{ color: colors.danger, fontSize: 13 }}>Товар больше недоступен</Txt>

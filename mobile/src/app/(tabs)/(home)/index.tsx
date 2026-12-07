@@ -71,7 +71,7 @@ export default function HomeScreen() {
           <View style={styles.header}>
             <View style={styles.side} />
             <Image
-              source={require("../../../assets/images/logo-pearl-light.png")}
+              source={require("../../../../assets/images/logo-pearl-light.png")}
               accessibilityRole="header"
               accessibilityLabel="Kyko"
               style={{ width: 112, height: 30 }}

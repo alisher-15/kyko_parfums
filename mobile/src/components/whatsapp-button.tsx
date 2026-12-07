@@ -12,11 +12,9 @@ import { useGlass } from "./glass";
 // order's history, forms); the account has a WhatsApp row and an order its «Написать о заказе».
 const SHOWN = ["/", "/catalog", "/cart", "/brands", "/categories", "/collection"];
 const SHOWN_UNDER = ["/product/"];
-// The tab screens: the button sits above the tab bar.
-const TABS = ["/", "/catalog", "/favorites", "/cart", "/account"];
 /** The floating tab bar's pill and its margins above the safe area (components/tab-bar.tsx). */
 const TAB_BAR = 62 + 16;
-/** The product screen's «В корзину» bar above the safe area. */
+/** The product screen's «В корзину» bar above the tab bar. */
 const PRODUCT_BAR = 76;
 /** The cart's «Оформить заказ» bar above the tab bar: the button covered its right end. */
 const CART_BAR = 76;
@@ -35,7 +33,9 @@ export function WhatsAppButton() {
   const bottom =
     insets.bottom +
     14 +
-    (product ? PRODUCT_BAR : TABS.includes(pathname) ? TAB_BAR : 0) +
+    // Every shop screen is inside a tab now, so the tab bar is always under the button.
+    TAB_BAR +
+    (product ? PRODUCT_BAR : 0) +
     (pathname === "/cart" ? CART_BAR : 0);
   const text = product
     ? `Здравствуйте! Вопрос про этот аромат: ${siteUrl(pathname.replace("/product/", "/products/"))}`

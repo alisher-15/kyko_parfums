@@ -483,7 +483,7 @@ function ProductOption({
   onAdd: () => void;
 }) {
   const volumes = [...p.variants].sort(
-    (a, b) => a.volume_ml - b.volume_ml || Number(a.is_tester) - Number(b.is_tester),
+    (a, b) => (a.volume_ml ?? 0) - (b.volume_ml ?? 0) || Number(a.is_tester) - Number(b.is_tester),
   );
   const photo = p.image_url ?? volumes.find((v) => v.photo_url)?.photo_url ?? null;
   return (
@@ -505,7 +505,7 @@ function ProductOption({
         </View>
         <Muted style={{ fontSize: 12 }} numberOfLines={1}>
           {volumes.length
-            ? `${volumes.map((v) => volumeLabel(v.volume_ml, v.is_tester)).join(" · ")} · от ${tenge(
+            ? `${volumes.map((v) => volumeLabel(v.volume_ml, v.is_tester, v.option)).join(" · ")} · от ${tenge(
                 Math.min(...volumes.map((v) => v.retail_price)),
               )}`
             : "нет объёмов"}

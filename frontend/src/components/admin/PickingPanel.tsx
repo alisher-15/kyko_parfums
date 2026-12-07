@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ApiError, api } from "@/lib/api";
-import { volumeLabel } from "@/lib/format";
+import { itemLabel, volumeLabel } from "@/lib/format";
 import type { AdminOrder, OrderItem, VariantSearchItem } from "@/lib/types";
 import { ScanField, type ScanResult } from "./ScanField";
 
@@ -29,7 +29,7 @@ function savePicked(orderId: number, picked: Picked) {
 }
 
 function label(i: OrderItem) {
-  return `${i.brand_name} ${i.product_name}, ${volumeLabel(i.volume_ml, i.is_tester)}`;
+  return `${i.brand_name} ${itemLabel(i.product_name, i.volume_ml, i.is_tester, i.option)}`;
 }
 
 /**
@@ -84,8 +84,8 @@ export function PickingPanel({
       }
       throw e;
     }
-    const volume = volumeLabel(found.volume_ml, found.is_tester);
-    const name = `${found.brand_name} ${found.product_name}, ${volume}`;
+    const volume = volumeLabel(found.volume_ml, found.is_tester, found.option);
+    const name = `${found.brand_name} ${itemLabel(found.product_name, found.volume_ml, found.is_tester, found.option)}`;
     const line = lines.find((i) => i.variant_id === found.variant_id);
     if (!line) {
       const sameProduct =
@@ -94,7 +94,7 @@ export function PickingPanel({
       if (!sameProduct) return { ok: false, title: "Этого товара нет в заказе", detail: name };
       // The same volume, but a tester instead of the bottle or the other way round.
       const what = sameProduct.volume_ml === found.volume_ml ? "вариант" : "объём";
-      return { ok: false, title: `Не тот ${what}: ${volume}`, detail: `В заказе ${label(sameProduct)}` };
+      return { ok: false, title: `Не тот ${what}${volume ? `: ${volume}` : ""}`, detail: `В заказе ${label(sameProduct)}` };
     }
     const have = pickedRef.current[line.id] ?? 0;
     if (have >= line.quantity) {

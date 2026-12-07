@@ -22,7 +22,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.models import Order, TelegramRecipient, volume_label
+from app.models import Order, TelegramRecipient, item_label
 from app.services.orders import fmt_money
 
 log = logging.getLogger(__name__)
@@ -156,10 +156,8 @@ def order_message(order: Order) -> str:
     head = [f"Новый заказ №{order.id} на {fmt_money(order.total_amount)}", ""]
     items = []
     for item in order.items:
-        line = (
-            f"• {item.brand_name} {item.product_name}, "
-            f"{volume_label(item.volume_ml, item.is_tester)} × {item.quantity}"
-        )
+        name = item_label(item.product_name, item.volume_ml, item.is_tester, item.option)
+        line = f"• {item.brand_name} {name} × {item.quantity}"
         if item.backordered:
             line += f" (нет в наличии: {item.backordered} шт.)"
         items.append(line)

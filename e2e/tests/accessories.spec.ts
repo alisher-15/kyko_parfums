@@ -33,9 +33,15 @@ test("аксессуары: товар без объёма с вариантам
     await field("Остаток, шт.").fill("5");
     await field(/^Розница/).fill(price);
     await page.getByRole("button", { name: "Добавить", exact: true }).click();
+    const added = option === "Чёрная" ? 1 : 2;
     await expect
       .poll(async () => (await api("GET", `/admin/products/${product.id}`, admin)).variants.length)
-      .toBe(option === "Чёрная" ? 1 : 2);
+      .toBe(added);
+    // The page reloads the variants and gives the new one a fresh form: wait for it, or the next
+    // value is typed into the form that is about to be replaced.
+    await expect(page.getByRole("textbox", { name: "Вариант" }).filter({ visible: true })).toHaveCount(
+      added + 1,
+    );
   }
   const saved = await api("GET", `/admin/products/${product.id}`, admin);
   expect(saved.variants.map((v: { option: string; volume_ml: number | null }) => [v.volume_ml, v.option]).sort()).toEqual([

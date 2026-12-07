@@ -241,7 +241,7 @@ export function VariantsEditor({
           />
         ))}
         <VariantRow
-          key={`new-${variants.length}`}
+          key="new"
           kind={kind}
           initial={EMPTY}
           seed={0}
@@ -409,7 +409,14 @@ function VariantRow({
             type="button"
             className="btn btn-gold btn-sm flex-1 xl:flex-none"
             disabled={busy || !ready}
-            onClick={() => run(() => onSave(row, "", opened))}
+            onClick={() =>
+              run(async () => {
+                await onSave(row, "", opened);
+                // The form for the next variant starts empty at once, not when the list reloads:
+                // what is typed into it meanwhile must not be thrown away by a remount.
+                setRow(initial);
+              })
+            }
           >
             Добавить
           </button>

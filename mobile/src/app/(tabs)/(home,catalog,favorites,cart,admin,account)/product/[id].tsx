@@ -11,7 +11,6 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ProductImage, QuantityStepper } from "@/components/product";
 import { CartButton } from "@/components/shop";
 import {
@@ -183,7 +182,6 @@ function ProductBody({
   rules: PricingRules | undefined;
   onSelect: (id: number) => void;
 }) {
-  const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   // The stage: the bottle large, under the transparent header; the sheet slides over its foot.
   const photoHeight = Math.max(360, Math.round(height * 0.58));
@@ -232,7 +230,7 @@ function ProductBody({
 
   return (
     <View style={{ flex: 1 }}>
-      <ScrollView contentContainerStyle={{ paddingBottom: 24 + (shopping ? 0 : insets.bottom) }}>
+      <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
         <ProductImage
           uri={variant?.photo_url ?? product.image_url}
           seed={product.id}
@@ -372,7 +370,7 @@ function ProductBody({
 
       {/* «В корзину»: for those who shop (the staff sell at the till). */}
       {variant && shopping && (
-        <View style={[styles.bar, { paddingBottom: insets.bottom + 10 }]}>
+        <View style={styles.bar}>
           <View style={{ flexDirection: "row", gap: 10, alignItems: "center" }}>
             <QuantityStepper value={qty} onChange={setQty} />
             <Button
@@ -779,6 +777,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.cream,
     paddingHorizontal: 16,
     paddingTop: 12,
+    // The tab bar is right under it (iOS: the screen ends above the floating bar).
+    paddingBottom: 10,
     gap: 8,
   },
   added: { flexDirection: "row", alignItems: "center", gap: 6, justifyContent: "center" },

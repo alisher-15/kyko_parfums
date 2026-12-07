@@ -84,3 +84,40 @@ def test_cli_is_a_dry_run_unless_applied(monkeypatch, capsys, db, product, pictu
     db.expire_all()
     got = {v.volume_ml: v.photo_url for v in db.query(ProductVariant).filter_by(is_tester=True)}
     assert got == {5: "/decants/5.webp", 10: "/decants/10.webp", 15: None}
+
+
+def test_a_products_composite_wins_over_the_generic_picture(db, product, pictures, tmp_path):
+    import json
+
+    url = "https://pub.example.r2.dev/decants/{}/ab12cd34-{}.webp"
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                str(product.id): {
+                    "status": "ok",
+                    "urls": {"5": url.format(product.id, 5), "10": url.format(product.id, 10)},
+                },
+                "999": {"status": "skipped", "reason": "multiple"},
+            }
+        )
+    )
+    composites = decants.load_manifest(manifest)
+    assert list(composites) == [product.id]
+
+    plans = {
+        p.volume_ml: p
+        for p in decants.plan(db, directory=pictures, flag=FLAG, composites=composites)
+    }
+    assert plans[5].source == "composite" and plans[5].target == url.format(product.id, 5)
+    assert plans[15].source == "generic" and plans[15].action == "no-image"
+    decants.apply(db, list(plans.values()))
+    db.commit()
+    # a composite we put there earlier counts as ours: it is replaced by a newer one, not kept
+    again = decants.plan(db, directory=pictures, flag=FLAG, composites=composites)
+    assert {p.volume_ml: p.action for p in again}[5] == "unchanged"
+    newer = {product.id: {5: url.format(product.id, 55)}}
+    assert {
+        p.volume_ml: p.action
+        for p in decants.plan(db, directory=pictures, flag=FLAG, composites=newer)
+    }[5] == "set"

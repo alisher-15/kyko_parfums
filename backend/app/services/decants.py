@@ -4,10 +4,14 @@ The pictures are made by `scripts/decant_images.py` and live in frontend/public/
 (served as /decants/<ml>.webp; the app resolves it against the site, as for /bottles/). A decant
 variant's own `photo_url` is what the product page and the app show when that volume is picked, so
 `python -m app.cli attach-decant-images [--apply]` points every decant variant at the picture of
-its volume. A volume with no picture is reported, never guessed. A photo someone set by hand is left
-alone unless `force`. It can run again: variants that already point there are unchanged.
+its volume. With a composites manifest (`scripts/decant_batch.py --upload` writes it) a product's
+own composite (its full-size bottle beside the atomizers, the tick on that volume) is used when it
+has one, else the generic picture. A volume with no picture is reported, never guessed.
+A photo set by hand is left alone unless `force`. It can run again: variants that already point
+there are unchanged.
 """
 
+import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -33,6 +37,7 @@ class Plan:
     current: str | None
     target: str | None
     action: str  # set | unchanged | keep-custom | no-image
+    source: str = "generic"  # generic | composite
 
 
 def default_dir() -> Path:
@@ -50,12 +55,27 @@ def _flag() -> InstrumentedAttribute:
     return flag
 
 
+def load_manifest(path: Path) -> dict[int, dict[int, str]]:
+    """product id -> {volume ml -> uploaded URL} for the products that have a composite."""
+    raw = json.loads(path.read_text())
+    return {
+        int(pid): {int(ml): url for ml, url in entry["urls"].items()}
+        for pid, entry in raw.items()
+        if entry.get("status") == "ok" and entry.get("urls")
+    }
+
+
+def _ours(url: str | None) -> bool:
+    return bool(url) and (url.startswith(URL_PREFIX) or "/decants/" in url)
+
+
 def plan(
     db: Session,
     *,
     directory: Path | None = None,
     force: bool = False,
     flag: InstrumentedAttribute | None = None,
+    composites: dict[int, dict[int, str]] | None = None,
 ) -> list[Plan]:
     """What each decant variant's photo should become. Writes nothing."""
     directory = directory or default_dir()
@@ -69,16 +89,18 @@ def plan(
     out: list[Plan] = []
     for v in rows:
         name = f"{v.product.brand.name} {v.product.name}"
-        target = url_for(v.volume_ml)
-        if not (directory / f"{v.volume_ml}{EXTENSION}").is_file():
+        own = (composites or {}).get(v.product_id, {}).get(v.volume_ml)
+        source = "composite" if own else "generic"
+        target = own or url_for(v.volume_ml)
+        if not own and not (directory / f"{v.volume_ml}{EXTENSION}").is_file():
             action, target = "no-image", None
         elif v.photo_url == target:
             action = "unchanged"
-        elif v.photo_url and not v.photo_url.startswith(URL_PREFIX) and not force:
+        elif v.photo_url and not _ours(v.photo_url) and not force:
             action = "keep-custom"
         else:
             action = "set"
-        out.append(Plan(v.id, name, v.volume_ml, v.photo_url, target, action))
+        out.append(Plan(v.id, name, v.volume_ml, v.photo_url, target, action, source))
     return out
 
 

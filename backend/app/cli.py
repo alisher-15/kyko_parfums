@@ -67,16 +67,19 @@ def photos_to_r2(directory: Path | None, links_only: bool) -> int:
     return 0
 
 
-def attach_decant_images(apply: bool, force: bool, directory: Path | None) -> int:
+def attach_decant_images(
+    apply: bool, force: bool, directory: Path | None, composites: Path | None = None
+) -> int:
     with SessionLocal() as db:
         try:
-            plans = decants.plan(db, directory=directory, force=force)
+            found = decants.load_manifest(composites) if composites else None
+            plans = decants.plan(db, directory=directory, force=force, composites=found)
         except decants.DecantsUnavailable as exc:
             print(f"Decants are not available yet: {exc}", file=sys.stderr)
             return 2
         for p in plans:
             label = f"#{p.variant_id} {p.product} {p.volume_ml} мл"
-            print(f"{label}: {p.action}  {p.current} -> {p.target}")
+            print(f"{label}: {p.action} ({p.source})  {p.current} -> {p.target}")
         counts: dict[str, int] = {}
         for p in plans:
             counts[p.action] = counts.get(p.action, 0) + 1
@@ -144,6 +147,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument("--apply", action="store_true", help="write the changes")
     p.add_argument("--force", action="store_true", help="also replace photos set by hand")
+    p.add_argument("--composites", type=Path, help="manifest.json of scripts/decant_batch.py")
     p.add_argument("--dir", type=Path, help="pictures folder (default: frontend/public/decants)")
 
     args = parser.parse_args(argv)
@@ -168,7 +172,7 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "photos-to-r2":
         return photos_to_r2(args.dir, args.links_only)
     elif args.cmd == "attach-decant-images":
-        return attach_decant_images(args.apply, args.force, args.dir)
+        return attach_decant_images(args.apply, args.force, args.dir, args.composites)
     return 0
 
 

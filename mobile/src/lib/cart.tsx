@@ -21,7 +21,10 @@ export interface CartItem {
   productId: number;
   productName: string;
   brandName: string;
-  volumeMl: number;
+  /** null: no volume (a bag). */
+  volumeMl: number | null;
+  /** A colour, a size, a shade («Чёрная»). */
+  option?: string;
   isTester: boolean;
   imageUrl: string | null;
 }

@@ -150,8 +150,8 @@ export default function OrderScreen() {
             </Txt>
             <View style={styles.headRow}>
               <Muted style={{ fontSize: 13, flex: 1 }}>
-                {volumeLabel(item.volume_ml, item.is_tester)} · {tenge(item.price_applied)} ×{" "}
-                {item.quantity}
+                {volumeLabel(item.volume_ml, item.is_tester, item.option)} ·{" "}
+                {tenge(item.price_applied)} × {item.quantity}
                 {item.quantity !== item.original_quantity
                   ? ` (было ${item.original_quantity})`
                   : ""}

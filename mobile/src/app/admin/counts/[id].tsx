@@ -17,7 +17,7 @@ import { UnknownBarcode } from "@/components/admin/unknown";
 import { Button, ErrorState, Field, Loader, Muted, Notice, Txt } from "@/components/ui";
 import type { CountLine, StockCount } from "@/lib/admin-types";
 import { ApiError, api, errorText } from "@/lib/api";
-import { bigDifferences, dateTime, volumeLabel } from "@/lib/format";
+import { bigDifferences, dateTime, itemLabel } from "@/lib/format";
 import { useApi } from "@/lib/queries";
 import { colors, fonts, radius } from "@/theme";
 
@@ -190,7 +190,7 @@ function CountView({ id }: { id: number }) {
                   setUnknown(null);
                   return c;
                 },
-                `Штрихкод привязан к «${item.brand_name} ${item.product_name}, ${volumeLabel(item.volume_ml, item.is_tester)}», посчитано +1`,
+                `Штрихкод привязан к «${item.brand_name} ${itemLabel(item.product_name, item.volume_ml, item.is_tester, item.option)}», посчитано +1`,
               )
             }
           />
@@ -204,7 +204,7 @@ function CountView({ id }: { id: number }) {
                     api<StockCount>(`${base}/lines`, {
                       body: { variant_id: item.variant_id, quantity: 0 },
                     }),
-                  `Добавлено: ${item.brand_name} ${item.product_name}, ${volumeLabel(item.volume_ml, item.is_tester)} — укажите количество`,
+                  `Добавлено: ${item.brand_name} ${itemLabel(item.product_name, item.volume_ml, item.is_tester, item.option)} — укажите количество`,
                 )
               }
             />

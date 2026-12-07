@@ -28,7 +28,7 @@ flowchart LR
   end
 
   subgraph vps["VPS в Казахстане · deploy/vps/compose.yml"]
-    caddy["Caddy<br/>HTTPS, kyko.kz,<br/>www → kyko.kz"]
+    caddy["Caddy<br/>HTTPS, kyko.kz,<br/>www → kyko.kz,<br/>заголовки безопасности"]
     subgraph allinone["all-in-one образ · Dockerfile + deploy/start.sh"]
       next["Next.js 16<br/>витрина + /admin<br/>frontend/"]
       api["FastAPI<br/>/api/*<br/>backend/app/"]
@@ -49,6 +49,7 @@ flowchart LR
     wa["WhatsApp<br/>заказы и вопросы"]
     uptime["UptimeRobot<br/>/api/health"]
     gdrive["Google Диск<br/>шифр. копии базы"]
+    hc["healthchecks.io<br/>пинг ночной копии<br/>(необязательно)"]
   end
 
   subgraph delivery["Сборка и выпуск"]
@@ -79,6 +80,8 @@ flowchart LR
   backup --> pg
   backup -->|"gpg + rclone, каждую ночь"| gdrive
   backup -->|"вторая шифр. копия"| r2
+  backup -->|"копия не удалась"| tg
+  backup -->|"пинг / fail"| hc
 
   gh --> ci -->|"зелёный main"| deploy -->|"git pull, compose up --build"| vps
   gh --> eas -->|"сборка .apk/.aab/.ipa"| stores --> app
@@ -142,10 +145,10 @@ flowchart TB
 | Система | Зачем | Кто вызывает | Код | Настройка (имена переменных) |
 |---|---|---|---|---|
 | **VPS в Казахстане** | Боевой сервер kyko.kz (закон о персданных: база в РК) | GitHub Actions по SSH | `deploy/vps/` | `deploy/vps/.env`: `DOMAIN`, `POSTGRES_PASSWORD`, `JWT_SECRET`, … |
-| **Caddy + Let's Encrypt** | HTTPS, редирект www | — | `deploy/vps/Caddyfile` | `DOMAIN` |
+| **Caddy + Let's Encrypt** | HTTPS, редирект www; HSTS, `nosniff`, `Referrer-Policy` на всех ответах (и `/api`, `/media`, куда не доходят заголовки Next), без `Server`/`Via`; песочница-CSP для `/media/*` | — | `deploy/vps/Caddyfile` | `DOMAIN` |
 | **GitHub Actions** | CI на каждый PR и `main`; деплой | GitHub | `.github/workflows/ci.yml`, `deploy.yml` | Секреты репозитория `VPS_HOST`, `VPS_SSH_KEY`, `VPS_KNOWN_HOSTS` |
 | **Cloudflare R2** | Хранилище фото (S3-совместимое) и вторая зашифрованная копия базы (`kyko-backups/`) | бэкенд (boto3); сайт показывает через оптимизатор | `services/storage.py`, `services/bottles.py`, `frontend/next.config.ts` | `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PUBLIC_URL` (последний и как build arg сайта) |
-| **Telegram Bot API** | Новые онлайн-заказы владельцу и сотрудникам | бэкенд, фоновая задача | `services/telegram.py`, `routers/admin/telegram.py` | `TELEGRAM_BOT_TOKEN`; получатели — в админке «Настройки» |
+| **Telegram Bot API** | Новые онлайн-заказы владельцу и сотрудникам; сообщение, если ночная копия базы не удалась | бэкенд, фоновая задача; `backup.sh` (при настроенном `OFFSITE_REMOTE`) | `services/telegram.py`, `routers/admin/telegram.py`, `deploy/vps/backup.sh` | `TELEGRAM_BOT_TOKEN`; получатели — в админке «Настройки» |
 | **Expo Push** (→ FCM на Android, APNs на iOS) | Пуши о заказах: сотрудникам о новых, покупателю о статусе | бэкенд | `services/push.py`, `mobile/src/lib/notifications.ts` | `EXPO_PUSH_URL`, `EXPO_ACCESS_TOKEN`; ключ FCM V1 на EAS, `mobile/google-services.json`; APNs-ключ EAS создаст при первой iOS-сборке |
 | **SMTP** (Brevo) | Сброс пароля, письма о заказе | бэкенд, фоновая задача | `services/email.py` | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_TLS` |
 | **Sentry** | Ошибки бэкенда и браузера (без PII) | бэкенд; браузер через `/api/client-errors` | `app/main.py`, `components/ErrorReporter.tsx` | `SENTRY_DSN`, `SENTRY_ENVIRONMENT` |
@@ -159,6 +162,7 @@ flowchart TB
 | **Android App Links** | Ссылки `kyko.kz/products/…` открываются в приложении | Android при установке | `frontend/public/.well-known/assetlinks.json`, `app.json` `intentFilters`, `mobile/src/app/+native-intent.tsx` | SHA-256 ключа EAS (и ключа Google Play после публикации) |
 | **UptimeRobot** | Мониторинг доступности | внешний | `GET /api/health` (503, если база упала) | — |
 | **Google Диск** | Зашифрованная ночная копия базы вне сервера (30 дней) | `backup.sh` через rclone (`drive.file`) | `deploy/vps/backup.sh`, `offsite-setup.sh` | `OFFSITE_REMOTE`, `OFFSITE_KEEP_DAYS`; пароль шифрования в `/root/.kyko-backup-passphrase` |
+| **healthchecks.io** (необязательно) | Тревога, если ночная копия не запустилась вовсе | `backup.sh`: адрес после удачной копии, `<адрес>/fail` после неудачной | `deploy/vps/backup.sh` | `HEALTHCHECK_URL` в `deploy/vps/.env` |
 | **Render** (запасной) | Бесплатный деплой для теста | Render | `render.yaml` | Blueprint; диск стирается при деплое |
 
 ## 5. Потоки данных

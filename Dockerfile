@@ -2,7 +2,7 @@
 # and proxies /api and /media to FastAPI running inside the same container on 127.0.0.1:8000.
 # For docker compose the separate backend/ and frontend/ images are used instead.
 
-FROM node:22-bookworm-slim AS frontend
+FROM node:26-bookworm-slim AS frontend
 WORKDIR /app
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
@@ -26,7 +26,7 @@ ENV R2_PUBLIC_URL=$R2_PUBLIC_URL \
     NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 
-FROM node:22-bookworm-slim
+FROM node:26-bookworm-slim
 RUN apt-get update \
     && apt-get install -y --no-install-recommends python3 python3-venv \
     && rm -rf /var/lib/apt/lists/*

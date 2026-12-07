@@ -43,6 +43,13 @@ echo "version $before -> $after"
 echo "== build and start"
 cd "$VPS"
 docker compose up -d --build
+# The Caddyfile is a bind-mounted file: `git merge` replaces it with a new file, while the running
+# Caddy keeps reading the old one, and `up -d` doesn't recreate an unchanged service. Restart Caddy
+# whenever what it reads differs from the repository's copy (this also heals a missed update).
+if ! docker compose exec -T caddy cat /etc/caddy/Caddyfile 2>/dev/null | cmp -s - Caddyfile; then
+  echo "Caddyfile changed: restarting caddy"
+  docker compose restart caddy
+fi
 docker image prune -f >/dev/null 2>&1 || true
 
 echo "== waiting for https://$DOMAIN"

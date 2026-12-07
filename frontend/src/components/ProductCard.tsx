@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCurrency } from "@/lib/currency";
-import { GENDER_LABELS, percentOff } from "@/lib/format";
+import { GENDER_LABELS, percentOff, variantsLine, volumeLabel } from "@/lib/format";
 import type { ProductListItem } from "@/lib/types";
 import { ProductImage } from "./ui";
 
@@ -97,11 +97,11 @@ export function ProductCard({
             )}
           </div>
           {offer ? (
-            <div className={`truncate text-[11px] ${soft}`}>тестер {offer.volume_ml} мл</div>
+            <div className={`truncate text-[11px] ${soft}`}>
+              тестер {volumeLabel(offer.volume_ml, false, offer.option)}
+            </div>
           ) : (
-            product.volumes.length > 0 && (
-              <div className={`truncate text-[11px] ${soft}`}>{product.volumes.join(" / ")} мл</div>
-            )
+            variantsLine(product) && <div className={`truncate text-[11px] ${soft}`}>{variantsLine(product)}</div>
           )}
         </div>
       ) : (
@@ -128,9 +128,7 @@ export function ProductCard({
                 <span className="text-muted">Цена по запросу</span>
               )}
             </div>
-            {product.volumes.length > 0 && (
-              <div className="text-xs text-muted">{product.volumes.join(" / ")} мл</div>
-            )}
+            {variantsLine(product) && <div className="truncate text-xs text-muted">{variantsLine(product)}</div>}
           </div>
         </div>
       )}

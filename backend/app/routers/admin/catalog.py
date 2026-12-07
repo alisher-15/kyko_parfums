@@ -116,8 +116,10 @@ def _load_product(db: Session, product_id: int) -> Product:
     product = db.scalar(
         select(Product)
         .where(Product.id == product_id)
+        .execution_options(populate_existing=True)
         .options(
             joinedload(Product.brand),
+            joinedload(Product.catalog_category),
             selectinload(Product.variants).selectinload(ProductVariant.barcodes),
         )
     )
@@ -261,6 +263,7 @@ def list_products(
     items = db.scalars(
         base.options(
             joinedload(Product.brand),
+            joinedload(Product.catalog_category),
             selectinload(Product.variants).selectinload(ProductVariant.barcodes),
         )
         .order_by(Brand.name, Product.name, Product.id)

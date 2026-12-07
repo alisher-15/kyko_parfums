@@ -338,6 +338,12 @@ class Product(TimestampMixin, Base):
     def is_new(self) -> bool:
         return self.new_at is not None
 
+    @property
+    def kind(self) -> CategoryKind:
+        """The section's kind; products not placed yet are perfumes."""
+        node = self.catalog_category
+        return node.kind if node is not None else CategoryKind.perfume
+
 
 class ProductVariant(TimestampMixin, Base):
     __tablename__ = "product_variants"

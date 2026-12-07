@@ -108,6 +108,15 @@ def test_each_kind_asks_for_its_own_fields(client, auth, db, tree):
     assert r.status_code == 201, r.text
     assert sorted(v["option"] for v in r.json()["variants"]) == ["", "S"]
 
+    # The product says its kind, and moving it to another section changes it.
+    assert client.get(f"/api/admin/products/{bag}", headers=h).json()["kind"] == "accessories"
+    r = client.patch(
+        f"/api/admin/products/{perfume}",
+        json={"category_id": section(tree, "Аксессуары")},
+        headers=h,
+    )
+    assert r.json()["kind"] == "accessories"
+
     # Cosmetics: a volume or not; a cream in ml, a powder by its shade.
     cream = new_product(client, h, db, section(tree, "Уход за лицом / Кремы"), "Крем")
     r = add_variant(client, h, cream, volume_ml=50)

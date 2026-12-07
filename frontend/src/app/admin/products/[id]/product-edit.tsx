@@ -58,7 +58,7 @@ export function ProductEdit({ id }: { id: number }) {
       />
       {/* Keyed by id, not by updated_at: a reload after saving keeps «Сохранено» and unsaved edits. */}
       <ProductForm key={product.id} product={product} onSaved={reload} />
-      <VariantsEditor productId={product.id} variants={product.variants} onChanged={reload} />
+      <VariantsEditor productId={product.id} kind={product.kind} variants={product.variants} onChanged={reload} />
       <StockHistory
         productId={product.id}
         version={product.variants.map((v) => `${v.id}:${v.stock}`).join(",")}

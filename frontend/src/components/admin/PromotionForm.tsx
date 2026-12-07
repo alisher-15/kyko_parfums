@@ -371,7 +371,7 @@ function ProductPicker({
  * set) differ by their type, volumes and price, so all of them are shown.
  */
 function ProductOption({ product: p, added, onAdd }: { product: AdminProduct; added: boolean; onAdd: () => void }) {
-  const volumes = [...p.variants].sort((a, b) => a.volume_ml - b.volume_ml || Number(a.is_tester) - Number(b.is_tester));
+  const volumes = [...p.variants].sort((a, b) => (a.volume_ml ?? 0) - (b.volume_ml ?? 0) || Number(a.is_tester) - Number(b.is_tester));
   const prices = volumes.map((v) => v.retail_price);
   const photo = p.image_url ?? volumes.find((v) => v.photo_url)?.photo_url ?? null;
   return (
@@ -394,7 +394,7 @@ function ProductOption({ product: p, added, onAdd }: { product: AdminProduct; ad
         </span>
         <span className="mt-0.5 block truncate text-xs text-muted">
           {volumes.length
-            ? `${volumes.map((v) => volumeLabel(v.volume_ml, v.is_tester)).join(" · ")} · от ${money(Math.min(...prices))}`
+            ? `${volumes.map((v) => volumeLabel(v.volume_ml, v.is_tester, v.option)).join(" · ")} · от ${money(Math.min(...prices))}`
             : "нет объёмов"}
         </span>
       </span>

@@ -120,8 +120,7 @@ def product_counts(db: Session, tree: Tree, active_only: bool) -> dict[int, int]
 
 def kind_of(product: Product) -> CategoryKind:
     """Products not placed in the tree yet are the perfumes the shop started with."""
-    node = product.catalog_category
-    return node.kind if node is not None else CategoryKind.perfume
+    return product.kind
 
 
 def check_variant(kind: CategoryKind, volume_ml: int | None, option: str, is_tester: bool) -> None:

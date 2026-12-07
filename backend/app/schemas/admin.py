@@ -4,6 +4,7 @@ from decimal import Decimal
 from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
 from app.models import (
+    CategoryKind,
     Gender,
     OrderChannel,
     OrderStatus,
@@ -194,6 +195,8 @@ class AdminProductOut(ORMModel):
     brand_id: int
     # The node of the catalog tree (GET /admin/categories); null: not placed yet.
     category_id: int | None = None
+    # The section's kind: which fields the product and its variants have.
+    kind: CategoryKind = CategoryKind.perfume
     brand: AdminBrandBrief
     name: str
     type: str | None

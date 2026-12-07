@@ -277,7 +277,7 @@ export function VariantsEditor({
         />
       ))}
       <VariantCard
-        key={`new-${variants.length}`}
+        key="new"
         kind={kind}
         initial={EMPTY}
         seed={0}
@@ -415,7 +415,13 @@ function VariantCard({
             style={{ flex: 1 }}
             loading={busy}
             disabled={(fields.volumeRequired && !row.volume_ml) || !row.retail_price}
-            onPress={() => void run(() => onSave(row, "", opened))}
+            onPress={() =>
+              void run(async () => {
+                await onSave(row, "", opened);
+                // The next variant's form starts empty at once, not when the list reloads.
+                setRow(initial);
+              })
+            }
           />
         ) : (
           <>

@@ -144,14 +144,31 @@ export default function ProductScreen() {
   }
 
   const p = product.data;
-  // Bottles come first, testers after them (the API orders them so).
-  const variant = p.variants.find((v) => v.id === selectedId) ?? p.variants[0];
+  const variant = p.variants.find((v) => v.id === selectedId) ?? mainVariant(p.variants);
 
   return (
     <>
       {header}
       <ProductBody product={p} variant={variant} rules={rules.data} onSelect={setSelectedId} />
     </>
+  );
+}
+
+/**
+ * The bottle most people buy, chosen when the screen opens: 100 ml when there is one, else the
+ * largest bottle, so nobody adds a 10 ml miniature by accident. Testers only when there is no
+ * bottle at all. The website's product page picks the same.
+ */
+function mainVariant(variants: VariantPublic[]): VariantPublic | undefined {
+  // Bottles come first, testers after them (the API orders them so).
+  const bottles = variants.filter((v) => !v.is_tester);
+  const kind = bottles.length ? bottles : variants;
+  return (
+    kind.find((v) => v.volume_ml === 100) ??
+    kind.reduce<VariantPublic | undefined>(
+      (best, v) => (!best || v.volume_ml > best.volume_ml ? v : best),
+      undefined,
+    )
   );
 }
 

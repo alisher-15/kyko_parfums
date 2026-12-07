@@ -42,7 +42,7 @@ export function SearchPanel({
   if (!s.query) return <BeforeTyping onPickQuery={onPickQuery} onPick={onPick} short={!!text.trim()} />;
   if (s.loading && !s.products) return <Spinner label="Ищем…" />;
 
-  const items = s.products?.similar ? [] : (s.products?.items ?? []);
+  const items = s.products?.items ?? [];
   if (!s.brands.length && !items.length) {
     return (
       <div className="space-y-3 p-4 text-sm">
@@ -56,14 +56,12 @@ export function SearchPanel({
         >
           Спросить в WhatsApp
         </a>
-        {s.products?.similar && (s.products.items.length ?? 0) > 0 && (
-          <Link href={catalogSearch(s.query)} onClick={picked} className="block text-muted underline">
-            Посмотреть похожие товары
-          </Link>
-        )}
       </div>
     );
   }
+  // Nothing matched the query word for word: the API sent the closest products instead
+  // (`similar`), shown at once under a note rather than hidden behind a link.
+  const similar = !!s.products?.similar && items.length > 0;
 
   return (
     <div className="py-2">
@@ -81,6 +79,7 @@ export function SearchPanel({
           ))}
         </div>
       )}
+      {similar && <p className="px-4 pt-2 pb-1 text-sm text-muted">Точных совпадений нет. Возможно, вы искали:</p>}
       <ul>
         {items.map((p) => (
           <li key={p.id}>

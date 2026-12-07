@@ -20,6 +20,7 @@ import {
   Loader,
   Muted,
   Notice,
+  PressScale,
   Title,
   Txt,
 } from "@/components/ui";
@@ -107,11 +108,8 @@ export default function OrderScreen() {
       }
     >
       <Stack.Screen options={{ title: `Заказ № ${o.id}` }} />
-      {created === "1" && (
-        <Notice tone="success">
-          Заказ оформлен! Менеджер свяжется с вами, чтобы подтвердить наличие и доставку.
-        </Notice>
-      )}
+      {created === "1" && <Notice tone="success">Спасибо! Заказ оформлен.</Notice>}
+      {o.channel === "online" && o.status === "new" && <NextSteps />}
       {/* Notifications go to a signed-in customer's phone: a guest's order has no account. */}
       {created === "1" && !guest && <PushOffer />}
       {created === "1" && guest && (
@@ -205,21 +203,25 @@ export default function OrderScreen() {
       )}
 
       {error && <Notice tone="error">{error}</Notice>}
-      {o.status === "new" && (
-        <Button
-          kind="danger"
-          title="Отменить заказ"
-          loading={cancelling}
-          onPress={confirmCancel}
-          testID="cancel-order"
-        />
-      )}
       <Button
         kind="outline"
         icon="logo-whatsapp"
         title="Вопрос по заказу"
-        onPress={() => Linking.openURL(whatsappAbout(`Здравствуйте! Вопрос по заказу № ${o.id}`))}
+        onPress={() => Linking.openURL(whatsappAbout(orderQuestion(o.id)))}
       />
+      {o.status === "new" && (
+        // Secondary on purpose: a text link under the question, not a red button above it.
+        <PressScale
+          testID="cancel-order"
+          accessibilityRole="button"
+          accessibilityState={{ disabled: cancelling, busy: cancelling }}
+          disabled={cancelling}
+          onPress={confirmCancel}
+          style={styles.cancel}
+        >
+          <Txt style={styles.cancelText}>{cancelling ? "Отменяем…" : "Отменить заказ"}</Txt>
+        </PressScale>
+      )}
       {created === "1" && (
         <Button kind="ghost" title="Продолжить покупки" onPress={() => router.navigate("/")} />
       )}
@@ -228,7 +230,36 @@ export default function OrderScreen() {
   );
 }
 
+/** The WhatsApp message about an order (the website's order page sends the same). */
+const orderQuestion = (id: number) => `Здравствуйте! Вопрос по заказу № ${id}`;
+
+/**
+ * «Что дальше» on a new online order: orders, payment and delivery are agreed in WhatsApp. The
+ * hours are the ones on the contacts page; the website's order page says the same.
+ */
+function NextSteps() {
+  return (
+    <Card style={{ gap: 8 }}>
+      <Title style={{ fontSize: 22 }}>Что дальше</Title>
+      {[
+        `Менеджер напишет вам в WhatsApp с номера ${CONTACTS[0].label}. Отвечаем ежедневно с 10:00 до 22:00.`,
+        "Подтвердит наличие, доставку и оплату (при получении или переводом).",
+        "Статус заказа будет меняться на этой странице.",
+      ].map((step, i) => (
+        <View key={i} style={styles.step}>
+          <Txt style={styles.stepNumber}>{i + 1}</Txt>
+          <Txt style={{ flex: 1, fontSize: 14 }}>{step}</Txt>
+        </View>
+      ))}
+    </Card>
+  );
+}
+
 const styles = StyleSheet.create({
+  step: { flexDirection: "row", gap: 10, alignItems: "flex-start" },
+  stepNumber: { fontFamily: fonts.sansBold, fontSize: 14, color: colors.gold, width: 16 },
+  cancel: { alignSelf: "center", paddingVertical: 10, paddingHorizontal: 16 },
+  cancelText: { fontSize: 14, color: colors.danger, textDecorationLine: "underline" },
   headRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
   event: { flexDirection: "row", gap: 10, alignItems: "flex-start" },
   dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.line, marginTop: 6 },

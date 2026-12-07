@@ -50,8 +50,7 @@ export function ProductView({ id }: { id: number }) {
   if (error) return <div className="mx-auto max-w-3xl p-8"><ErrorBox>{error.message}</ErrorBox></div>;
   if (!product) return <Spinner />;
 
-  // Bottles come first, testers after them (the API orders them so).
-  const variant = product.variants.find((v) => v.id === selectedId) ?? product.variants[0];
+  const variant = product.variants.find((v) => v.id === selectedId) ?? mainVariant(product.variants);
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
@@ -101,7 +100,7 @@ export function ProductView({ id }: { id: number }) {
             {product.longevity && <span className="chip">Стойкость: {product.longevity}</span>}
           </div>
 
-          {product.variants.length === 0 ? (
+          {!variant ? (
             <div className="card mt-8 p-6 text-sm text-muted">
               Цена и наличие уточняются. Оставьте заказ через менеджера или загляните позже.
             </div>
@@ -122,6 +121,19 @@ export function ProductView({ id }: { id: number }) {
         </div>
       </div>
     </div>
+  );
+}
+
+/** The bottle most people buy, chosen when the page opens: 100 ml when there is one, else the
+ * largest bottle, so nobody adds a 10 ml miniature by accident. Testers only when there is no
+ * bottle at all. The app's product screen picks the same. */
+function mainVariant(variants: VariantPublic[]): VariantPublic | undefined {
+  // Bottles come first, testers after them (the API orders them so).
+  const bottles = variants.filter((v) => !v.is_tester);
+  const kind = bottles.length ? bottles : variants;
+  return (
+    kind.find((v) => v.volume_ml === 100) ??
+    kind.reduce<VariantPublic | undefined>((best, v) => (!best || v.volume_ml > best.volume_ml ? v : best), undefined)
   );
 }
 

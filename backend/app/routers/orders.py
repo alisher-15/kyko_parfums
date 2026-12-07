@@ -73,6 +73,7 @@ def _quote_out(quote: Quote, unavailable: list[int]) -> QuoteOut:
                 volume_ml=v.volume_ml,
                 option=v.option,
                 is_tester=v.is_tester,
+                is_decant=v.is_decant,
                 image_url=v.photo_url or p.image_url,
                 quantity=line.quantity,
                 price_tier=line.tier,
@@ -232,6 +233,7 @@ def create_order(
                 volume_ml=v.volume_ml,
                 option=v.option,
                 is_tester=v.is_tester,
+                is_decant=v.is_decant,
                 cost_price=v.cost_price,
             )
         )

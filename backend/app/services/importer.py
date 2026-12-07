@@ -78,6 +78,7 @@ COLUMN_ALIASES: dict[str, list[str]] = {
     "is_tester": [
         "is_tester", "tester", "тестер", "товар/тестер", "тестер/товар", "товар или тестер",
     ],
+    "is_decant": ["is_decant", "decant", "распив", "распивы", "разлив"],
     "retail_price": [
         "retail_price", "розница", "розничная цена", "цена розница", "цена", "price",
         "цена розничная",
@@ -114,6 +115,7 @@ TEMPLATE_COLUMNS = [
     ("volume_ml", "Объём, мл"),
     ("option", "Вариант"),
     ("is_tester", "Тестер"),
+    ("is_decant", "Распив"),
     ("retail_price", "Розничная цена"),
     ("wholesale_price", "Оптовая цена"),
     ("bulk_price", "Цена крупный опт"),
@@ -400,6 +402,7 @@ def import_catalog(
             tester = parse_tester(cell(cells, "is_tester"))
             if tester is None:
                 tester = tester_in_name or tester_in_type or tester_in_volume
+            decant = bool(parse_bool(cell(cells, "is_decant")))
 
             brand_name = _text(cell(cells, "brand"), 255)
             name = _text(raw_name, 255)
@@ -494,6 +497,7 @@ def import_catalog(
                 if v.volume_ml == volume
                 and v.option.lower() == option.lower()
                 and v.is_tester == tester
+                and v.is_decant == decant
             ),
             None,
         )
@@ -503,9 +507,9 @@ def import_catalog(
             and (kind == CategoryKind.perfume or (variant is None and retail is None))
         ):
             continue
-        what = volume_label(volume, tester, option) or "вариант"
+        what = volume_label(volume, tester, option, decant) or "вариант"
         try:
-            categories.check_variant(kind, volume, option, tester)
+            categories.check_variant(kind, volume, option, tester, decant)
         except ValueError as e:
             st.errors.append(ImportRowError(row=row_no, error=f"{what}: {e}"))
             continue
@@ -529,6 +533,7 @@ def import_catalog(
                 volume_ml=volume,
                 option=option,
                 is_tester=tester,
+                is_decant=decant,
                 retail_price=retail,
                 wholesale_price=wholesale,
                 bulk_price=bulk,
@@ -736,7 +741,9 @@ def export_rows(
             "is_active": "да" if p.is_active else "нет",
             **{f: getattr(p, f) for f in PRODUCT_TEXT_FIELDS},
         }
-        variants = sorted(p.variants, key=lambda v: (v.volume_ml or 0, v.option, v.is_tester))
+        variants = sorted(
+            p.variants, key=lambda v: (v.is_decant, v.volume_ml or 0, v.option, v.is_tester)
+        )
         if only_without_barcode:
             variants = [v for v in variants if not v.barcodes]
             if not variants:
@@ -750,6 +757,7 @@ def export_rows(
                     "volume_ml": v.volume_ml,
                     "option": v.option or None,
                     "is_tester": "да" if v.is_tester else "нет",
+                    "is_decant": "да" if v.is_decant else "нет",
                     "retail_price": _number(v.retail_price),
                     "wholesale_price": _number(v.wholesale_price),
                     "bulk_price": _number(v.bulk_price),

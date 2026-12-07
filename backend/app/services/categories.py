@@ -123,7 +123,13 @@ def kind_of(product: Product) -> CategoryKind:
     return product.kind
 
 
-def check_variant(kind: CategoryKind, volume_ml: int | None, option: str, is_tester: bool) -> None:
+def check_variant(
+    kind: CategoryKind,
+    volume_ml: int | None,
+    option: str,
+    is_tester: bool,
+    is_decant: bool = False,
+) -> None:
     """What a variant of a product of this kind must have; ValueError says what is wrong.
 
     Perfumes have a volume in ml; cosmetics a volume or not (a shade, «10 г» goes in the option);
@@ -133,6 +139,13 @@ def check_variant(kind: CategoryKind, volume_ml: int | None, option: str, is_tes
         raise ValueError("Укажите объём, мл: у парфюмерии он обязателен")
     if kind == CategoryKind.accessories and is_tester:
         raise ValueError("У аксессуаров не бывает тестеров")
+    if is_decant:
+        if kind != CategoryKind.perfume:
+            raise ValueError("Распивы бывают только у парфюмерии")
+        if is_tester:
+            raise ValueError("Распив не может быть тестером")
+        if volume_ml is None:
+            raise ValueError("Укажите объём распива, мл")
     if is_tester and volume_ml is None and not option:
         raise ValueError("Укажите, тестер какого объёма или варианта")
 

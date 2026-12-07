@@ -50,6 +50,7 @@ function SettingsForm({
     bulk_min_item_qty: String(initial.bulk_min_item_qty),
     max_store_discount_percent: String(initial.max_store_discount_percent),
     show_next_tier: initial.show_next_tier,
+    show_decants: initial.show_decants ?? false,
     next_tier_terms: initial.next_tier_terms ?? "",
   });
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -71,6 +72,7 @@ function SettingsForm({
           bulk_min_item_qty: Number(form.bulk_min_item_qty || 1),
           max_store_discount_percent: Number(form.max_store_discount_percent.replace(",", ".") || 0),
           show_next_tier: form.show_next_tier,
+          show_decants: form.show_decants,
           next_tier_terms: form.next_tier_terms.trim() || null,
         },
       });
@@ -146,6 +148,25 @@ function SettingsForm({
             </Field>
           </>
         )}
+      </div>
+
+      <div className="card space-y-3 p-5">
+        <div className="font-semibold">Распивы</div>
+        <p className="text-sm text-muted">
+          Распив — это несколько миллилитров аромата во флаконе поменьше, вариант товара вроде
+          тестера (флажок «Распив» в карточке товара и в Excel). Пока переключатель выключен,
+          покупатели не видят распивов ни на сайте, ни в приложении и не могут их заказать, а
+          в админке и на кассе они доступны. Когда всё заполнено, включите.
+        </p>
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="accent-gold"
+            checked={form.show_decants}
+            onChange={(e) => setForm({ ...form, show_decants: e.target.checked })}
+          />
+          Показывать распивы на сайте и в приложении
+        </label>
       </div>
 
       <div className="card space-y-3 p-5">

@@ -29,7 +29,7 @@ function savePicked(orderId: number, picked: Picked) {
 }
 
 function label(i: OrderItem) {
-  return `${i.brand_name} ${itemLabel(i.product_name, i.volume_ml, i.is_tester, i.option)}`;
+  return `${i.brand_name} ${itemLabel(i.product_name, i.volume_ml, i.is_tester, i.option, i.is_decant)}`;
 }
 
 /**
@@ -84,8 +84,8 @@ export function PickingPanel({
       }
       throw e;
     }
-    const volume = volumeLabel(found.volume_ml, found.is_tester, found.option);
-    const name = `${found.brand_name} ${itemLabel(found.product_name, found.volume_ml, found.is_tester, found.option)}`;
+    const volume = volumeLabel(found.volume_ml, found.is_tester, found.option, found.is_decant);
+    const name = `${found.brand_name} ${itemLabel(found.product_name, found.volume_ml, found.is_tester, found.option, found.is_decant)}`;
     const line = lines.find((i) => i.variant_id === found.variant_id);
     if (!line) {
       const sameProduct =

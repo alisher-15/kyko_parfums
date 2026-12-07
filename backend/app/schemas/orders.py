@@ -32,6 +32,7 @@ class QuoteLineOut(BaseModel):
     volume_ml: int | None
     option: str = ""
     is_tester: bool = False
+    is_decant: bool = False
     image_url: str | None
     quantity: int
     price_tier: PriceTier
@@ -102,6 +103,7 @@ class OrderItemOut(ORMModel):
     volume_ml: int | None
     option: str = ""
     is_tester: bool = False
+    is_decant: bool = False
     quantity: int
     original_quantity: int
     returned_quantity: int

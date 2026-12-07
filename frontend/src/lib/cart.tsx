@@ -26,6 +26,7 @@ export interface CartItem {
   option?: string;
   /** Absent in carts saved before testers existed. */
   isTester?: boolean;
+  isDecant?: boolean;
   imageUrl: string | null;
 }
 

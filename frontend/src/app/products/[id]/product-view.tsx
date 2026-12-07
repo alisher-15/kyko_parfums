@@ -3,12 +3,14 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ShareIcon } from "@/components/icons";
+import { ProductGallery } from "@/components/ProductGallery";
 import { UpgradeRequest } from "@/components/UpgradeRequest";
 import { Breadcrumbs, ErrorBox, ProductImage, QuantityInput, Spinner } from "@/components/ui";
 import { track } from "@/lib/analytics";
 import { useAuth } from "@/lib/auth";
 import { useCart } from "@/lib/cart";
 import { useCurrency } from "@/lib/currency";
+import { gallerySlides } from "@/lib/gallery";
 import {
   GENDER_LABELS,
   TIER_LABELS,
@@ -52,6 +54,7 @@ export function ProductView({ id }: { id: number }) {
   if (!product) return <Spinner />;
 
   const variant = product.variants.find((v) => v.id === selectedId) ?? mainVariant(product.variants);
+  const gallery = gallerySlides(product, variant);
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
@@ -67,21 +70,26 @@ export function ProductView({ id }: { id: number }) {
         ]}
       />
       <div className="grid gap-10 md:grid-cols-2">
-        {/* The studio: the bottle on soft mother-of-pearl, the photo's white multiplied away. */}
-        <div
-          className="aspect-square overflow-hidden rounded-xl p-10"
-          style={{ background: "linear-gradient(#fff 5%, #f1dfd9)" }}
-        >
-          <div className="h-full w-full mix-blend-multiply">
-            <ProductImage
-              src={variant?.photo_url ?? product.image_url}
-              alt={`${product.brand.name} ${product.name}`}
-              seed={product.id}
-              sizes="(min-width: 768px) 45vw, 90vw"
-              eager
-            />
+        {/* The studio: the bottle on soft mother-of-pearl, the photo's white multiplied away.
+            With decants shown: one photo per size, then the bottle (lib/gallery.ts). */}
+        {gallery ? (
+          <ProductGallery slides={gallery.slides} index={gallery.index} seed={product.id} />
+        ) : (
+          <div
+            className="aspect-square overflow-hidden rounded-xl p-10"
+            style={{ background: "linear-gradient(#fff 5%, #f1dfd9)" }}
+          >
+            <div className="h-full w-full mix-blend-multiply">
+              <ProductImage
+                src={variant?.photo_url ?? product.image_url}
+                alt={`${product.brand.name} ${product.name}`}
+                seed={product.id}
+                sizes="(min-width: 768px) 45vw, 90vw"
+                eager
+              />
+            </div>
           </div>
-        </div>
+        )}
 
         <div>
           <div className="flex items-center justify-between gap-3">
@@ -130,7 +138,7 @@ export function ProductView({ id }: { id: number }) {
  * bottle at all. The app's product screen picks the same. */
 function mainVariant(variants: VariantPublic[]): VariantPublic | undefined {
   // Bottles come first, testers after them (the API orders them so).
-  const bottles = variants.filter((v) => !v.is_tester);
+  const bottles = variants.filter((v) => !v.is_tester && !v.is_decant);
   const kind = bottles.length ? bottles : variants;
   return (
     kind.find((v) => v.volume_ml === 100) ??
@@ -177,16 +185,18 @@ function Purchase({
   }, [boxGone]);
 
   const discounted = variant.price < variant.retail_price;
-  const bottles = product.variants.filter((v) => !v.is_tester);
+  const bottles = product.variants.filter((v) => !v.is_tester && !v.is_decant);
   const testers = product.variants.filter((v) => v.is_tester);
-  const volumes = variant.is_tester ? testers : bottles;
+  // Decants (a few ml poured apart) are in the card only while the shop shows them.
+  const decants = product.variants.filter((v) => v.is_decant);
+  const volumes = variant.is_decant ? decants : variant.is_tester ? testers : bottles;
 
   const choose = (v: VariantPublic) => {
     onSelect(v.id);
     setQty(1);
     setAdded(false);
   };
-  // Switching between the bottle and the tester keeps the volume when there is one.
+  // Switching between the bottle, the tester and the decant keeps the volume when there is one.
   const target = (kind: VariantPublic[]) =>
     kind.find((v) => v.id === variant.id) ??
     kind.find((v) => v.volume_ml === variant.volume_ml && (v.option ?? "") === (variant.option ?? "")) ??
@@ -207,6 +217,7 @@ function Purchase({
         volumeMl: variant.volume_ml,
         option: variant.option,
         isTester: variant.is_tester,
+        isDecant: variant.is_decant,
         imageUrl: variant.photo_url ?? product.image_url,
       },
       qty,
@@ -216,25 +227,39 @@ function Purchase({
 
   return (
     <div className="mt-8">
-      {testers.length > 0 && (
+      {testers.length + decants.length > 0 && (
         <div className="mb-6">
           <div className="inline-flex rounded-md border border-line bg-white p-1">
             {bottles.length > 0 && (
               <KindButton
                 title="Товар"
-                active={!variant.is_tester}
+                active={!variant.is_tester && !variant.is_decant}
                 onClick={() => choose(target(bottles))}
               />
             )}
-            <KindButton
-              title="Тестер"
-              active={variant.is_tester}
-              onClick={() => choose(target(testers))}
-            />
+            {testers.length > 0 && (
+              <KindButton
+                title="Тестер"
+                active={variant.is_tester}
+                onClick={() => choose(target(testers))}
+              />
+            )}
+            {decants.length > 0 && (
+              <KindButton
+                title="Распив"
+                active={Boolean(variant.is_decant)}
+                onClick={() => choose(target(decants))}
+              />
+            )}
           </div>
           {variant.is_tester && (
             <p className="mt-2 text-sm text-muted">
               Тестер — тот же аромат, что и в обычном флаконе, но в простой упаковке.
+            </p>
+          )}
+          {variant.is_decant && (
+            <p className="mt-2 text-sm text-muted">
+              Распив — тот же аромат, разлитый из оригинального флакона в маленький флакон.
             </p>
           )}
         </div>
@@ -273,6 +298,7 @@ function Purchase({
             <span className="chip">{TIER_LABELS[variant.price_tier]}</span>
           )}
           {variant.is_tester && <span className="chip">Тестер</span>}
+          {variant.is_decant && <span className="chip">Распив</span>}
         </div>
         {variant.deal && (
           <p className="mt-1 text-sm text-muted">
@@ -325,7 +351,7 @@ function Purchase({
           <div className="mx-auto flex max-w-xl items-center gap-3">
             <div className="min-w-0 flex-1">
               <div className="truncate text-xs text-muted">
-                {product.brand.name} {itemLabel(product.name, variant.volume_ml, variant.is_tester, variant.option)}
+                {product.brand.name} {itemLabel(product.name, variant.volume_ml, variant.is_tester, variant.option, variant.is_decant)}
               </div>
               <div className="text-lg font-bold">{money(variant.price)}</div>
             </div>

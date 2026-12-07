@@ -170,9 +170,10 @@ def _testers_of(db: Session, bottle_ids: set[int]) -> dict[int, int]:
             (ProductVariant.product_id == bottle.product_id)
             & ProductVariant.volume_ml.is_not_distinct_from(bottle.volume_ml)
             & (func.lower(ProductVariant.option) == func.lower(bottle.option))
-            & ProductVariant.is_tester,
+            & ProductVariant.is_tester
+            & ~ProductVariant.is_decant,
         )
-        .where(bottle.id.in_(bottle_ids), ~bottle.is_tester)
+        .where(bottle.id.in_(bottle_ids), ~bottle.is_tester, ~bottle.is_decant)
     )
     return dict(rows.all())
 
@@ -535,7 +536,10 @@ def import_links(db: Session, supplier: Supplier, content: bytes, filename: str)
             (
                 v
                 for v in product.variants
-                if v.volume_ml == volume and v.option.lower() == option and v.is_tester == tester
+                if v.volume_ml == volume
+                and v.option.lower() == option
+                and v.is_tester == tester
+                and not v.is_decant
             ),
             None,
         )

@@ -71,6 +71,7 @@ class VariantIn(BaseModel):
     # A colour, a size, a shade: «Чёрная», «Большая», «02».
     option: str = Field(default="", max_length=64)
     is_tester: bool = False
+    is_decant: bool = False
     sku: str | None = Field(default=None, max_length=64)
     stock: int = Field(default=0, ge=0)
     retail_price: MoneyIn
@@ -95,6 +96,7 @@ class VariantUpdate(BaseModel):
     volume_ml: int | None = Field(default=None, gt=0, le=100_000)
     option: str | None = Field(default=None, max_length=64)
     is_tester: bool | None = None
+    is_decant: bool | None = None
     sku: str | None = Field(default=None, max_length=64)
     # Absolute stock. Sending the volume's current stock changes nothing, even below zero (what
     # customers are owed), so older apps that always send it can still save a backordered volume.
@@ -121,6 +123,7 @@ class AdminVariantOut(ORMModel):
     volume_ml: int | None
     option: str = ""
     is_tester: bool
+    is_decant: bool = False
     sku: str | None
     stock: int
     retail_price: Money
@@ -376,6 +379,7 @@ class StoreQuoteLine(BaseModel):
     volume_ml: int | None
     option: str = ""
     is_tester: bool = False
+    is_decant: bool = False
     sku: str | None
     image_url: str | None
     quantity: int
@@ -412,6 +416,7 @@ class VariantSearchItem(BaseModel):
     volume_ml: int | None
     option: str = ""
     is_tester: bool = False
+    is_decant: bool = False
     sku: str | None
     image_url: str | None
     stock: int
@@ -429,6 +434,7 @@ class StockMovementOut(ORMModel):
     volume_ml: int | None
     option: str = ""
     is_tester: bool = False
+    is_decant: bool = False
     delta: int
     stock_after: int
     reason: StockReason
@@ -446,6 +452,7 @@ class PriceChangeOut(BaseModel):
     volume_ml: int | None
     option: str = ""
     is_tester: bool = False
+    is_decant: bool = False
     field: PriceField
     old_value: Money | None
     new_value: Money | None
@@ -466,6 +473,8 @@ class PricingSettingsIO(ORMModel):
     max_store_discount_percent: Decimal = Field(default=Decimal(10), ge=0, le=100)
     show_next_tier: bool = True
     next_tier_terms: str | None = Field(default=None, max_length=2000)
+    # Left out (older apps): unchanged.
+    show_decants: bool | None = None
 
     @model_validator(mode="after")
     def bulk_not_below_wholesale(self):
@@ -484,6 +493,7 @@ class PricingSettingsOut(BaseModel):
     bulk_min_item_qty: int
     max_store_discount_percent: float
     show_next_tier: bool
+    show_decants: bool = False
     next_tier_terms: str | None
     updated_at: datetime
 

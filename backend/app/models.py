@@ -150,22 +150,34 @@ class PriceFormat(enum.StrEnum):
     barcode_kzt = "barcode_kzt"
 
 
-def volume_label(volume_ml: int | None, is_tester: bool = False, option: str | None = "") -> str:
-    """How a variant is named everywhere: "100 мл", "100 мл, тестер", "Чёрная", "50 мл, 02".
-    Empty for the only variant of a product without volumes and options (a bag)."""
+def volume_label(
+    volume_ml: int | None,
+    is_tester: bool = False,
+    option: str | None = "",
+    is_decant: bool = False,
+) -> str:
+    """How a variant is named everywhere: "100 мл", "100 мл, тестер", "10 мл, распив",
+    "Чёрная", "50 мл, 02". Empty for the only variant of a product without volumes and options
+    (a bag)."""
     parts = [f"{volume_ml} мл"] if volume_ml else []
     if option:
         parts.append(option)
     if is_tester:
         parts.append("тестер")
+    if is_decant:
+        parts.append("распив")
     return ", ".join(parts)
 
 
 def item_label(
-    name: str, volume_ml: int | None, is_tester: bool = False, option: str | None = ""
+    name: str,
+    volume_ml: int | None,
+    is_tester: bool = False,
+    option: str | None = "",
+    is_decant: bool = False,
 ) -> str:
     """ "Coco Mademoiselle, 100 мл" — the name alone when the variant has no label."""
-    label = volume_label(volume_ml, is_tester, option)
+    label = volume_label(volume_ml, is_tester, option, is_decant)
     return f"{name}, {label}" if label else name
 
 
@@ -331,7 +343,10 @@ class Product(TimestampMixin, Base):
         back_populates="product",
         cascade="all, delete-orphan",
         # Bottles first, then testers; each by volume, then option.
-        order_by="[ProductVariant.is_tester, ProductVariant.volume_ml, ProductVariant.option]",
+        order_by=(
+            "[ProductVariant.is_decant, ProductVariant.is_tester, "
+            "ProductVariant.volume_ml, ProductVariant.option]"
+        ),
     )
 
     @property
@@ -349,6 +364,7 @@ class ProductVariant(TimestampMixin, Base):
     __tablename__ = "product_variants"
     __table_args__ = (
         CheckConstraint("volume_ml > 0", name="ck_variant_volume_positive"),
+        CheckConstraint("NOT (is_decant AND is_tester)", name="ck_variant_decant_not_tester"),
         CheckConstraint("retail_price >= 0", name="ck_variant_retail_price"),
         CheckConstraint("wholesale_price IS NULL OR wholesale_price >= 0", name="ck_variant_wh"),
         CheckConstraint("bulk_price IS NULL OR bulk_price >= 0", name="ck_variant_bulk"),
@@ -366,6 +382,10 @@ class ProductVariant(TimestampMixin, Base):
     # A tester of this volume: the same perfume in plain packaging, with its own prices, stock
     # and barcodes. It shares the product's photos.
     is_tester: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # A decant («распив»): a few ml of the perfume poured into a small bottle and sold apart, with
+    # its own volume, prices, stock and barcodes, like a tester. Customers see decants only while
+    # PricingSettings.show_decants is on (services/decants.py). Never a tester at once.
+    is_decant: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     sku: Mapped[str | None] = mapped_column(String(64), unique=True)
     # Below zero: customers ordered more than the shop has (backorder); receipts fill it first.
     stock: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
@@ -396,16 +416,19 @@ class ProductVariant(TimestampMixin, Base):
             self.volume_ml,
             self.is_tester,
             self.option,
+            self.is_decant,
         )
 
 
-# A product has one variant of each volume, option and tester (the option whatever the case).
+# A product has one variant of each volume, option, tester and decant (the option whatever the
+# case).
 Index(
     "uq_variant_product_volume_option_tester",
     ProductVariant.product_id,
     func.coalesce(ProductVariant.volume_ml, 0),
     func.lower(ProductVariant.option),
     ProductVariant.is_tester,
+    ProductVariant.is_decant,
     unique=True,
 )
 
@@ -634,6 +657,7 @@ class OrderItem(Base):
     volume_ml: Mapped[int | None] = mapped_column(Integer)
     option: Mapped[str] = mapped_column(String(64), default="", server_default="")
     is_tester: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    is_decant: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # The promotion the unit price came from (its discount is in discount_percent).
     promotion_id: Mapped[int | None] = mapped_column(
         ForeignKey("promotions.id", ondelete="SET NULL"), index=True
@@ -652,7 +676,9 @@ class OrderItem(Base):
 
     @property
     def label(self) -> str:
-        return item_label(self.product_name, self.volume_ml, self.is_tester, self.option)
+        return item_label(
+            self.product_name, self.volume_ml, self.is_tester, self.option, self.is_decant
+        )
 
     @property
     def returned_quantity(self) -> int:
@@ -679,6 +705,9 @@ class PricingSettings(Base):
     bulk_min_item_qty: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     # Show wholesale customers the bulk price as their "next price" (upsell teaser).
     show_next_tier: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    # Decants are sold on the site and in the app only while this is on; until the shop has filled
+    # them in, they are hidden from customers (the till and the admin panel always see them).
+    show_decants: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # Conditions for getting bulk prices, shown next to the teaser.
     next_tier_terms: Mapped[str | None] = mapped_column(Text)
     # Largest discount an admin may give per line in a store sale.

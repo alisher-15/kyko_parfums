@@ -246,8 +246,8 @@ function ProductRow({ product: p, section }: { product: AdminProduct; section: s
         ) : (
           p.variants.slice(0, 3).map((v) => (
             <Muted key={v.id} style={{ fontSize: 12 }}>
-              {volumeLabel(v.volume_ml, v.is_tester, v.option)} · {tenge(v.retail_price)} ·{" "}
-              {v.stock} шт.
+              {volumeLabel(v.volume_ml, v.is_tester, v.option, v.is_decant)} ·{" "}
+              {tenge(v.retail_price)} · {v.stock} шт.
             </Muted>
           ))
         )}

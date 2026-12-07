@@ -825,8 +825,17 @@ export interface Analytics {
   carts: number;
   orders: number;
   platforms: { platform: string; devices: number }[];
-  daily: { day: string; devices: number; views: number }[];
+  daily: { day: string; devices: number; views: number; sessions: number }[];
   top_products: ProductStat[];
   top_searches: SearchStat[];
   not_found: SearchStat[];
+  /** Visits: the site after 30 min without a page, the app's start or return after 30 min. */
+  sessions: number;
+  /** Taps on the floating WhatsApp button, and on which page or screen. */
+  whatsapp_clicks: number;
+  whatsapp_contexts: { context: string | null; clicks: number }[];
+  /** The online orders by where they were placed (null: before this was kept, or an old app). */
+  orders_by_platform: { platform: string | null; orders: number }[];
+  /** Where the site's visits came from (utm_source, else the referring site; null: direct). */
+  sources: { source: string | null; sessions: number; orders: number }[];
 }

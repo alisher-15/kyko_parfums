@@ -107,7 +107,7 @@ function Panel({
   if (!s.products) return <Loader />;
 
   const picked = () => void commitSearch(s.query ?? "", s.found);
-  const items = s.products.similar ? [] : s.products.items;
+  const items = s.products.items;
 
   if (!s.brands.length && !items.length) {
     return (
@@ -121,14 +121,12 @@ function Panel({
             void Linking.openURL(whatsappAbout(`Здравствуйте! Есть ли у вас «${s.query}»?`));
           }}
         />
-        {s.products.similar && s.products.items.length > 0 && (
-          <Pressable onPress={() => openResults(s.query ?? "", s.found)}>
-            <Muted style={{ textDecorationLine: "underline" }}>Посмотреть похожие товары</Muted>
-          </Pressable>
-        )}
       </View>
     );
   }
+  // Nothing matched word for word: the API sent the closest products instead (`similar`),
+  // shown at once under a note, as on the website.
+  const similar = s.products.similar && items.length > 0;
 
   return (
     <View style={{ paddingVertical: 8 }}>
@@ -146,6 +144,7 @@ function Panel({
           ))}
         </View>
       )}
+      {similar && <Muted style={styles.note}>Точных совпадений нет. Возможно, вы искали:</Muted>}
       {items.map((p) => (
         <Pressable
           key={p.id}
@@ -291,5 +290,6 @@ const styles = StyleSheet.create({
     color: colors.muted,
     textTransform: "uppercase",
   },
+  note: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 4 },
   historyRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8 },
 });

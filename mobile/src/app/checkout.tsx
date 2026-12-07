@@ -14,6 +14,7 @@ import {
   Title,
   Txt,
 } from "@/components/ui";
+import { orderOrigin } from "@/lib/analytics";
 import { ApiError, api, errorText, newNonce, onSignedOut, requestKey } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useCart } from "@/lib/cart";
@@ -110,6 +111,8 @@ export default function CheckoutScreen() {
           comment: form.comment.trim() || null,
           items: lines,
           request_key: requestKey(nonce.current, lines),
+          // Where the order came from, for «Аналитика»: the platform and the app's version.
+          ...orderOrigin(),
         },
       });
       clear();

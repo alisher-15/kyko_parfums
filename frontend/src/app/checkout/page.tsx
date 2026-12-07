@@ -6,6 +6,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { Consent } from "@/components/Consent";
 import { QuoteHints } from "@/components/QuoteHints";
 import { Empty, ErrorBox, Field, Spinner } from "@/components/ui";
+import { orderOrigin } from "@/lib/analytics";
 import { ApiError, api, newNonce, requestKey, sessionWasEnded } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useCart } from "@/lib/cart";
@@ -124,6 +125,8 @@ function Checkout({ user }: { user: User | null }) {
           comment: form.comment || null,
           items: lines,
           request_key: requestKey(nonce.current, lines),
+          // Where the order came from, for «Аналитика»: the site and the visit's first touch.
+          ...orderOrigin(),
         },
       });
       clear();

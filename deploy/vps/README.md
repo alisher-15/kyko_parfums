@@ -144,6 +144,68 @@ gpg --decrypt kyko-<дата>.dump.gpg > kyko-<дата>.dump    # спроси�
 Затем `pg_restore`, как выше. Что копия ушла, видно в `/var/log/kyko-backup.log`
 («off-site copy …»; при ошибке — «off-site copy FAILED»).
 
+**Пароль шифрования и `.env` — ещё и в менеджере паролей.** Если сервер пропадёт, вместе с ним
+пропадут `/root/.kyko-backup-passphrase` и `/opt/kyko/deploy/vps/.env` (пароль базы, `JWT_SECRET`,
+ключи R2, SMTP, Telegram). Без пароля шифрования копии на Диске и в R2 не открыть, а без
+`JWT_SECRET` после переезда разлогинятся все и перестанут открываться гостевые ссылки на заказы.
+Сохраните оба (содержимое `.env` — как защищённую заметку) и обновляйте запись, когда меняете `.env`.
+
+### Если копия не удалась: сообщение в Telegram
+
+Когда ночная копия не получилась (дамп базы, шифрование, копия на Диск или в R2, или нет пароля
+шифрования), `backup.sh` пишет об этом в Telegram тем же ботом, что присылает заказы
+(`TELEGRAM_BOT_TOKEN` в `.env`), всем получателям из админки («Настройки» → Telegram). В
+сообщении — что именно не так; подробности в `/var/log/kyko-backup.log`. Сообщение уходит, только
+когда настроены копии вне сервера (`OFFSITE_REMOTE` в `.env`): без них в логе пишется «alert NOT
+sent: OFFSITE_REMOTE is empty». Копия перед обновлением (`backup.sh deploy`) не пишет: если она не
+удалась, обновление и так останавливается с ошибкой в GitHub Actions. Проверить, что сообщение
+доходит (сделает лишний ночной дамп и нарочно «не найдёт» пароль):
+
+```bash
+cd /opt/kyko/deploy/vps && OFFSITE_PASSPHRASE_FILE=/nonexistent ./backup.sh; echo "код $?"
+```
+
+Должно прийти «Kyko: ночная копия базы не удалась…», код — 1.
+
+**Если копия не запустилась вовсе** (cron сломался, сервер выключен), Telegram промолчит. Это
+ловит `HEALTHCHECK_URL` (необязательно): заведите бесплатную проверку на healthchecks.io
+(Period — 1 day, Grace — 2 hours), впишите её адрес в `.env`:
+
+```bash
+echo 'HEALTHCHECK_URL=https://hc-ping.com/<uuid>' >> /opt/kyko/deploy/vps/.env
+```
+
+Пересборка не нужна: `backup.sh` читает `.env` сам. После удачной ночной копии он открывает этот
+адрес, после неудачной — `<адрес>/fail`; если за сутки с запасом не пришло ни того, ни другого,
+healthchecks.io напишет на почту или в Telegram.
+
+### Учения: восстановление раз в квартал
+
+Копия, которую ни разу не открывали, — не копия. Раз в три месяца проверьте всю цепочку на
+сервере: последняя копия с Google Диска → расшифровка паролем **из менеджера паролей** → отдельная
+база `kyko_restore_check` рядом с боевой (магазин не останавливается) → сравнение числа заказов.
+
+```bash
+cd /opt/kyko/deploy/vps
+mkdir -p -m 700 /root/kyko-restore && cd /root/kyko-restore
+LATEST=$(rclone lsf gdrive:kyko-backups --include 'kyko-*.dump.gpg' | sort | tail -n 1)
+echo "$LATEST"                                   # дата в имени — прошлая ночь
+rclone copy "gdrive:kyko-backups/$LATEST" .
+gpg --pinentry-mode loopback --decrypt -o restore.dump "$LATEST"   # введите пароль из менеджера
+cd /opt/kyko/deploy/vps
+docker compose exec -T db createdb -U kyko kyko_restore_check
+docker compose exec -T db pg_restore -U kyko -d kyko_restore_check --no-owner < /root/kyko-restore/restore.dump
+docker compose exec -T db psql -U kyko -d kyko_restore_check -Atc 'select count(*) from orders'
+docker compose exec -T db psql -U kyko -d kyko -Atc 'select count(*) from orders'
+docker compose exec -T db dropdb -U kyko kyko_restore_check
+rm -rf /root/kyko-restore                        # расшифрованный дамп с данными покупателей
+```
+
+В копии заказов столько же, сколько в боевой базе, или чуть меньше (заказы, пришедшие после 3:15).
+Если `gpg` не принял пароль, `pg_restore` упал или заказов в копии заметно меньше — копии
+испорчены: разберитесь сразу, не дожидаясь, пока понадобятся. То же для R2: `r2:<бакет>/kyko-backups`
+вместо `gdrive:kyko-backups`.
+
 ## Мониторинг
 
 UptimeRobot на `https://<домен>/api/health` (см. основной README): если сайт или база упадут,

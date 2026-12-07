@@ -1,7 +1,7 @@
 {
  "name": "Kyko knowledge graph",
  "description": "Components, external systems and data flows of kyko.kz. Human-readable version: docs/ARCHITECTURE.md. No secrets: env var names only.",
- "updated": "2026-12-03",
+ "updated": "2026-12-07",
  "nodes": [
   {
    "id": "backend",
@@ -96,7 +96,7 @@
    "id": "caddy",
    "type": "infra",
    "label": "Caddy",
-   "description": "HTTPS via Let's Encrypt, www -> apex redirect",
+   "description": "HTTPS via Let's Encrypt, www -> apex redirect; security headers on every response (HSTS, nosniff, Referrer-Policy, no Server/Via; sandbox CSP on /media/*)",
    "paths": [
     "deploy/vps/Caddyfile"
    ]
@@ -105,11 +105,16 @@
    "id": "backup",
    "type": "infra",
    "label": "backup.sh",
-   "description": "Nightly pg_dump (cron 03:15, keeps 14) + dump before each deploy; nightly dump encrypted (gpg) and copied to Google Drive by rclone; second copy to Cloudflare R2",
+   "description": "Nightly pg_dump (cron 03:15, keeps 14) + dump before each deploy; nightly dump encrypted (gpg) and copied to Google Drive by rclone; second copy to Cloudflare R2; a failed nightly backup alerts the shop's Telegram recipients (when OFFSITE_REMOTE is set) and pings HEALTHCHECK_URL/fail; a good one pings HEALTHCHECK_URL",
    "paths": [
     "deploy/vps/backup.sh",
     "deploy/vps/deploy.sh",
     "deploy/vps/offsite-setup.sh"
+   ],
+   "env": [
+    "TELEGRAM_BOT_TOKEN",
+    "OFFSITE_REMOTE",
+    "HEALTHCHECK_URL"
    ]
   },
   {
@@ -184,10 +189,11 @@
    "id": "telegram",
    "type": "external",
    "label": "Telegram Bot API",
-   "description": "New online orders to staff chats; getUpdates, no webhook",
+   "description": "New online orders to staff chats; getUpdates, no webhook; backup failure alerts from deploy/vps/backup.sh",
    "paths": [
     "backend/app/services/telegram.py",
-    "backend/app/routers/admin/telegram.py"
+    "backend/app/routers/admin/telegram.py",
+    "deploy/vps/backup.sh"
    ],
    "env": [
     "TELEGRAM_BOT_TOKEN"
@@ -322,10 +328,12 @@
    "id": "own_analytics",
    "type": "module",
    "label": "Own analytics",
-   "description": "Anonymous view/search/cart events from site and app",
+   "description": "Anonymous session_start/view/search/cart/whatsapp_click events from site and app; orders keep platform, app version and first-touch source (never the device id)",
    "paths": [
     "backend/app/services/analytics.py",
-    "backend/app/routers/analytics.py"
+    "backend/app/routers/analytics.py",
+    "frontend/src/lib/analytics.ts",
+    "mobile/src/lib/analytics.ts"
    ]
   },
   {
@@ -440,6 +448,18 @@
     "OFFSITE_REMOTE",
     "OFFSITE_KEEP_DAYS",
     "OFFSITE_PASSPHRASE_FILE"
+   ]
+  },
+  {
+   "id": "healthchecks",
+   "type": "external",
+   "label": "healthchecks.io (optional)",
+   "description": "Dead man's switch for the nightly backup: pinged after a good backup, <url>/fail after a failed one",
+   "paths": [
+    "deploy/vps/backup.sh"
+   ],
+   "env": [
+    "HEALTHCHECK_URL"
    ]
   }
  ],
@@ -698,6 +718,16 @@
    "source": "backup",
    "target": "r2",
    "relation": "uploads encrypted nightly dump to kyko-backups/ (rclone)"
+  },
+  {
+   "source": "backup",
+   "target": "telegram",
+   "relation": "alerts on a failed nightly backup"
+  },
+  {
+   "source": "backup",
+   "target": "healthchecks",
+   "relation": "pings on success, /fail on failure"
   }
  ]
 }

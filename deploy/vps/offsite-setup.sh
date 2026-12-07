@@ -23,9 +23,14 @@ case "$ANSWER" in
 esac
 PASS=/root/.kyko-backup-passphrase
 
-command -v gpg >/dev/null || apt-get install -y gnupg
-command -v unzip >/dev/null || apt-get install -y unzip
-command -v rclone >/dev/null || curl -fsSL https://rclone.org/install.sh | bash
+# rclone from Ubuntu's own archive (signed by apt; 1.60 on 24.04 knows Drive's drive.file scope and
+# R2), never a script piped from the internet into a root shell. A server that already has rclone
+# (an earlier setup) keeps it.
+if ! command -v gpg >/dev/null || ! command -v rclone >/dev/null; then
+  apt-get update -q
+  command -v gpg >/dev/null || apt-get install -y gnupg
+  command -v rclone >/dev/null || apt-get install -y rclone
+fi
 
 if [ ! -s "$PASS" ]; then
   (umask 077; openssl rand -base64 32 > "$PASS")

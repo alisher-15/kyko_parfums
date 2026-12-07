@@ -11,6 +11,7 @@ from app.models import (
     PricingMode,
     UserRole,
 )
+from app.schemas.analytics import Clipped32, Clipped100, PlatformOrNone
 from app.schemas.common import Money, ORMModel
 
 
@@ -73,6 +74,14 @@ class CheckoutIn(BaseModel):
     comment: str | None = Field(default=None, max_length=2000)
     # Made by the site or app for this checkout: a retry with it returns the order it placed.
     request_key: str | None = Field(default=None, min_length=8, max_length=64)
+    # Where the order came from, for «Аналитика»: the site or the app's platform, the app's
+    # version, and on the site the visit's first touch (utm_* of the link, else the referring
+    # host). Cut to fit or left out when odd, never a reason to refuse an order.
+    platform: PlatformOrNone = None
+    app_version: Clipped32 = None
+    source: Clipped100 = None
+    medium: Clipped100 = None
+    campaign: Clipped100 = None
 
     @field_validator("items")
     @classmethod

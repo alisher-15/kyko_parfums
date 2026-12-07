@@ -194,6 +194,11 @@ def create_order(
         delivery_address=data.delivery_address.strip(),
         comment=data.comment,
         request_key=data.request_key,
+        platform=data.platform,
+        app_version=data.app_version,
+        source=data.source,
+        medium=data.medium,
+        campaign=data.campaign,
     )
     for line in quote.lines:
         v = line.variant

@@ -150,6 +150,26 @@ gpg --decrypt kyko-<дата>.dump.gpg > kyko-<дата>.dump    # спроси�
 `JWT_SECRET` после переезда разлогинятся все и перестанут открываться гостевые ссылки на заказы.
 Сохраните оба (содержимое `.env` — как защищённую заметку) и обновляйте запись, когда меняете `.env`.
 
+### Свой ключ Google для Диска
+
+rclone ходит на Диск через общий ключ (client_id), который Google отключает в 2026 году; в логе об
+этом пишет `NOTICE: … shared Google Drive client_id`. Когда он перестанет работать, копии на Диск
+остановятся (придёт сообщение в Telegram). Свой ключ делается один раз, бесплатно:
+
+1. [console.cloud.google.com](https://console.cloud.google.com) под аккаунтом магазина → новый проект
+   «Kyko backups» → «APIs & Services» → «Library» → **Google Drive API** → Enable.
+2. «OAuth consent screen» (Google Auth Platform): тип **External**, имя «Kyko backups», почта
+   поддержки и разработчика — почта магазина. В «Data access» добавить область
+   `.../auth/drive.file` (она не «чувствительная», проверка Google не нужна). В «Audience» нажать
+   **Publish app** (статус In production): у приложения в статусе Testing вход истекает через 7 дней.
+3. «Clients» → «Create client» → тип **Desktop app** → скопировать Client ID и Client secret.
+4. На сервере: `/opt/kyko/deploy/vps/drive-client.sh '<Client ID>' '<Client secret>'`. Скрипт покажет
+   команду `rclone authorize …` для Mac; после входа в Google вставьте её ответ на сервере. Он сам
+   сделает копию и покажет её на Диске; если что-то не так, вернёт прежнюю настройку.
+
+С областью `drive.file` новый ключ не видит файлы, сделанные старым, поэтому на Диске появится
+вторая папка `kyko-backups`; старую через месяц можно удалить вручную.
+
 ### Если копия не удалась: сообщение в Telegram
 
 Когда ночная копия не получилась (дамп базы, шифрование, копия на Диск или в R2, или нет пароля

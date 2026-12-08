@@ -11,6 +11,7 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ProductImage, QuantityStepper } from "@/components/product";
 import { ProductGallery } from "@/components/product-gallery";
 import { CartButton } from "@/components/shop";
@@ -185,8 +186,18 @@ function ProductBody({
   onSelect: (id: number) => void;
 }) {
   const { width, height } = useWindowDimensions();
-  // The stage: the bottle large, under the transparent header; the sheet slides over its foot.
-  const photoHeight = Math.max(360, Math.round(height * 0.58));
+  // The stage: the studio backdrop runs up under the header (which is opaque in the stack's
+  // options and would hide the bottle's top), the bottle stands in what is left below it, and the
+  // sheet slides over the foot. The visible part is kept low (about a third of the screen) so
+  // that the kind switch and the volumes are above the «В корзину» bar on a 6.1–6.3" iPhone
+  // without scrolling; a small phone (SE) gets the minimum.
+  const headerHeight = useSafeAreaInsets().top + 44;
+  // A short screen (SE) gets a lower stage, or the volumes would not fit above the bar.
+  const visibleHeight = Math.min(
+    320,
+    Math.max(170, Math.round(height * (height < 700 ? 0.27 : 0.33))),
+  );
+  const photoHeight = headerHeight + visibleHeight;
   const gallery = variant ? gallerySlides(product, variant) : null;
   const { user } = useAuth();
   const shopping = useShopping();
@@ -243,6 +254,7 @@ function ProductBody({
             seed={product.id}
             width={width}
             height={photoHeight}
+            topInset={headerHeight}
           />
         ) : (
           <ProductImage
@@ -250,6 +262,7 @@ function ProductBody({
             seed={product.id}
             style={[styles.photo, { height: photoHeight }]}
             iconSize={56}
+            topInset={headerHeight}
             studio
           />
         )}
@@ -439,7 +452,7 @@ function Purchase({
     volumes.length > 1 || volumes.some((v) => volumeLabel(v.volume_ml, false, v.option));
 
   return (
-    <View style={{ marginTop: 20, gap: 16 }}>
+    <View style={{ marginTop: 10, gap: 10 }}>
       {testers.length + decants.length > 0 && (
         <View style={{ gap: 8 }}>
           <View style={styles.kinds} accessibilityRole="radiogroup">
@@ -465,20 +478,10 @@ function Purchase({
               />
             )}
           </View>
-          {variant.is_tester && (
-            <Muted style={{ fontSize: 13 }}>
-              Тестер — тот же аромат, что и в обычном флаконе, но в простой упаковке.
-            </Muted>
-          )}
-          {variant.is_decant && (
-            <Muted style={{ fontSize: 13 }}>
-              Распив — тот же аромат, разлитый из оригинального флакона в маленький флакон.
-            </Muted>
-          )}
         </View>
       )}
 
-      <View style={{ gap: 8, display: showChoice ? "flex" : "none" }}>
+      <View style={{ gap: 6, display: showChoice ? "flex" : "none" }}>
         <Txt style={styles.label}>{byVolume ? "Объём" : "Вариант"}</Txt>
         <View style={styles.volumes}>
           {volumes.map((v) => {
@@ -504,6 +507,22 @@ function Purchase({
           })}
         </View>
       </View>
+
+      {/* What a tester / a decant is: under the volumes, so they stay in sight on a small screen. */}
+      {(variant.is_tester || variant.is_decant) && (
+        <View style={{ gap: 6 }}>
+          {variant.is_tester && (
+            <Muted style={{ fontSize: 13 }}>
+              Тестер — тот же аромат, что и в обычном флаконе, но в простой упаковке.
+            </Muted>
+          )}
+          {variant.is_decant && (
+            <Muted style={{ fontSize: 13 }}>
+              Распив — тот же аромат, разлитый из оригинального флакона в маленький флакон.
+            </Muted>
+          )}
+        </View>
+      )}
 
       <View style={styles.priceBlock}>
         <View style={{ flexDirection: "row", alignItems: "baseline", flexWrap: "wrap", gap: 10 }}>
@@ -681,15 +700,15 @@ const styles = StyleSheet.create({
   photo: { width: "100%" },
   // The sheet: rounded at the top, over the stage's foot.
   content: {
-    marginTop: -28,
+    marginTop: -24,
     paddingHorizontal: 20,
-    paddingTop: 26,
+    paddingTop: 18,
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     backgroundColor: colors.cream,
   },
-  name: { ...type.display, marginTop: 6 },
-  facts: { fontSize: 13, marginTop: 10 },
+  name: { ...type.display, fontSize: 32, lineHeight: 36, marginTop: 2 },
+  facts: { fontSize: 13, marginTop: 4 },
   link: {
     fontFamily: fonts.sansSemi,
     fontSize: 13,
@@ -703,7 +722,7 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.line,
   },
-  path: { flexDirection: "row", flexWrap: "wrap", marginBottom: 6 },
+  path: { flexDirection: "row", flexWrap: "wrap", marginBottom: 2 },
   pathText: { fontSize: 12 },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 10 },
   blotter: {
@@ -744,7 +763,7 @@ const styles = StyleSheet.create({
   // «Товар | Тестер» as two words with an underline, like a printed tab.
   kinds: { flexDirection: "row", alignSelf: "flex-start", gap: 20 },
   kind: {
-    paddingVertical: 6,
+    paddingVertical: 4,
     borderBottomWidth: 1.5,
     borderBottomColor: "transparent",
   },
@@ -758,9 +777,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
     borderRadius: radius.sm,
     paddingHorizontal: 14,
-    paddingVertical: 10,
+    paddingVertical: 8,
     minWidth: 96,
-    gap: 2,
+    gap: 1,
   },
   volumeOn: { borderColor: colors.ink, borderWidth: 1.5 },
   volumeMl: { fontFamily: fonts.sansSemi, fontSize: 15 },

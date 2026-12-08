@@ -16,6 +16,7 @@ type Row = {
   volume_ml: string;
   option: string;
   is_tester: boolean;
+  is_decant: boolean;
   sku: string;
   stock: string;
   retail_price: string;
@@ -30,6 +31,7 @@ const EMPTY: Row = {
   volume_ml: "",
   option: "",
   is_tester: false,
+  is_decant: false,
   sku: "",
   stock: "0",
   retail_price: "",
@@ -45,6 +47,7 @@ function toRow(v: AdminVariant): Row {
     volume_ml: v.volume_ml === null ? "" : String(v.volume_ml),
     option: v.option ?? "",
     is_tester: v.is_tester,
+    is_decant: v.is_decant ?? false,
     sku: v.sku ?? "",
     stock: String(v.stock),
     retail_price: moneyText(v.retail_price),
@@ -61,6 +64,7 @@ function toBody(r: Row) {
     volume_ml: r.volume_ml.trim() === "" ? null : Number(r.volume_ml),
     option: r.option.trim(),
     is_tester: r.is_tester,
+    is_decant: r.is_decant,
     sku: r.sku.trim() || null,
     stock: Number(r.stock || 0),
     retail_price: parseMoney(r.retail_price),
@@ -92,6 +96,7 @@ function fieldsOf(kind: CategoryKind) {
     volumeRequired: kind === "perfume",
     option: kind !== "perfume",
     tester: kind !== "accessories",
+    decant: kind === "perfume",
   };
 }
 
@@ -251,7 +256,7 @@ export function VariantsEditor({
           kind={kind}
           initial={toRow(v)}
           seed={v.id}
-          title={volumeLabel(v.volume_ml, v.is_tester, v.option) || "Вариант"}
+          title={volumeLabel(v.volume_ml, v.is_tester, v.option, v.is_decant) || "Вариант"}
           extra={
             <>
               <SupplierCosts
@@ -269,7 +274,7 @@ export function VariantsEditor({
             onChanged();
           }}
           onDelete={async () => {
-            const label = volumeLabel(v.volume_ml, v.is_tester, v.option);
+            const label = volumeLabel(v.volume_ml, v.is_tester, v.option, v.is_decant);
             if (!(await confirm("Удалить вариант?", label, "Удалить"))) return;
             await api(`/admin/variants/${v.id}`, { method: "DELETE" });
             onChanged();
@@ -397,7 +402,14 @@ function VariantCard({
         <Toggle
           label="Тестер"
           value={row.is_tester}
-          onChange={(v) => setRow({ ...row, is_tester: v })}
+          onChange={(v) => setRow({ ...row, is_tester: v, is_decant: v ? false : row.is_decant })}
+        />
+      )}
+      {fields.decant && (
+        <Toggle
+          label="Распив"
+          value={row.is_decant}
+          onChange={(v) => setRow({ ...row, is_decant: v, is_tester: v ? false : row.is_tester })}
         />
       )}
       <Toggle

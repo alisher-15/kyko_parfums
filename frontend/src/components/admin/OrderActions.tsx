@@ -61,7 +61,7 @@ export function EditItemsPanel({
             <div className="min-w-0 flex-1">
               <div className="text-xs text-muted">{i.brand_name}</div>
               <div className={`font-semibold ${qty[i.id] === 0 ? "text-muted line-through" : ""}`}>
-                {itemLabel(i.product_name, i.volume_ml, i.is_tester, i.option)}
+                {itemLabel(i.product_name, i.volume_ml, i.is_tester, i.option, i.is_decant)}
               </div>
               <div className="text-xs text-muted">
                 {money(i.price_applied)} × {i.quantity}
@@ -179,7 +179,7 @@ export function ReturnPanel({
               <div className="min-w-0 flex-1">
                 <div className="text-xs text-muted">{i.brand_name}</div>
                 <div className="font-semibold">
-                  {itemLabel(i.product_name, i.volume_ml, i.is_tester, i.option)}
+                  {itemLabel(i.product_name, i.volume_ml, i.is_tester, i.option, i.is_decant)}
                 </div>
                 <div className="text-xs text-muted">
                   {money(i.price_applied)} за шт. · можно вернуть {left} шт.

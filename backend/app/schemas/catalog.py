@@ -49,6 +49,8 @@ class VariantPublic(BaseModel):
     option: str = ""
     # The same perfume in plain packaging, with its own prices (see ProductVariant.is_tester).
     is_tester: bool = False
+    # A few ml poured into a small bottle; shown only while the shop has decants turned on.
+    is_decant: bool = False
     sku: str | None
     # Only when few units are left ("Осталось мало"); otherwise None: see availability.py.
     stock: int | None

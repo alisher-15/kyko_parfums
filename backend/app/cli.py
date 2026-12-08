@@ -20,8 +20,7 @@ from app.db import SessionLocal
 from app.migrations import migrate
 from app.models import Product, User, UserRole
 from app.security import hash_password
-from app.services import bottles, storage
-from app.services import decant_images as decants
+from app.services import bottles, decant_images, storage
 from app.services.importer import build_template, import_catalog
 
 
@@ -73,9 +72,9 @@ def attach_decant_images(
 ) -> int:
     with SessionLocal() as db:
         try:
-            found = decants.load_manifest(composites) if composites else None
-            plans = decants.plan(db, directory=directory, force=force, composites=found)
-        except decants.DecantsUnavailable as exc:
+            found = decant_images.load_manifest(composites) if composites else None
+            plans = decant_images.plan(db, directory=directory, force=force, composites=found)
+        except decant_images.DecantsUnavailable as exc:
             print(f"Decants are not available yet: {exc}", file=sys.stderr)
             return 2
         for p in plans:
@@ -86,7 +85,7 @@ def attach_decant_images(
             counts[p.action] = counts.get(p.action, 0) + 1
         print("Total:", counts or "no decant variants")
         if apply:
-            changed = decants.apply(db, plans)
+            changed = decant_images.apply(db, plans)
             db.commit()
             print(f"Applied: {changed} variants changed")
         else:

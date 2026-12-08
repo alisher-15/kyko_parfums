@@ -12,6 +12,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { ProductImage, QuantityStepper } from "@/components/product";
+import { ProductGallery } from "@/components/product-gallery";
 import { CartButton } from "@/components/shop";
 import {
   Badge,
@@ -36,6 +37,7 @@ import { siteUrl } from "@/lib/config";
 import { whatsappAbout } from "@/lib/contacts";
 import { useCurrency } from "@/lib/currency";
 import { useFavorites } from "@/lib/favorites";
+import { gallerySlides } from "@/lib/gallery";
 import {
   GENDER_LABELS,
   TIER_LABELS,
@@ -160,7 +162,7 @@ export default function ProductScreen() {
  */
 function mainVariant(variants: VariantPublic[]): VariantPublic | undefined {
   // Bottles come first, testers after them (the API orders them so).
-  const bottles = variants.filter((v) => !v.is_tester);
+  const bottles = variants.filter((v) => !v.is_tester && !v.is_decant);
   const kind = bottles.length ? bottles : variants;
   return (
     kind.find((v) => v.volume_ml === 100) ??
@@ -185,6 +187,7 @@ function ProductBody({
   const { width, height } = useWindowDimensions();
   // The stage: the bottle large, under the transparent header; the sheet slides over its foot.
   const photoHeight = Math.max(360, Math.round(height * 0.58));
+  const gallery = variant ? gallerySlides(product, variant) : null;
   const { user } = useAuth();
   const shopping = useShopping();
   const { add, count } = useCart();
@@ -207,6 +210,7 @@ function ProductBody({
         volumeMl: variant.volume_ml,
         option: variant.option,
         isTester: variant.is_tester,
+        isDecant: variant.is_decant,
         imageUrl: variant.photo_url ?? product.image_url,
       },
       qty,
@@ -231,13 +235,24 @@ function ProductBody({
   return (
     <View style={{ flex: 1 }}>
       <ScrollView contentContainerStyle={{ paddingBottom: 24 }}>
-        <ProductImage
-          uri={variant?.photo_url ?? product.image_url}
-          seed={product.id}
-          style={[styles.photo, { height: photoHeight }]}
-          iconSize={56}
-          studio
-        />
+        {gallery ? (
+          // With decants shown: one photo per size, then the bottle (lib/gallery.ts).
+          <ProductGallery
+            slides={gallery.slides}
+            index={gallery.index}
+            seed={product.id}
+            width={width}
+            height={photoHeight}
+          />
+        ) : (
+          <ProductImage
+            uri={variant?.photo_url ?? product.image_url}
+            seed={product.id}
+            style={[styles.photo, { height: photoHeight }]}
+            iconSize={56}
+            studio
+          />
+        )}
         <View style={styles.content}>
           {(product.category_path ?? []).length > 0 && (
             // The product's section and group, as the website's breadcrumbs.
@@ -353,7 +368,7 @@ function ProductBody({
             onPress={() =>
               Linking.openURL(
                 whatsappAbout(
-                  `Здравствуйте! Вопрос про ${product.brand.name} ${product.name}${variant ? `, ${volumeLabel(variant.volume_ml, variant.is_tester, variant.option)}` : ""}: ${siteUrl(`/products/${product.id}`)}`,
+                  `Здравствуйте! Вопрос про ${product.brand.name} ${product.name}${variant ? `, ${volumeLabel(variant.volume_ml, variant.is_tester, variant.option, variant.is_decant)}` : ""}: ${siteUrl(`/products/${product.id}`)}`,
                 ),
               )
             }
@@ -404,9 +419,11 @@ function Purchase({
 }) {
   const { money } = useCurrency();
   const discounted = variant.price < variant.retail_price;
-  const bottles = product.variants.filter((v) => !v.is_tester);
+  const bottles = product.variants.filter((v) => !v.is_tester && !v.is_decant);
   const testers = product.variants.filter((v) => v.is_tester);
-  const volumes = variant.is_tester ? testers : bottles;
+  // Decants (a few ml poured apart) are in the card only while the shop shows them.
+  const decants = product.variants.filter((v) => v.is_decant);
+  const volumes = variant.is_decant ? decants : variant.is_tester ? testers : bottles;
   // Switching between the bottle and the tester keeps the volume when there is one.
   const target = (kind: VariantPublic[]) =>
     kind.find((v) => v.id === variant.id) ??
@@ -423,25 +440,39 @@ function Purchase({
 
   return (
     <View style={{ marginTop: 20, gap: 16 }}>
-      {testers.length > 0 && (
+      {testers.length + decants.length > 0 && (
         <View style={{ gap: 8 }}>
           <View style={styles.kinds} accessibilityRole="radiogroup">
             {bottles.length > 0 && (
               <KindButton
                 title="Товар"
-                active={!variant.is_tester}
+                active={!variant.is_tester && !variant.is_decant}
                 onPress={() => onSelect(target(bottles))}
               />
             )}
-            <KindButton
-              title="Тестер"
-              active={variant.is_tester}
-              onPress={() => onSelect(target(testers))}
-            />
+            {testers.length > 0 && (
+              <KindButton
+                title="Тестер"
+                active={variant.is_tester}
+                onPress={() => onSelect(target(testers))}
+              />
+            )}
+            {decants.length > 0 && (
+              <KindButton
+                title="Распив"
+                active={Boolean(variant.is_decant)}
+                onPress={() => onSelect(target(decants))}
+              />
+            )}
           </View>
           {variant.is_tester && (
             <Muted style={{ fontSize: 13 }}>
               Тестер — тот же аромат, что и в обычном флаконе, но в простой упаковке.
+            </Muted>
+          )}
+          {variant.is_decant && (
+            <Muted style={{ fontSize: 13 }}>
+              Распив — тот же аромат, разлитый из оригинального флакона в маленький флакон.
             </Muted>
           )}
         </View>
@@ -488,6 +519,7 @@ function Purchase({
             <Eyebrow>{TIER_LABELS[variant.price_tier]}</Eyebrow>
           )}
           {variant.is_tester && <Eyebrow>· Тестер</Eyebrow>}
+          {variant.is_decant && <Eyebrow>· Распив</Eyebrow>}
         </View>
         {variant.deal && (
           <Muted style={{ fontSize: 13 }}>

@@ -83,6 +83,8 @@ export interface VariantPublic {
   option?: string;
   /** The same perfume in plain packaging, sold next to the bottle of the same volume. */
   is_tester: boolean;
+  /** A few ml poured apart (распив); shown only while the shop turns decants on. */
+  is_decant?: boolean;
   sku: string | null;
   /** Only when few units are left ("Осталось мало"); stock state is admin data. */
   stock: number | null;
@@ -216,6 +218,8 @@ export interface QuoteLine {
   /** A colour, a size, a shade («Чёрная»); "" when the volume says it all. */
   option?: string;
   is_tester: boolean;
+  /** A few ml poured apart (распив); shown only while the shop turns decants on. */
+  is_decant?: boolean;
   image_url: string | null;
   quantity: number;
   price_tier: PriceTier;
@@ -256,6 +260,8 @@ export interface OrderItem {
   /** A colour, a size, a shade («Чёрная»); "" when the volume says it all. */
   option?: string;
   is_tester: boolean;
+  /** A few ml poured apart (распив); shown only while the shop turns decants on. */
+  is_decant?: boolean;
   quantity: number;
   original_quantity: number;
   /** Admin only: units not in stock at checkout, ordered from a supplier. */
@@ -337,6 +343,8 @@ export interface AdminVariant {
   /** A colour, a size, a shade («Чёрная»); "" when the volume says it all. */
   option?: string;
   is_tester: boolean;
+  /** A few ml poured apart (распив); shown only while the shop turns decants on. */
+  is_decant?: boolean;
   sku: string | null;
   stock: number;
   retail_price: number;
@@ -419,6 +427,8 @@ export interface PricingSettings {
   bulk_min_item_qty: number;
   max_store_discount_percent: number;
   show_next_tier: boolean;
+  /** Decants (распивы) are shown to customers; off until the shop has filled them in. */
+  show_decants?: boolean;
   next_tier_terms: string | null;
   updated_at?: string;
 }
@@ -585,6 +595,8 @@ export interface VariantSearchItem {
   /** A colour, a size, a shade («Чёрная»); "" when the volume says it all. */
   option?: string;
   is_tester: boolean;
+  /** A few ml poured apart (распив); shown only while the shop turns decants on. */
+  is_decant?: boolean;
   sku: string | null;
   image_url: string | null;
   stock: number;
@@ -605,6 +617,8 @@ export interface StoreQuoteLine {
   /** A colour, a size, a shade («Чёрная»); "" when the volume says it all. */
   option?: string;
   is_tester: boolean;
+  /** A few ml poured apart (распив); shown only while the shop turns decants on. */
+  is_decant?: boolean;
   sku: string | null;
   image_url: string | null;
   quantity: number;
@@ -640,6 +654,8 @@ export interface StockMovement {
   /** A colour, a size, a shade («Чёрная»); "" when the volume says it all. */
   option?: string;
   is_tester: boolean;
+  /** A few ml poured apart (распив); shown only while the shop turns decants on. */
+  is_decant?: boolean;
   delta: number;
   stock_after: number;
   reason: StockReason;
@@ -661,6 +677,8 @@ export interface PriceChange {
   /** A colour, a size, a shade («Чёрная»); "" when the volume says it all. */
   option?: string;
   is_tester: boolean;
+  /** A few ml poured apart (распив); shown only while the shop turns decants on. */
+  is_decant?: boolean;
   field: PriceField;
   old_value: number | null;
   new_value: number | null;

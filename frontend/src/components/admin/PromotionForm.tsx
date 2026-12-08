@@ -394,7 +394,7 @@ function ProductOption({ product: p, added, onAdd }: { product: AdminProduct; ad
         </span>
         <span className="mt-0.5 block truncate text-xs text-muted">
           {volumes.length
-            ? `${volumes.map((v) => volumeLabel(v.volume_ml, v.is_tester, v.option)).join(" · ")} · от ${money(Math.min(...prices))}`
+            ? `${volumes.map((v) => volumeLabel(v.volume_ml, v.is_tester, v.option, v.is_decant)).join(" · ")} · от ${money(Math.min(...prices))}`
             : "нет объёмов"}
         </span>
       </span>

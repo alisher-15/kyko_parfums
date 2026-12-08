@@ -15,7 +15,7 @@ import { ScanField, type ScanResult } from "./scan";
 const PAYMENTS: PaymentMethod[] = ["cash", "card", "transfer", "other"];
 
 function label(i: OrderItem) {
-  return `${i.brand_name} ${itemLabel(i.product_name, i.volume_ml, i.is_tester, i.option)}`;
+  return `${i.brand_name} ${itemLabel(i.product_name, i.volume_ml, i.is_tester, i.option, i.is_decant)}`;
 }
 
 function useSubmit(onDone: (o: AdminOrder) => void) {
@@ -309,7 +309,7 @@ export function PickingPanel({
       }
       throw e;
     }
-    const volume = volumeLabel(found.volume_ml, found.is_tester, found.option);
+    const volume = volumeLabel(found.volume_ml, found.is_tester, found.option, found.is_decant);
     const name = `${found.brand_name} ${found.product_name}, ${volume}`;
     const line = lines.find((i) => i.variant_id === found.variant_id);
     if (!line) {

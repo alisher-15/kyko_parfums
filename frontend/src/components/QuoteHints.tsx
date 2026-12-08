@@ -11,7 +11,7 @@ export function QuoteHints({ quote }: { quote: Quote }) {
   const { money } = useCurrency();
   if (quote.hints.length === 0) return null;
   const names = new Map(
-    quote.lines.map((l) => [l.variant_id, itemLabel(l.product_name, l.volume_ml, l.is_tester, l.option)]),
+    quote.lines.map((l) => [l.variant_id, itemLabel(l.product_name, l.volume_ml, l.is_tester, l.option, l.is_decant)]),
   );
   return (
     <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">

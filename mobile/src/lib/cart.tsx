@@ -26,6 +26,7 @@ export interface CartItem {
   /** A colour, a size, a shade («Чёрная»). */
   option?: string;
   isTester: boolean;
+  isDecant?: boolean;
   imageUrl: string | null;
 }
 

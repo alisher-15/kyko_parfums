@@ -90,6 +90,18 @@ jobs:
           xcodebuild -version
           npm ci --no-audit --no-fund
           npx expo prebuild --platform ios --no-install --clean
+          # expo-modules-jsi 58.0.23 does not compile on the Swift 6.2 compilers on the runner
+          # ("sending 'slot' risks causing data races"); the package's own UncheckedSendable fixes it.
+          python3 - <<'PY'
+          p = "node_modules/expo-modules-jsi/apple/Sources/ExpoModulesJSI/Runtime/Values/JavaScriptObject.swift"
+          s = open(p).read()
+          a = "nonisolated(unsafe) let slot = buffer.baseAddress!"
+          b = "try encode(JavaScriptValue.Slot(slot), runtime)"
+          assert a in s and b in s
+          s = s.replace(a, "let slot = buffer.baseAddress!\n    let slotBox = UncheckedSendable(slot)")
+          s = s.replace(b, "try encode(JavaScriptValue.Slot(slotBox.value), runtime)")
+          open(p, "w").write(s)
+          PY
           cd ios && pod install && cd ..
           # The gate tests the code in this commit, never an update that EAS would download.
           PLIST="$(ls ios/*/Supporting/Expo.plist)"

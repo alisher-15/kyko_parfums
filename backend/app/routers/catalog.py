@@ -92,6 +92,7 @@ def variant_public(
         next_tier_price=next_price,
         id=variant.id,
         volume_ml=variant.volume_ml,
+        option=variant.option,
         is_tester=variant.is_tester,
         sku=variant.sku,
         stock=low_stock(variant.stock),
@@ -125,18 +126,18 @@ def _tester_offer(
     variants: list[ProductVariant], tier: PriceTier, deal: Deal | None
 ) -> TesterOffer | None:
     """The tester with the biggest saving on the bottle of its volume, at this viewer's prices."""
-    bottles = {v.volume_ml: v for v in variants if not v.is_tester}
+    bottles = {(v.volume_ml, v.option.lower()): v for v in variants if not v.is_tester}
     best = None
     for t in variants:
-        bottle = bottles.get(t.volume_ml) if t.is_tester else None
+        bottle = bottles.get((t.volume_ml, t.option.lower())) if t.is_tester else None
         if bottle is None:
             continue
         price, bottle_price = _viewer_price(t, tier, deal), _viewer_price(bottle, tier, deal)
-        if price < bottle_price and (best is None or bottle_price - price > best[2] - best[1]):
-            best = (t.volume_ml, price, bottle_price)
+        if price < bottle_price and (best is None or bottle_price - price > best[3] - best[2]):
+            best = (t.volume_ml, t.option, price, bottle_price)
     if best is None:
         return None
-    return TesterOffer(volume_ml=best[0], price=best[1], bottle_price=best[2])
+    return TesterOffer(volume_ml=best[0], option=best[1], price=best[2], bottle_price=best[3])
 
 
 def _list_item_fields(
@@ -162,7 +163,8 @@ def _list_item_fields(
         longevity=product.longevity,
         image_url=image,
         min_price=min_price,
-        volumes=sorted({v.volume_ml for v in variants}),
+        volumes=sorted({v.volume_ml for v in variants if v.volume_ml is not None}),
+        options=list(dict.fromkeys(v.option for v in variants if v.option)),
         is_new=product.is_new,
         deal=_deal_out(deal) if applies and deal else None,
         tester=_tester_offer(variants, tier, deal),
@@ -248,7 +250,8 @@ def list_products(
                     bottle.c.product_id == Product.id,
                     bottle.c.is_active,
                     bottle.c.is_tester.is_(False),
-                    bottle.c.volume_ml == ProductVariant.volume_ml,
+                    bottle.c.volume_ml.is_not_distinct_from(ProductVariant.volume_ml),
+                    func.lower(bottle.c.option) == func.lower(ProductVariant.option),
                 ),
             )
         )
@@ -359,7 +362,7 @@ def list_products(
     for v in db.scalars(
         select(ProductVariant)
         .where(ProductVariant.product_id.in_(ids), ProductVariant.is_active)
-        .order_by(ProductVariant.volume_ml)
+        .order_by(ProductVariant.volume_ml, ProductVariant.option)
     ):
         variants_by_product[v.product_id].append(v)
 

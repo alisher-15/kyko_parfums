@@ -107,7 +107,6 @@ function Navigation() {
         }}
       >
         <Stack.Screen name="(tabs)" options={{ headerShown: false, title: "Главная" }} />
-        <Stack.Screen name="product/[id]" options={{ title: "" }} />
         {/* «Вы выбрали» after «В корзину»: the system's sheet, as tall as its content. */}
         <Stack.Screen
           name="added"
@@ -119,18 +118,6 @@ function Navigation() {
             contentStyle: { backgroundColor: colors.cream },
           }}
         />
-        {/* The search: opens from the home screen's field with the keyboard up. */}
-        <Stack.Screen name="search" options={{ headerShown: false, animation: "fade" }} />
-        <Stack.Screen name="collection" options={{ title: "Каталог" }} />
-        <Stack.Screen name="categories" options={{ title: "Категории" }} />
-        <Stack.Screen name="brands" options={{ title: "Бренды" }} />
-        <Stack.Screen name="checkout" options={{ title: "Оформление" }} />
-        <Stack.Screen name="orders/index" options={{ title: "Мои заказы" }} />
-        <Stack.Screen name="orders/[id]" options={{ title: "Заказ" }} />
-        <Stack.Screen name="profile" options={{ title: "Профиль" }} />
-        <Stack.Screen name="change-password" options={{ title: "Смена пароля" }} />
-        <Stack.Screen name="wholesale" options={{ title: "Оптовые цены" }} />
-        <Stack.Screen name="delete-account" options={{ title: "Удаление аккаунта" }} />
         <Stack.Screen name="login" options={{ title: "Вход", ...modal }} />
         <Stack.Screen name="register" options={{ title: "Регистрация", ...modal }} />
         <Stack.Screen name="forgot-password" options={{ title: "Восстановление", ...modal }} />

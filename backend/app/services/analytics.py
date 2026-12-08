@@ -1,15 +1,19 @@
 """The shop's own statistics: what shoppers look at and search for, on the site and in the app.
 
-The site and the app send small batches of events (POST /api/events): a product page opened, a
-search with its number of results, a volume put in the cart. They are anonymous (a random id the
-device made for itself), staff are left out, and nothing leaves the shop's server. Orders are
-counted from the orders themselves. «Аналитика» in the admin panel reads `report`.
+The site and the app send small batches of events (POST /api/events): a visit beginning
+(`session_start`, with the site's first touch: utm_* and the referring host), a product page
+opened, a search with its number of results, a volume put in the cart, a tap on the WhatsApp
+button. They are anonymous (a random id the device made for itself), staff are left out, and
+nothing leaves the shop's server. Orders are counted from the orders themselves, which keep their
+platform and source (never the device id: the events must stay not linked to a person).
+«Аналитика» in the admin panel reads `report`.
 """
 
 import re
 from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
+from pydantic import ValidationError
 from sqlalchemy import and_, distinct, func, insert, select
 from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.orm import Session
@@ -27,11 +31,15 @@ from app.models import (
 )
 from app.schemas.analytics import (
     AnalyticsOut,
+    ContextStat,
     DayStat,
+    EventIn,
     EventsIn,
+    PlatformOrders,
     PlatformStat,
     ProductStat,
     SearchStat,
+    SourceStat,
 )
 
 TOP = 20
@@ -45,25 +53,60 @@ def normalize_query(text: str | None) -> str | None:
     return query or None
 
 
-def record(db: Session, data: EventsIn) -> int:
-    """Store a batch; events missing what they are about are dropped. Returns how many."""
+KINDS = {k.value for k in EventKind}
+# What each kind keeps in `props`.
+PROPS = {
+    EventKind.session_start: ("source", "medium", "campaign", "referrer"),
+    EventKind.whatsapp_click: ("context",),
+}
+
+
+def referrer_host(text: str | None) -> str | None:
+    """Only the referring site's host («google.com»), never its path or query."""
+    if not text:
+        return None
+    host = re.sub(r"^[a-z][a-z0-9+.-]*://", "", text.strip().lower()).split("/")[0]
+    host = host.split("@")[-1].split(":")[0].removeprefix("www.")
+    return host[:100] if re.fullmatch(r"[a-z0-9.-]+", host or "") else None
+
+
+def _row(e: EventIn, data: EventsIn) -> dict | None:
+    kind = EventKind(e.kind)
+    query = normalize_query(e.query) if kind == EventKind.search else None
+    if kind == EventKind.search and query is None:
+        return None
+    if kind in (EventKind.view, EventKind.cart) and e.product_id is None:
+        return None
+    facts = {**e.model_dump(), "referrer": referrer_host(e.referrer)}
+    props = {key: facts[key] for key in PROPS.get(kind, ()) if facts[key] is not None}
+    return {
+        "kind": kind,
+        "device": data.device,
+        "platform": data.platform,
+        "app_version": data.app_version,
+        "product_id": e.product_id if kind in (EventKind.view, EventKind.cart) else None,
+        "query": query,
+        "results": e.results if kind == EventKind.search else None,
+        "props": props or None,
+    }
+
+
+def record(db: Session, data: EventsIn, limit: int | None = None) -> int:
+    """Store a batch (its first `limit` events). Each event is checked on its own: one that
+    doesn't fit, misses what it is about, or is of a kind this server doesn't know yet (an app
+    updated over the air before the server) is dropped; the rest are kept. Returns how many."""
     rows = []
-    for e in data.events:
-        query = normalize_query(e.query) if e.kind == EventKind.search else None
-        if e.kind == EventKind.search and query is None:
+    for raw in data.events[:limit]:
+        kind = raw.get("kind")
+        if not isinstance(kind, str) or kind not in KINDS:
             continue
-        if e.kind != EventKind.search and e.product_id is None:
+        try:
+            event = EventIn.model_validate(raw)
+        except ValidationError:
             continue
-        rows.append(
-            {
-                "kind": e.kind,
-                "device": data.device,
-                "platform": data.platform,
-                "product_id": e.product_id if e.kind != EventKind.search else None,
-                "query": query,
-                "results": e.results if e.kind == EventKind.search else None,
-            }
-        )
+        row = _row(event, data)
+        if row is not None:
+            rows.append(row)
     if rows:
         db.execute(insert(AnalyticsEvent), rows)
         db.commit()
@@ -102,25 +145,76 @@ def report(db: Session, days: int) -> AnalyticsOut:
     since = datetime.combine(first, time.min, tzinfo=tz)
     in_period = AnalyticsEvent.created_at >= since
 
-    devices, views, searches, carts = db.execute(
+    devices, views, searches, carts, sessions, whatsapp_clicks = db.execute(
         select(
             func.count(distinct(AnalyticsEvent.device)),
             _count(EventKind.view),
             _count(EventKind.search),
             _count(EventKind.cart),
+            _count(EventKind.session_start),
+            _count(EventKind.whatsapp_click),
         ).where(in_period)
     ).one()
 
-    orders = (
-        db.scalar(
-            select(func.count(Order.id)).where(
-                Order.channel == OrderChannel.online,
-                Order.status != OrderStatus.cancelled,
-                Order.created_at >= since,
-            )
-        )
-        or 0
+    online = (
+        Order.channel == OrderChannel.online,
+        Order.status != OrderStatus.cancelled,
+        Order.created_at >= since,
     )
+    orders_by_platform = [
+        PlatformOrders(platform=p, orders=n)
+        for p, n in db.execute(
+            select(Order.platform, func.count(Order.id))
+            .where(*online)
+            .group_by(Order.platform)
+            .order_by(func.count(Order.id).desc(), Order.platform)
+        ).all()
+    ]
+    orders = sum(p.orders for p in orders_by_platform)
+
+    context = AnalyticsEvent.props["context"].astext
+    whatsapp_contexts = [
+        ContextStat(context=c, clicks=n)
+        for c, n in db.execute(
+            select(context, func.count())
+            .where(in_period, AnalyticsEvent.kind == EventKind.whatsapp_click)
+            .group_by(context)
+            .order_by(func.count().desc(), context)
+            .limit(TOP)
+        ).all()
+    ]
+
+    # Where the site's visits came from: the link's utm_source, else the site it came from (as
+    # the checkout does for the order's source, lib/analytics.ts orderOrigin). The site only:
+    # the app's visits have no link to come by yet.
+    source = func.coalesce(
+        AnalyticsEvent.props["source"].astext, AnalyticsEvent.props["referrer"].astext
+    )
+    by_source = dict(
+        db.execute(
+            select(source, func.count())
+            .where(
+                in_period,
+                AnalyticsEvent.kind == EventKind.session_start,
+                AnalyticsEvent.platform == "web",
+            )
+            .group_by(source)
+        ).all()
+    )
+    source_orders = dict(
+        db.execute(
+            select(Order.source, func.count(Order.id))
+            .where(*online, Order.platform == "web")
+            .group_by(Order.source)
+        ).all()
+    )
+    sources = sorted(
+        (
+            SourceStat(source=key, sessions=by_source.get(key, 0), orders=source_orders.get(key, 0))
+            for key in by_source.keys() | source_orders.keys()
+        ),
+        key=lambda x: (-x.sessions, -x.orders, x.source or ""),
+    )[:TOP]
 
     platforms = [
         PlatformStat(platform=p, devices=n)
@@ -134,17 +228,23 @@ def report(db: Session, days: int) -> AnalyticsOut:
 
     day = func.date(func.timezone(get_settings().timezone, AnalyticsEvent.created_at))
     counted = {
-        d: (n, v)
-        for d, n, v in db.execute(
-            select(day, func.count(distinct(AnalyticsEvent.device)), _count(EventKind.view))
+        d: (n, v, s)
+        for d, n, v, s in db.execute(
+            select(
+                day,
+                func.count(distinct(AnalyticsEvent.device)),
+                _count(EventKind.view),
+                _count(EventKind.session_start),
+            )
             .where(in_period)
             .group_by(day)
         ).all()
     }
     # Every day of the period, the quiet ones too: the chart shows the whole stretch.
     daily = [
-        DayStat(day=d, devices=counted.get(d, (0, 0))[0], views=counted.get(d, (0, 0))[1])
+        DayStat(day=d, devices=n, views=v, sessions=s)
         for d in (first + timedelta(days=i) for i in range(days))
+        for n, v, s in [counted.get(d, (0, 0, 0))]
     ]
 
     product_rows = db.execute(
@@ -176,11 +276,7 @@ def report(db: Session, days: int) -> AnalyticsOut:
             .join(Order, Order.id == OrderItem.order_id)
             .where(
                 OrderItem.product_id.in_(ids),
-                and_(
-                    Order.channel == OrderChannel.online,
-                    Order.status != OrderStatus.cancelled,
-                    Order.created_at >= since,
-                ),
+                and_(*online),
             )
             .group_by(OrderItem.product_id)
         ).all()
@@ -211,4 +307,9 @@ def report(db: Session, days: int) -> AnalyticsOut:
         top_products=top_products,
         top_searches=_searches(db, since),
         not_found=_searches(db, since, AnalyticsEvent.results == 0),
+        sessions=sessions,
+        whatsapp_clicks=whatsapp_clicks,
+        whatsapp_contexts=whatsapp_contexts,
+        orders_by_platform=orders_by_platform,
+        sources=sources,
     )

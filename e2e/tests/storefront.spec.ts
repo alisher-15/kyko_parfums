@@ -225,7 +225,20 @@ test.describe("Витрина для гостя", () => {
     const link = new URL(page.url());
     const orderId = Number(link.pathname.split("/").pop());
     await expect(page.getByText(`Заказ № ${orderId} создан`)).toBeVisible();
-    await expect(page.getByText("Сохраните эту страницу в закладки")).toBeVisible();
+    await expect(page.getByText(/Заказ сохранён в этом браузере: он есть в «Мои заказы»/)).toBeVisible();
+    // What happens next, and a question in WhatsApp about this very order.
+    await expect(page.getByRole("heading", { name: "Что дальше" })).toBeVisible();
+    await expect(page.getByText(/Отвечаем ежедневно с 10:00 до 22:00/)).toBeVisible();
+    const question = page.getByRole("link", { name: "Вопрос по заказу" });
+    expect(decodeURIComponent((await question.getAttribute("href")) ?? "")).toContain(
+      `Вопрос по заказу № ${orderId}`,
+    );
+
+    // «Мои заказы» lists the orders this browser placed as a guest, by their links.
+    await page.goto("/account/orders");
+    await expect(page.getByRole("heading", { name: "Мои заказы" })).toBeVisible();
+    await page.locator(`a[href='/orders/${orderId}?key=${link.searchParams.get("key")}']`).click();
+    await expect(page.getByRole("heading", { name: new RegExp(`Заказ № ${orderId}`) })).toBeVisible();
 
     const admin = await adminToken();
     const placed = await api("GET", `/admin/orders/${orderId}`, admin);

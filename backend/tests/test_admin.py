@@ -316,18 +316,27 @@ def test_import_template_roundtrip(client, auth, db):
         headers=h,
     ).json()
     assert report["errors"] == []
-    assert (report["products_created"], report["variants_created"]) == (2, 4)
+    assert (report["products_created"], report["variants_created"]) == (3, 6)
     # The template shows how to mark a tester: the 100 ml bottle and the 100 ml tester.
     assert report["tester_rows"] == 1
     variants = db.scalars(select(ProductVariant).order_by(ProductVariant.id)).all()
-    kinds = [(v.volume_ml, v.is_tester) for v in variants]
-    assert kinds == [(50, False), (100, False), (100, True), (50, False)]
+    kinds = [(v.volume_ml, v.option, v.is_tester) for v in variants]
+    assert kinds == [
+        (50, "", False),
+        (100, "", False),
+        (100, "", True),
+        (50, "", False),
+        # And a bag without a volume, in two colours.
+        (None, "Чёрная", False),
+        (None, "Бежевая", False),
+    ]
     # And how to place a product in the catalog tree: «Уход за лицом / Кремы».
     tree = categories.load_tree(db)
     placed = {p.name: tree.full_name(p.category_id) for p in db.scalars(select(Product))}
     assert placed == {
         "Coco Mademoiselle": "Парфюмерия",
         "Moisture Surge 100H": "Уход за лицом / Кремы",
+        "Косметичка дорожная": "Аксессуары",
     }
 
 

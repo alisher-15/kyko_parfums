@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { RequireAuth } from "@/components/RequireAuth";
 import { useAuth } from "@/lib/auth";
+import { GuestOrders } from "./orders/guest-orders";
 
 const TABS = [
   { href: "/account", label: "Профиль" },
@@ -13,7 +14,9 @@ const TABS = [
 
 export default function AccountLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const { logout } = useAuth();
+  const { user, loading, logout } = useAuth();
+  // A guest's «Мои заказы» (the footer links it): the orders this browser placed, not a login.
+  if (pathname === "/account/orders" && !loading && !user) return <GuestOrders />;
   return (
     <RequireAuth>
       <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6">

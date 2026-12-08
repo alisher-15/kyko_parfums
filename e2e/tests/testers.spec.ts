@@ -37,7 +37,11 @@ test("тестер: выбор «Товар / Тестер» в карточке
   await test.step("гость: сначала товар, тестер — отдельный выбор с тем же объёмом и своей ценой", async () => {
     await page.goto(`/products/${product.id}`);
     await expect(bottleButton()).toHaveAttribute("aria-pressed", "true");
-    await volumeButton(100).click();
+    await expect(volumeButton(100), "the main bottle is chosen, not the smallest").toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(page.getByText(/50\s000/).first()).toBeVisible();
     await testerButton().click();
     await expect(testerButton()).toHaveAttribute("aria-pressed", "true");
     await expect(volumeButton(100), "the volume is kept").toHaveAttribute("aria-pressed", "true");

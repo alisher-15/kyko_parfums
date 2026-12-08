@@ -12,6 +12,7 @@ export const MAX_DEPTH = 3;
 export const KIND_LABELS: Record<CategoryKind, string> = {
   perfume: "Парфюмерия",
   cosmetics: "Косметика",
+  accessories: "Аксессуары",
 };
 
 type Node = Pick<Category, "id" | "parent_id" | "name">;

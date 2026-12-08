@@ -16,6 +16,7 @@ import {
   money as tenge,
   percentOff,
   splitNotes,
+  itemLabel,
   volumeLabel,
 } from "@/lib/format";
 import { rememberViewed } from "@/lib/recent";
@@ -50,8 +51,7 @@ export function ProductView({ id }: { id: number }) {
   if (error) return <div className="mx-auto max-w-3xl p-8"><ErrorBox>{error.message}</ErrorBox></div>;
   if (!product) return <Spinner />;
 
-  // Bottles come first, testers after them (the API orders them so).
-  const variant = product.variants.find((v) => v.id === selectedId) ?? product.variants[0];
+  const variant = product.variants.find((v) => v.id === selectedId) ?? mainVariant(product.variants);
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
@@ -101,7 +101,7 @@ export function ProductView({ id }: { id: number }) {
             {product.longevity && <span className="chip">Стойкость: {product.longevity}</span>}
           </div>
 
-          {product.variants.length === 0 ? (
+          {!variant ? (
             <div className="card mt-8 p-6 text-sm text-muted">
               Цена и наличие уточняются. Оставьте заказ через менеджера или загляните позже.
             </div>
@@ -122,6 +122,22 @@ export function ProductView({ id }: { id: number }) {
         </div>
       </div>
     </div>
+  );
+}
+
+/** The bottle most people buy, chosen when the page opens: 100 ml when there is one, else the
+ * largest bottle, so nobody adds a 10 ml miniature by accident. Testers only when there is no
+ * bottle at all. The app's product screen picks the same. */
+function mainVariant(variants: VariantPublic[]): VariantPublic | undefined {
+  // Bottles come first, testers after them (the API orders them so).
+  const bottles = variants.filter((v) => !v.is_tester);
+  const kind = bottles.length ? bottles : variants;
+  return (
+    kind.find((v) => v.volume_ml === 100) ??
+    kind.reduce<VariantPublic | undefined>(
+      (best, v) => (!best || (v.volume_ml ?? 0) > (best.volume_ml ?? 0) ? v : best),
+      undefined,
+    )
   );
 }
 
@@ -173,8 +189,13 @@ function Purchase({
   // Switching between the bottle and the tester keeps the volume when there is one.
   const target = (kind: VariantPublic[]) =>
     kind.find((v) => v.id === variant.id) ??
+    kind.find((v) => v.volume_ml === variant.volume_ml && (v.option ?? "") === (variant.option ?? "")) ??
     kind.find((v) => v.volume_ml === variant.volume_ml) ??
     kind[0];
+  // Perfumes are chosen by volume; bags and shades by their option («Чёрная», «02»). A product
+  // with one unnamed variant (a bag) has nothing to choose.
+  const byVolume = volumes.every((v) => v.volume_ml !== null && !v.option);
+  const showChoice = volumes.length > 1 || volumes.some((v) => volumeLabel(v.volume_ml, false, v.option));
 
   const addToCart = () => {
     add(
@@ -184,6 +205,7 @@ function Purchase({
         productName: product.name,
         brandName: product.brand.name,
         volumeMl: variant.volume_ml,
+        option: variant.option,
         isTester: variant.is_tester,
         imageUrl: variant.photo_url ?? product.image_url,
       },
@@ -218,8 +240,8 @@ function Purchase({
         </div>
       )}
 
-      <div className="label">Объём</div>
-      <div className="flex flex-wrap gap-2">
+      {showChoice && <div className="label">{byVolume ? "Объём" : "Вариант"}</div>}
+      <div className={showChoice ? "flex flex-wrap gap-2" : "hidden"}>
         {volumes.map((v) => (
           <button
             key={v.id}
@@ -229,7 +251,7 @@ function Purchase({
               v.id === variant.id ? "border-ink ring-1 ring-ink" : "border-line hover:border-ink"
             }`}
           >
-            <div className="font-semibold">{v.volume_ml} мл</div>
+            <div className="font-semibold">{volumeLabel(v.volume_ml, false, v.option) || "Стандарт"}</div>
             <div className="text-xs text-muted">
               {money(v.price)}
             </div>
@@ -303,7 +325,7 @@ function Purchase({
           <div className="mx-auto flex max-w-xl items-center gap-3">
             <div className="min-w-0 flex-1">
               <div className="truncate text-xs text-muted">
-                {product.brand.name} {product.name} · {volumeLabel(variant.volume_ml, variant.is_tester)}
+                {product.brand.name} {itemLabel(product.name, variant.volume_ml, variant.is_tester, variant.option)}
               </div>
               <div className="text-lg font-bold">{money(variant.price)}</div>
             </div>

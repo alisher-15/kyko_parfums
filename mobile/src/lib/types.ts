@@ -72,7 +72,9 @@ export interface Deal {
 
 export interface VariantPublic {
   id: number;
-  volume_ml: number;
+  volume_ml: number | null;
+  /** A colour, a size, a shade («Чёрная»); "" when the volume says it all. */
+  option?: string;
   /** The same perfume in plain packaging, sold next to the bottle of the same volume. */
   is_tester: boolean;
   sku: string | null;
@@ -90,7 +92,8 @@ export interface VariantPublic {
   deal: Deal | null;
 }
 
-export type CategoryKind = "perfume" | "cosmetics";
+/** What a section sells: perfumes need a volume, accessories have options and no testers. */
+export type CategoryKind = "perfume" | "cosmetics" | "accessories";
 
 export interface CategoryBrief {
   id: number;
@@ -128,6 +131,8 @@ export interface ProductListItem {
   min_price: number | null;
   /** Distinct volumes: a bottle and a tester of one size count once. */
   volumes: number[];
+  /** Distinct options of the variants («Чёрная», «Большая»). */
+  options?: string[];
   /** Marked «Выбор Kyko» by an admin (products.new_at). */
   is_new: boolean;
   /** A running promotion lowers a price the viewer pays (the "−15%" badge). */
@@ -139,7 +144,9 @@ export interface ProductListItem {
 }
 
 export interface TesterOffer {
-  volume_ml: number;
+  volume_ml: number | null;
+  /** A colour, a size, a shade («Чёрная»); "" when the volume says it all. */
+  option?: string;
   price: number;
   bottle_price: number;
 }
@@ -194,7 +201,9 @@ export interface QuoteLine {
   product_id: number;
   product_name: string;
   brand_name: string;
-  volume_ml: number;
+  volume_ml: number | null;
+  /** A colour, a size, a shade («Чёрная»); "" when the volume says it all. */
+  option?: string;
   is_tester: boolean;
   image_url: string | null;
   quantity: number;
@@ -232,7 +241,9 @@ export interface OrderItem {
   product_id: number | null;
   brand_name: string;
   product_name: string;
-  volume_ml: number;
+  volume_ml: number | null;
+  /** A colour, a size, a shade («Чёрная»); "" when the volume says it all. */
+  option?: string;
   is_tester: boolean;
   quantity: number;
   original_quantity: number;

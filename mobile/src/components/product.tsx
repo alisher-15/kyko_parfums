@@ -6,7 +6,7 @@ import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-na
 import { assetUrl } from "@/lib/config";
 import { useCurrency } from "@/lib/currency";
 import { useFavorites } from "@/lib/favorites";
-import { GENDER_LABELS, percentOff } from "@/lib/format";
+import { GENDER_LABELS, percentOff, variantsLine, volumeLabel } from "@/lib/format";
 import { useShopping } from "@/lib/shopping";
 import type { ProductListItem } from "@/lib/types";
 import { colors, fonts, placeholderTints, radius, studioTints, type } from "@/theme";
@@ -203,12 +203,12 @@ export function ProductCard({
           )}
           {offer ? (
             <Muted style={[styles.meta, compact && styles.metaCompact, soft]} numberOfLines={1}>
-              тестер {offer.volume_ml} мл
+              тестер {volumeLabel(offer.volume_ml, false, offer.option)}
             </Muted>
           ) : (
-            product.volumes.length > 0 && (
+            (variantsLine(product) || product.type) && (
               <Muted style={[styles.meta, compact && styles.metaCompact, soft]} numberOfLines={1}>
-                {product.volumes.join(" / ")} мл{product.type ? ` · ${product.type}` : ""}
+                {[variantsLine(product), product.type].filter(Boolean).join(" · ")}
               </Muted>
             )
           )}

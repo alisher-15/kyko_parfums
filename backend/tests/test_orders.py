@@ -341,3 +341,42 @@ def test_staff_accounts_take_no_guest_orders(client, catalog, auth, db):
         r = client.post("/api/orders/claim", json=body, headers=auth(role))
         assert r.json() == {"claimed": []}
     assert db.get(Order, placed["id"]).user_id is None
+
+
+def test_an_online_order_keeps_where_it_came_from(client, db, catalog, auth):
+    items = [{"variant_id": catalog["coco50"].id, "quantity": 1}]
+    origin = {
+        "platform": "ios",
+        "app_version": " 1.4.2 ",
+        "source": "instagram",
+        "medium": "social",
+        "campaign": "x" * 300,
+        # Never stored: the order must not link the statistics' device to a person.
+        "device": "device-0000000001",
+    }
+    r = client.post("/api/orders", json={**CHECKOUT, "items": items, **origin}, headers=auth())
+    assert r.status_code == 201, r.text
+    order = db.get(Order, r.json()["id"])
+    assert (order.platform, order.app_version, order.source, order.medium) == (
+        "ios",
+        "1.4.2",
+        "instagram",
+        "social",
+    )
+    assert order.campaign == "x" * 100
+    assert not hasattr(order, "device")
+
+    # Odd values are left out, never a reason to refuse the order; an older app sends none.
+    odd = {"platform": "windows", "app_version": {"v": 1}, "source": "", "medium": 5}
+    r = client.post("/api/orders", json={**CHECKOUT, "items": items, **odd}, headers=auth())
+    assert r.status_code == 201, r.text
+    order = db.get(Order, r.json()["id"])
+    assert (order.platform, order.app_version, order.source, order.medium) == (
+        None,
+        None,
+        None,
+        "5",
+    )
+    r = client.post("/api/orders", json={**CHECKOUT, "items": items}, headers=auth())
+    order = db.get(Order, r.json()["id"])
+    assert (order.platform, order.source, order.campaign) == (None, None, None)

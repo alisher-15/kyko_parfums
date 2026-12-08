@@ -7,14 +7,18 @@ import { colors, fonts } from "@/theme";
  * live in every tab at once: this folder's name lists the tabs, and a screen opens in the tab it
  * was opened from, so the tab bar stays under it, as Apple's HIG asks. Each tab's first screen
  * (its anchor) is in the tab's own folder: `(home)/index`, `(catalog)/catalog`, and so on.
+ *
+ * The keys are the group names WITHOUT parentheses (`home`, not `(home)`): with `(home)` nothing
+ * matched, no tab had an anchor, and on a phone every tab opened its first screen in the list,
+ * «Бренды». `npm run check:routes` fails when an anchor is missing, so keep it in CI.
  */
 export const unstable_settings = {
-  "(home)": { anchor: "index" },
-  "(catalog)": { anchor: "catalog" },
-  "(favorites)": { anchor: "favorites" },
-  "(cart)": { anchor: "cart" },
-  "(admin)": { anchor: "admin/index" },
-  "(account)": { anchor: "account" },
+  home: { anchor: "index" },
+  catalog: { anchor: "catalog" },
+  favorites: { anchor: "favorites" },
+  cart: { anchor: "cart" },
+  admin: { anchor: "admin/index" },
+  account: { anchor: "account" },
 };
 
 /** The tab's first screen: the title on the left, as the tab's own name. */

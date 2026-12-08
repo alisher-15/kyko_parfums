@@ -16,12 +16,15 @@ export function ProductGallery({
   seed,
   width,
   height,
+  topInset = 0,
 }: {
   slides: Slide[];
   index: number;
   seed: number;
   width: number;
   height: number;
+  /** The header's height: the photo stands below it, the backdrop runs up under it. */
+  topInset?: number;
 }) {
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
   const [shown, setShown] = useState(index);
@@ -57,6 +60,7 @@ export function ProductGallery({
             seed={seed}
             style={{ width, height }}
             iconSize={56}
+            topInset={topInset}
             studio
           />
         ))}

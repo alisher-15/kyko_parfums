@@ -24,12 +24,15 @@ export function ProductImage({
   style,
   iconSize = 32,
   studio = false,
+  topInset = 0,
 }: {
   uri: string | null | undefined;
   seed: number;
   style?: StyleProp<ViewStyle>;
   iconSize?: number;
   studio?: boolean;
+  /** With `studio`: room kept free at the top (under a header); the backdrop still fills all. */
+  topInset?: number;
 }) {
   const src = assetUrl(uri);
   if (src && studio) {
@@ -43,7 +46,11 @@ export function ProductImage({
         />
         <Image
           source={src}
-          style={[StyleSheet.absoluteFill, styles.studioPhoto]}
+          style={[
+            StyleSheet.absoluteFill,
+            styles.studioPhoto,
+            topInset > 0 && { top: topInset, margin: "6%" },
+          ]}
           contentFit="contain"
           transition={150}
           recyclingKey={src}

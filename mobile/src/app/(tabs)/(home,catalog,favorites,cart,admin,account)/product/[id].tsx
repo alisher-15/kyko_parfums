@@ -11,6 +11,7 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ProductImage, QuantityStepper } from "@/components/product";
 import { ProductGallery } from "@/components/product-gallery";
 import { CartButton } from "@/components/shop";
@@ -185,10 +186,14 @@ function ProductBody({
   onSelect: (id: number) => void;
 }) {
   const { width, height } = useWindowDimensions();
-  // The stage: the bottle under the transparent header, the sheet slides over its foot. Kept low
-  // (about 40% of the screen) so that the kind switch and the volumes are above the «В корзину»
-  // bar on a 6.1–6.3" iPhone without scrolling; a small phone (SE) gets the minimum.
-  const photoHeight = Math.min(380, Math.max(260, Math.round(height * 0.4)));
+  // The stage: the studio backdrop runs up under the header (which is opaque in the stack's
+  // options and would hide the bottle's top), the bottle stands in what is left below it, and the
+  // sheet slides over the foot. The visible part is kept low (about a third of the screen) so
+  // that the kind switch and the volumes are above the «В корзину» bar on a 6.1–6.3" iPhone
+  // without scrolling; a small phone (SE) gets the minimum.
+  const headerHeight = useSafeAreaInsets().top + 44;
+  const visibleHeight = Math.min(320, Math.max(200, Math.round(height * 0.33)));
+  const photoHeight = headerHeight + visibleHeight;
   const gallery = variant ? gallerySlides(product, variant) : null;
   const { user } = useAuth();
   const shopping = useShopping();
@@ -245,6 +250,7 @@ function ProductBody({
             seed={product.id}
             width={width}
             height={photoHeight}
+            topInset={headerHeight}
           />
         ) : (
           <ProductImage
@@ -252,6 +258,7 @@ function ProductBody({
             seed={product.id}
             style={[styles.photo, { height: photoHeight }]}
             iconSize={56}
+            topInset={headerHeight}
             studio
           />
         )}

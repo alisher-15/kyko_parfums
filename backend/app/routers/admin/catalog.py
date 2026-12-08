@@ -308,6 +308,7 @@ def create_product(
         raise HTTPException(422, "Варианты не должны повторяться")
     for v in data.variants:
         _check_kind(kind, v.volume_ml, v.option, v.is_tester, v.is_decant)
+        _check_decant_price(v.is_decant, v.is_active, v.retail_price)
     product = Product(**data.model_dump(exclude={"variants", "is_new"}))
     _mark_new(product, data.is_new)
     for v in data.variants:
@@ -383,6 +384,12 @@ def _check_kind(
         raise HTTPException(422, str(e)) from e
 
 
+def _check_decant_price(is_decant: bool, is_active: bool, retail_price) -> None:
+    """A decant is shown only with a price: a free one would be sold for nothing."""
+    if is_decant and is_active and not retail_price:
+        raise HTTPException(422, "Чтобы показывать распив на сайте, задайте его цену")
+
+
 def _check_unique_volume(
     db: Session,
     product_id: int,
@@ -448,6 +455,7 @@ def create_variant(
     _check_unique_volume(
         db, product_id, data.volume_ml, data.option, data.is_tester, data.is_decant
     )
+    _check_decant_price(data.is_decant, data.is_active, data.retail_price)
     _check_free_sku(db, data.sku)
     variant = ProductVariant(product_id=product_id, **data.model_dump(exclude={"stock"}), stock=0)
     markups.remember(variant)
@@ -482,6 +490,11 @@ def update_variant(
         )
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
+    _check_decant_price(
+        changes.get("is_decant", variant.is_decant) or False,
+        changes.get("is_active", variant.is_active),
+        changes.get("retail_price", variant.retail_price),
+    )
     if {"volume_ml", "option", "is_tester", "is_decant"} & changes.keys():
         volume = changes.get("volume_ml", variant.volume_ml)
         option = changes.get("option", variant.option)

@@ -3,8 +3,11 @@
 #
 #   bash deploy/vps/decants.sh render     # look only: how many products, which are skipped (nothing uploaded)
 #   bash deploy/vps/decants.sh upload     # make the pictures and upload them to R2 under decants/ (new keys only)
-#   bash deploy/vps/decants.sh attach     # dry run: which decant variants would get which picture
-#   bash deploy/vps/decants.sh attach --apply
+#   bash deploy/vps/decants.sh create [--product ID|words] [--apply]
+#                                         # hidden 3/5/10 ml decants for every perfume (dry run without --apply)
+#   bash deploy/vps/decants.sh attach [--product ID|words]
+#                                         # dry run: which decant variants would get which picture
+#   bash deploy/vps/decants.sh attach --apply [--product ID|words]
 #
 # The pictures need Chromium, which the site's image doesn't have, so the work is done in a
 # throwaway Playwright container that sees the repository read-only; the R2 keys come from
@@ -44,6 +47,9 @@ run_batch() { # $@ = extra decant_batch.py flags
 case "$mode" in
   render) run_batch --dry-run ;;
   upload) run_batch --upload ;;
+  create)
+    docker compose exec -T -w /app/backend app python -m app.cli create-decants "$@"
+    ;;
   attach)
     docker compose cp "$OUT/manifest.json" app:/tmp/decants-manifest.json
     docker compose exec -T -w /app/backend app python -m app.cli attach-decant-images \

@@ -38,9 +38,6 @@ export default function TabStack({ segment }: { segment: string }) {
   const root = ROOTS[segment] ?? ROOTS["(home)"];
   return (
     <Stack
-      // The anchor above is what the router uses; this keeps the tab's first screen first even
-      // where a navigator is built without it.
-      initialRouteName={root.name}
       screenOptions={{
         headerStyle: { backgroundColor: colors.cream },
         headerShadowVisible: false,

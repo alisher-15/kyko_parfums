@@ -45,6 +45,11 @@ class BrandUpdate(BaseModel):
 # ---------- Variants ----------
 
 
+def _zero_volume_is_none(v):
+    """Builds before the product kinds (1.0.0) send an empty volume as 0: that means no volume."""
+    return None if v == 0 else v
+
+
 def _blank_to_none(v):
     if isinstance(v, str):
         v = v.strip()
@@ -84,6 +89,7 @@ class VariantIn(BaseModel):
 
     _sku = field_validator("sku", "photo_url", mode="before")(_blank_to_none)
     _option = field_validator("option", mode="before")(_clean_option)
+    _volume = field_validator("volume_ml", mode="before")(_zero_volume_is_none)
 
     @model_validator(mode="after")
     def prices(self):
@@ -115,6 +121,7 @@ class VariantUpdate(BaseModel):
 
     _sku = field_validator("sku", "photo_url", mode="before")(_blank_to_none)
     _option = field_validator("option", mode="before")(_clean_option)
+    _volume = field_validator("volume_ml", mode="before")(_zero_volume_is_none)
 
 
 class AdminVariantOut(ORMModel):

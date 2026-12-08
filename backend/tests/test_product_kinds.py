@@ -215,3 +215,22 @@ def test_import_and_export_of_options(client, auth, db, tree):
     back = r.json()
     assert back["errors"] == [], back["errors"]
     assert (back["variants_created"], back["variants_updated"]) == (0, 0)
+
+
+def test_old_apps_send_an_empty_volume_as_zero(client, auth, db, tree):
+    """The 1.0.0 app sends Number("") = 0 for a blank volume: that is «no volume», not an error."""
+    h = auth(UserRole.admin)
+    bag = new_product(client, h, db, section(tree, "Аксессуары"))
+    r = add_variant(client, h, bag, volume_ml=0)
+    assert r.status_code == 201 and r.json()["volume_ml"] is None
+
+    cosmetics = new_product(client, h, db, section(tree, "Уход за лицом / Кремы"), "Крем")
+    vid = add_variant(client, h, cosmetics, volume_ml=1).json()["id"]
+    r = client.patch(f"/api/admin/variants/{vid}", json={"volume_ml": 0}, headers=h)
+    assert r.status_code == 200 and r.json()["volume_ml"] is None
+
+    # A perfume still needs its volume, with a message in Russian.
+    perfume = new_product(client, h, db, section(tree, "Парфюмерия"), "Libre")
+    pv = add_variant(client, h, perfume, volume_ml=50).json()["id"]
+    r = client.patch(f"/api/admin/variants/{pv}", json={"volume_ml": 0}, headers=h)
+    assert r.status_code == 422 and "объём" in r.json()["detail"]

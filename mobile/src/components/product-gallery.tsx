@@ -81,7 +81,8 @@ export function ProductGallery({
 const styles = StyleSheet.create({
   dots: {
     position: "absolute",
-    bottom: 12,
+    // Above the sheet, which slides over the photo's foot (product screen's `content`).
+    bottom: 34,
     left: 0,
     right: 0,
     flexDirection: "row",

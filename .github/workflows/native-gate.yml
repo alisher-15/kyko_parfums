@@ -90,7 +90,8 @@ jobs:
           xcodebuild -workspace "$WORKSPACE" -scheme "$SCHEME" -configuration Release \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/derived" ONLY_ACTIVE_ARCH=YES \
-            CODE_SIGNING_ALLOWED=NO build | tail -30
+            CODE_SIGNING_ALLOWED=NO build > "$GITHUB_WORKSPACE/native/xcodebuild.log" 2>&1 \
+            || { grep -E "error:|BUILD FAILED|Command .* failed" "$GITHUB_WORKSPACE/native/xcodebuild.log" | head -30; exit 1; }
           APP="$(ls -d "$RUNNER_TEMP"/derived/Build/Products/Release-iphonesimulator/*.app | head -1)"
           echo "APP=$APP" >> "$GITHUB_ENV"
 
@@ -130,4 +131,5 @@ jobs:
           path: |
             native/out
             native/backend.log
+            native/xcodebuild.log
           if-no-files-found: ignore

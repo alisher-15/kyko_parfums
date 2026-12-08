@@ -57,9 +57,19 @@ def test_tester_offer_at_the_viewers_prices_and_filter(client, catalog, auth, db
 
     items = _items(client, tester=True)
     assert [i["name"] for i in items] == ["Coco Mademoiselle"]
-    assert items[0]["tester"] == {"volume_ml": 100, "price": 110, "bottle_price": 150}
+    assert items[0]["tester"] == {
+        "volume_ml": 100,
+        "option": "",
+        "price": 110,
+        "bottle_price": 150,
+    }
     wholesale = _items(client, auth(UserRole.wholesale), tester=True)
-    assert wholesale[0]["tester"] == {"volume_ml": 100, "price": 100, "bottle_price": 120}
+    assert wholesale[0]["tester"] == {
+        "volume_ml": 100,
+        "option": "",
+        "price": 100,
+        "bottle_price": 120,
+    }
     assert next(i for i in _items(client) if i["name"] == "Sauvage")["tester"] is None
 
 

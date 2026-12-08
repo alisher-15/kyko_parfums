@@ -2,6 +2,7 @@
 import type {
   BrandBrief,
   Category,
+  CategoryKind,
   Gender,
   Order,
   OrderChannel,
@@ -28,7 +29,9 @@ export type DocumentStatus = "draft" | "posted";
 export interface AdminVariant {
   id: number;
   product_id: number;
-  volume_ml: number;
+  volume_ml: number | null;
+  /** A colour, a size, a shade («Чёрная»); "" when the volume says it all. */
+  option?: string;
   is_tester: boolean;
   sku: string | null;
   stock: number;
@@ -60,6 +63,8 @@ export interface AdminProduct {
   brand: BrandBrief;
   /** The catalog section or group (`/admin/categories`). */
   category_id: number | null;
+  /** The section's kind (older servers: absent = perfume). */
+  kind?: CategoryKind;
   name: string;
   type: string | null;
   /** The olfactory group («Цветочные»). */
@@ -283,7 +288,9 @@ export interface VariantSearchItem {
   product_id: number;
   brand_name: string;
   product_name: string;
-  volume_ml: number;
+  volume_ml: number | null;
+  /** A colour, a size, a shade («Чёрная»); "" when the volume says it all. */
+  option?: string;
   is_tester: boolean;
   sku: string | null;
   image_url: string | null;
@@ -301,7 +308,9 @@ export interface StoreQuoteLine {
   product_id: number;
   brand_name: string;
   product_name: string;
-  volume_ml: number;
+  volume_ml: number | null;
+  /** A colour, a size, a shade («Чёрная»); "" when the volume says it all. */
+  option?: string;
   is_tester: boolean;
   sku: string | null;
   image_url: string | null;
@@ -334,7 +343,9 @@ export interface StoreQuote {
 export interface StockMovement {
   id: number;
   variant_id: number;
-  volume_ml: number;
+  volume_ml: number | null;
+  /** A colour, a size, a shade («Чёрная»); "" when the volume says it all. */
+  option?: string;
   is_tester: boolean;
   delta: number;
   stock_after: number;
@@ -353,7 +364,9 @@ export type PriceField = "cost" | "retail" | "wholesale" | "bulk";
 export interface PriceChange {
   id: number;
   variant_id: number;
-  volume_ml: number;
+  volume_ml: number | null;
+  /** A colour, a size, a shade («Чёрная»); "" when the volume says it all. */
+  option?: string;
   is_tester: boolean;
   field: PriceField;
   old_value: number | null;
@@ -548,8 +561,17 @@ export interface Analytics {
   carts: number;
   orders: number;
   platforms: { platform: string; devices: number }[];
-  daily: { day: string; devices: number; views: number }[];
+  daily: { day: string; devices: number; views: number; sessions: number }[];
   top_products: ProductStat[];
   top_searches: SearchStat[];
   not_found: SearchStat[];
+  /** Visits: the site after 30 min without a page, the app's start or return after 30 min. */
+  sessions: number;
+  /** Taps on the floating WhatsApp button, and on which page or screen. */
+  whatsapp_clicks: number;
+  whatsapp_contexts: { context: string | null; clicks: number }[];
+  /** The online orders by where they were placed (null: before this was kept, or an old app). */
+  orders_by_platform: { platform: string | null; orders: number }[];
+  /** Where the site's visits came from (utm_source, else the referring site; null: direct). */
+  sources: { source: string | null; sessions: number; orders: number }[];
 }

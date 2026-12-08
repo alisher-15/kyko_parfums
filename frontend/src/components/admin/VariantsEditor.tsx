@@ -4,13 +4,14 @@ import { useState } from "react";
 import { ErrorBox } from "@/components/ui";
 import { api } from "@/lib/api";
 import { CURRENCY, dayMonth, money, volumeLabel } from "@/lib/format";
-import type { AdminVariant, Supplier, VariantSupplierPrice } from "@/lib/types";
+import type { AdminVariant, CategoryKind, Supplier, VariantSupplierPrice } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 import { BarcodeList } from "./BarcodeList";
 import { ImageUpload } from "./ImageUpload";
 
 type Row = {
   volume_ml: string;
+  option: string;
   is_tester: boolean;
   sku: string;
   stock: string;
@@ -24,6 +25,7 @@ type Row = {
 
 const EMPTY: Row = {
   volume_ml: "",
+  option: "",
   is_tester: false,
   sku: "",
   stock: "0",
@@ -38,7 +40,8 @@ const EMPTY: Row = {
 function toRow(v: AdminVariant): Row {
   const s = (n: number | null) => (n === null ? "" : String(n));
   return {
-    volume_ml: String(v.volume_ml),
+    volume_ml: v.volume_ml === null ? "" : String(v.volume_ml),
+    option: v.option ?? "",
     is_tester: v.is_tester,
     sku: v.sku ?? "",
     stock: String(v.stock),
@@ -54,7 +57,8 @@ function toRow(v: AdminVariant): Row {
 function toBody(r: Row) {
   const num = (s: string) => (s.trim() === "" ? null : Number(s.replace(",", ".")));
   return {
-    volume_ml: Number(r.volume_ml),
+    volume_ml: num(r.volume_ml),
+    option: r.option.trim(),
     is_tester: r.is_tester,
     sku: r.sku.trim() || null,
     stock: Number(r.stock || 0),
@@ -135,7 +139,24 @@ function SupplierCosts({ suppliers, prices }: { suppliers: Supplier[]; prices: V
 // The columns fit the card at 1280 px with the sidebar (about 950 px): wider ones pushed «Сохранить»,
 // «×» and «Камера» out of it.
 const GRID =
-  "xl:grid xl:grid-cols-[96px_72px_52px_minmax(80px,1fr)_72px_repeat(3,minmax(84px,1fr))_48px_136px] xl:items-center xl:gap-2";
+  "xl:grid xl:grid-cols-[96px_minmax(72px,1.2fr)_52px_minmax(72px,1fr)_72px_repeat(3,minmax(84px,1fr))_48px_136px] xl:items-center xl:gap-2";
+
+/** Which fields a variant has, by the product's kind (the server checks the same:
+ * categories.check_variant). Perfumes: a volume, testers. Cosmetics: a volume and/or an option
+ * («02», «10 г»), testers. Accessories: an option («Чёрная»), no volume, no testers. */
+function fieldsOf(kind: CategoryKind) {
+  return {
+    volume: kind !== "accessories",
+    volumeRequired: kind === "perfume",
+    option: kind !== "perfume",
+    tester: kind !== "accessories",
+  };
+}
+
+/** The column title: «Объём, мл», «Вариант» or both. */
+function variantTitle(kind: CategoryKind): string {
+  return kind === "perfume" ? "Объём, мл" : kind === "accessories" ? "Вариант" : "Объём / вариант";
+}
 
 /**
  * Inline editor for volumes: each volume has its own stock and three price tiers. A tester is a
@@ -143,13 +164,16 @@ const GRID =
  */
 export function VariantsEditor({
   productId,
+  kind = "perfume",
   variants,
   onChanged,
 }: {
   productId: number;
+  kind?: CategoryKind;
   variants: AdminVariant[];
   onChanged: () => void;
 }) {
+  const fields = fieldsOf(kind);
   const [error, setError] = useState<string | null>(null);
   const { data: suppliers } = useApi<Supplier[]>("/admin/suppliers");
   const { data: supplierPrices } = useApi<VariantSupplierPrice[]>(
@@ -158,7 +182,9 @@ export function VariantsEditor({
   return (
     <div className="card p-4">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="font-serif text-2xl font-semibold">Объёмы, цены и остатки</h2>
+        <h2 className="font-serif text-2xl font-semibold">
+          {kind === "perfume" ? "Объёмы, цены и остатки" : "Варианты, цены и остатки"}
+        </h2>
         <span className="text-xs text-muted">
           Пустая оптовая / крупнооптовая цена = берётся цена уровнем выше
         </span>
@@ -172,8 +198,8 @@ export function VariantsEditor({
         className={`hidden border-b border-line pb-2 text-xs font-semibold tracking-wide text-muted uppercase ${GRID}`}
       >
         <span>Фото</span>
-        <span>Объём, мл</span>
-        <span>Тестер</span>
+        <span>{variantTitle(kind)}</span>
+        <span>{fields.tester ? "Тестер" : ""}</span>
         <span>Артикул</span>
         <span>Остаток</span>
         <span>Розница, {CURRENCY}</span>
@@ -186,6 +212,7 @@ export function VariantsEditor({
         {variants.map((v) => (
           <VariantRow
             key={v.id}
+            kind={kind}
             initial={toRow(v)}
             seed={v.id}
             extra={
@@ -205,7 +232,8 @@ export function VariantsEditor({
               onChanged();
             }}
             onDelete={async () => {
-              if (!confirm(`Удалить объём ${volumeLabel(v.volume_ml, v.is_tester)}?`)) return;
+              const what = volumeLabel(v.volume_ml, v.is_tester, v.option);
+              if (!confirm(what ? `Удалить вариант «${what}»?` : "Удалить вариант?")) return;
               await api(`/admin/variants/${v.id}`, { method: "DELETE" });
               onChanged();
             }}
@@ -213,7 +241,8 @@ export function VariantsEditor({
           />
         ))}
         <VariantRow
-          key={`new-${variants.length}`}
+          key="new"
+          kind={kind}
           initial={EMPTY}
           seed={0}
           isNew
@@ -229,6 +258,7 @@ export function VariantsEditor({
 }
 
 function VariantRow({
+  kind,
   initial,
   seed,
   isNew = false,
@@ -237,6 +267,7 @@ function VariantRow({
   onDelete,
   onError,
 }: {
+  kind: CategoryKind;
   initial: Row;
   seed: number;
   isNew?: boolean;
@@ -246,6 +277,7 @@ function VariantRow({
   onError: (msg: string | null) => void;
 }) {
   const [row, setRow] = useState<Row>(initial);
+  const fields = fieldsOf(kind);
   // The stock the field was last in step with the server at. While the owner hasn't touched the
   // field, it follows the server (an order or a receipt moved the stock after a reload).
   const [opened, setOpened] = useState(initial.stock);
@@ -275,7 +307,11 @@ function VariantRow({
   };
 
   // The label is shown on cards (phones/tablets) and hidden in the desktop row, which has a header.
-  const field = (label: string, key: keyof Row, opts: { required?: boolean; numeric?: boolean } = {}) => (
+  const field = (
+    label: string,
+    key: keyof Row,
+    opts: { required?: boolean; numeric?: boolean; placeholder?: string } = {},
+  ) => (
     <label className="block min-w-0">
       <span className="mb-1 block text-[11px] font-semibold tracking-wide text-muted uppercase xl:hidden">
         {label}
@@ -284,11 +320,15 @@ function VariantRow({
         className="input"
         inputMode={opts.numeric === false ? "text" : "decimal"}
         required={opts.required}
+        placeholder={opts.placeholder}
+        aria-label={label}
         value={row[key] as string}
         onChange={set(key)}
       />
     </label>
   );
+  // A new variant can be added once it has what its kind needs and a retail price.
+  const ready = (!fields.volumeRequired || row.volume_ml.trim() !== "") && row.retail_price.trim() !== "";
 
   return (
     <div
@@ -297,7 +337,9 @@ function VariantRow({
       } ${GRID}`}
     >
       {isNew && (
-        <div className="mb-2 text-sm font-semibold xl:hidden">Добавить объём</div>
+        <div className="mb-2 text-sm font-semibold xl:hidden">
+          {kind === "perfume" ? "Добавить объём" : "Добавить вариант"}
+        </div>
       )}
       <div className="mb-3 xl:mb-0">
         <ImageUpload
@@ -308,17 +350,28 @@ function VariantRow({
         />
       </div>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:contents">
-        {field(`Объём, мл`, "volume_ml", { required: true })}
-        <label className="flex items-center gap-2 self-end pb-2.5 text-sm xl:justify-center xl:self-auto xl:pb-0">
-          <input
-            type="checkbox"
-            className="accent-gold"
-            checked={row.is_tester}
-            onChange={(e) => setRow({ ...row, is_tester: e.target.checked })}
-            aria-label="Тестер"
-          />
-          <span className="xl:hidden">Тестер</span>
-        </label>
+        <div className={`grid min-w-0 gap-2 ${fields.volume && fields.option ? "grid-cols-2 xl:grid-cols-[64px_1fr]" : ""}`}>
+          {fields.volume && field("Объём, мл", "volume_ml", { required: fields.volumeRequired })}
+          {fields.option &&
+            field("Вариант", "option", {
+              numeric: false,
+              placeholder: kind === "accessories" ? "Чёрная, большая…" : "Оттенок, 10 г…",
+            })}
+        </div>
+        {fields.tester ? (
+          <label className="flex items-center gap-2 self-end pb-2.5 text-sm xl:justify-center xl:self-auto xl:pb-0">
+            <input
+              type="checkbox"
+              className="accent-gold"
+              checked={row.is_tester}
+              onChange={(e) => setRow({ ...row, is_tester: e.target.checked })}
+              aria-label="Тестер"
+            />
+            <span className="xl:hidden">Тестер</span>
+          </label>
+        ) : (
+          <span className="hidden xl:block" />
+        )}
         {field("Артикул", "sku", { numeric: false })}
         {field("Остаток, шт.", "stock")}
         {field(`Розница, ${CURRENCY}`, "retail_price", { required: true })}
@@ -355,8 +408,15 @@ function VariantRow({
           <button
             type="button"
             className="btn btn-gold btn-sm flex-1 xl:flex-none"
-            disabled={busy || !row.volume_ml || !row.retail_price}
-            onClick={() => run(() => onSave(row, "", opened))}
+            disabled={busy || !ready}
+            onClick={() =>
+              run(async () => {
+                await onSave(row, "", opened);
+                // The form for the next variant starts empty at once, not when the list reloads:
+                // what is typed into it meanwhile must not be thrown away by a remount.
+                setRow(initial);
+              })
+            }
           >
             Добавить
           </button>
@@ -380,7 +440,7 @@ function VariantRow({
               className="btn btn-danger btn-sm"
               disabled={busy}
               onClick={() => onDelete && run(onDelete)}
-              title="Удалить объём"
+              title="Удалить вариант"
             >
               <span className="xl:hidden">Удалить</span>
               <span className="hidden xl:inline">✕</span>

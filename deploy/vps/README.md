@@ -144,6 +144,88 @@ gpg --decrypt kyko-<дата>.dump.gpg > kyko-<дата>.dump    # спроси�
 Затем `pg_restore`, как выше. Что копия ушла, видно в `/var/log/kyko-backup.log`
 («off-site copy …»; при ошибке — «off-site copy FAILED»).
 
+**Пароль шифрования и `.env` — ещё и в менеджере паролей.** Если сервер пропадёт, вместе с ним
+пропадут `/root/.kyko-backup-passphrase` и `/opt/kyko/deploy/vps/.env` (пароль базы, `JWT_SECRET`,
+ключи R2, SMTP, Telegram). Без пароля шифрования копии на Диске и в R2 не открыть, а без
+`JWT_SECRET` после переезда разлогинятся все и перестанут открываться гостевые ссылки на заказы.
+Сохраните оба (содержимое `.env` — как защищённую заметку) и обновляйте запись, когда меняете `.env`.
+
+### Свой ключ Google для Диска
+
+rclone ходит на Диск через общий ключ (client_id), который Google отключает в 2026 году; в логе об
+этом пишет `NOTICE: … shared Google Drive client_id`. Когда он перестанет работать, копии на Диск
+остановятся (придёт сообщение в Telegram). Свой ключ делается один раз, бесплатно:
+
+1. [console.cloud.google.com](https://console.cloud.google.com) под аккаунтом магазина → новый проект
+   «Kyko backups» → «APIs & Services» → «Library» → **Google Drive API** → Enable.
+2. «OAuth consent screen» (Google Auth Platform): тип **External**, имя «Kyko backups», почта
+   поддержки и разработчика — почта магазина. В «Data access» добавить область
+   `.../auth/drive.file` (она не «чувствительная», проверка Google не нужна). В «Audience» нажать
+   **Publish app** (статус In production): у приложения в статусе Testing вход истекает через 7 дней.
+3. «Clients» → «Create client» → тип **Desktop app** → скопировать Client ID и Client secret.
+4. На сервере: `/opt/kyko/deploy/vps/drive-client.sh '<Client ID>' '<Client secret>'`. Скрипт покажет
+   команду `rclone authorize …` для Mac; после входа в Google вставьте её ответ на сервере. Он сам
+   сделает копию и покажет её на Диске; если что-то не так, вернёт прежнюю настройку.
+
+С областью `drive.file` новый ключ не видит файлы, сделанные старым, поэтому на Диске появится
+вторая папка `kyko-backups`; старую через месяц можно удалить вручную.
+
+### Если копия не удалась: сообщение в Telegram
+
+Когда ночная копия не получилась (дамп базы, шифрование, копия на Диск или в R2, или нет пароля
+шифрования), `backup.sh` пишет об этом в Telegram тем же ботом, что присылает заказы
+(`TELEGRAM_BOT_TOKEN` в `.env`), всем получателям из админки («Настройки» → Telegram). В
+сообщении — что именно не так; подробности в `/var/log/kyko-backup.log`. Сообщение уходит, только
+когда настроены копии вне сервера (`OFFSITE_REMOTE` в `.env`): без них в логе пишется «alert NOT
+sent: OFFSITE_REMOTE is empty». Копия перед обновлением (`backup.sh deploy`) не пишет: если она не
+удалась, обновление и так останавливается с ошибкой в GitHub Actions. Проверить, что сообщение
+доходит (сделает лишний ночной дамп и нарочно «не найдёт» пароль):
+
+```bash
+cd /opt/kyko/deploy/vps && OFFSITE_PASSPHRASE_FILE=/nonexistent ./backup.sh; echo "код $?"
+```
+
+Должно прийти «Kyko: ночная копия базы не удалась…», код — 1.
+
+**Если копия не запустилась вовсе** (cron сломался, сервер выключен), Telegram промолчит. Это
+ловит `HEALTHCHECK_URL` (необязательно): заведите бесплатную проверку на healthchecks.io
+(Period — 1 day, Grace — 2 hours), впишите её адрес в `.env`:
+
+```bash
+echo 'HEALTHCHECK_URL=https://hc-ping.com/<uuid>' >> /opt/kyko/deploy/vps/.env
+```
+
+Пересборка не нужна: `backup.sh` читает `.env` сам. После удачной ночной копии он открывает этот
+адрес, после неудачной — `<адрес>/fail`; если за сутки с запасом не пришло ни того, ни другого,
+healthchecks.io напишет на почту или в Telegram.
+
+### Учения: восстановление раз в квартал
+
+Копия, которую ни разу не открывали, — не копия. Раз в три месяца проверьте всю цепочку на
+сервере: последняя копия с Google Диска → расшифровка паролем **из менеджера паролей** → отдельная
+база `kyko_restore_check` рядом с боевой (магазин не останавливается) → сравнение числа заказов.
+
+```bash
+cd /opt/kyko/deploy/vps
+mkdir -p -m 700 /root/kyko-restore && cd /root/kyko-restore
+LATEST=$(rclone lsf gdrive:kyko-backups --include 'kyko-*.dump.gpg' | sort | tail -n 1)
+echo "$LATEST"                                   # дата в имени — прошлая ночь
+rclone copy "gdrive:kyko-backups/$LATEST" .
+gpg --pinentry-mode loopback --decrypt -o restore.dump "$LATEST"   # введите пароль из менеджера
+cd /opt/kyko/deploy/vps
+docker compose exec -T db createdb -U kyko kyko_restore_check
+docker compose exec -T db pg_restore -U kyko -d kyko_restore_check --no-owner < /root/kyko-restore/restore.dump
+docker compose exec -T db psql -U kyko -d kyko_restore_check -Atc 'select count(*) from orders'
+docker compose exec -T db psql -U kyko -d kyko -Atc 'select count(*) from orders'
+docker compose exec -T db dropdb -U kyko kyko_restore_check
+rm -rf /root/kyko-restore                        # расшифрованный дамп с данными покупателей
+```
+
+В копии заказов столько же, сколько в боевой базе, или чуть меньше (заказы, пришедшие после 3:15).
+Если `gpg` не принял пароль, `pg_restore` упал или заказов в копии заметно меньше — копии
+испорчены: разберитесь сразу, не дожидаясь, пока понадобятся. То же для R2: `r2:<бакет>/kyko-backups`
+вместо `gdrive:kyko-backups`.
+
 ## Мониторинг
 
 UptimeRobot на `https://<домен>/api/health` (см. основной README): если сайт или база упадут,

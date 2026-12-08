@@ -6,6 +6,7 @@ import { Block, Toggle, confirm, moneyText, parseMoney } from "@/components/admi
 import { ScanField, type ScanResult } from "@/components/admin/scan";
 import { Button, Field, Muted, Notice, Txt } from "@/components/ui";
 import type { AdminVariant, Supplier, VariantSupplierPrice } from "@/lib/admin-types";
+import type { CategoryKind } from "@/lib/types";
 import { api, errorText } from "@/lib/api";
 import { dayMonth, tenge, volumeLabel } from "@/lib/format";
 import { useApi } from "@/lib/queries";
@@ -13,6 +14,7 @@ import { colors, fonts, radius } from "@/theme";
 
 type Row = {
   volume_ml: string;
+  option: string;
   is_tester: boolean;
   sku: string;
   stock: string;
@@ -26,6 +28,7 @@ type Row = {
 
 const EMPTY: Row = {
   volume_ml: "",
+  option: "",
   is_tester: false,
   sku: "",
   stock: "0",
@@ -39,7 +42,8 @@ const EMPTY: Row = {
 
 function toRow(v: AdminVariant): Row {
   return {
-    volume_ml: String(v.volume_ml),
+    volume_ml: v.volume_ml === null ? "" : String(v.volume_ml),
+    option: v.option ?? "",
     is_tester: v.is_tester,
     sku: v.sku ?? "",
     stock: String(v.stock),
@@ -54,7 +58,8 @@ function toRow(v: AdminVariant): Row {
 
 function toBody(r: Row) {
   return {
-    volume_ml: Number(r.volume_ml),
+    volume_ml: r.volume_ml.trim() === "" ? null : Number(r.volume_ml),
+    option: r.option.trim(),
     is_tester: r.is_tester,
     sku: r.sku.trim() || null,
     stock: Number(r.stock || 0),
@@ -76,6 +81,18 @@ function editBody(r: Row, openedStock: number, stockNote: string) {
   const { stock, ...rest } = toBody(r);
   if (stock === openedStock) return rest;
   return { ...rest, stock, stock_expected: openedStock, stock_note: stockNote || null };
+}
+
+/** Which fields a variant has, by the product's kind (the server checks the same). Perfumes: a
+ * volume, testers. Cosmetics: a volume and/or an option («02», «10 г»), testers. Accessories: an
+ * option («Чёрная»), no volume, no testers. */
+function fieldsOf(kind: CategoryKind) {
+  return {
+    volume: kind !== "accessories",
+    volumeRequired: kind === "perfume",
+    option: kind !== "perfume",
+    tester: kind !== "accessories",
+  };
 }
 
 const percent = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
@@ -209,10 +226,12 @@ function Barcodes({
  */
 export function VariantsEditor({
   productId,
+  kind = "perfume",
   variants,
   onChanged,
 }: {
   productId: number;
+  kind?: CategoryKind;
   variants: AdminVariant[];
   onChanged: () => void;
 }) {
@@ -221,7 +240,7 @@ export function VariantsEditor({
     `/admin/products/${productId}/supplier-prices`,
   );
   return (
-    <Block title="Объёмы, цены и остатки">
+    <Block title={kind === "perfume" ? "Объёмы, цены и остатки" : "Варианты, цены и остатки"}>
       <Muted style={{ fontSize: 12 }}>
         Пустая оптовая / крупнооптовая цена = берётся цена уровнем выше.
       </Muted>
@@ -229,9 +248,10 @@ export function VariantsEditor({
         <VariantCard
           // A saved volume starts over from what the server keeps.
           key={`${v.id}-${JSON.stringify(toRow(v))}`}
+          kind={kind}
           initial={toRow(v)}
           seed={v.id}
-          title={volumeLabel(v.volume_ml, v.is_tester)}
+          title={volumeLabel(v.volume_ml, v.is_tester, v.option) || "Вариант"}
           extra={
             <>
               <SupplierCosts
@@ -249,18 +269,19 @@ export function VariantsEditor({
             onChanged();
           }}
           onDelete={async () => {
-            const label = volumeLabel(v.volume_ml, v.is_tester);
-            if (!(await confirm("Удалить объём?", label, "Удалить"))) return;
+            const label = volumeLabel(v.volume_ml, v.is_tester, v.option);
+            if (!(await confirm("Удалить вариант?", label, "Удалить"))) return;
             await api(`/admin/variants/${v.id}`, { method: "DELETE" });
             onChanged();
           }}
         />
       ))}
       <VariantCard
-        key={`new-${variants.length}`}
+        key="new"
+        kind={kind}
         initial={EMPTY}
         seed={0}
-        title="Добавить объём"
+        title={kind === "perfume" ? "Добавить объём" : "Добавить вариант"}
         isNew
         onSave={async (row) => {
           await api(`/admin/products/${productId}/variants`, { body: toBody(row) });
@@ -272,6 +293,7 @@ export function VariantsEditor({
 }
 
 function VariantCard({
+  kind,
   initial,
   seed,
   title,
@@ -282,6 +304,7 @@ function VariantCard({
 }: {
   initial: Row;
   seed: number;
+  kind: CategoryKind;
   title: string;
   isNew?: boolean;
   extra?: ReactNode;
@@ -289,6 +312,7 @@ function VariantCard({
   onDelete?: () => Promise<void>;
 }) {
   const [row, setRow] = useState<Row>(initial);
+  const fields = fieldsOf(kind);
   // The stock the field was last in step with the server at. While the owner hasn't touched the
   // field, it follows the server (an order or a receipt moved the stock after a reload).
   const [opened, setOpened] = useState(initial.stock);
@@ -346,7 +370,12 @@ function VariantCard({
         hint="Своё фото объёма; без него — фото товара."
       />
       <View style={styles.grid}>
-        {num("Объём, мл", "volume_ml")}
+        {fields.volume && num("Объём, мл", "volume_ml")}
+        {fields.option &&
+          num("Вариант", "option", {
+            decimal: false,
+            placeholder: kind === "accessories" ? "Чёрная, большая…" : "Оттенок, 10 г…",
+          })}
         {num("Артикул", "sku", { decimal: false })}
         {num("Остаток, шт.", "stock")}
         {num("Себестоимость, ₸", "cost_price", { placeholder: "не указана" })}
@@ -364,11 +393,13 @@ function VariantCard({
           onChangeText={setStockNote}
         />
       )}
-      <Toggle
-        label="Тестер"
-        value={row.is_tester}
-        onChange={(v) => setRow({ ...row, is_tester: v })}
-      />
+      {fields.tester && (
+        <Toggle
+          label="Тестер"
+          value={row.is_tester}
+          onChange={(v) => setRow({ ...row, is_tester: v })}
+        />
+      )}
       <Toggle
         label="Показывать на сайте"
         value={row.is_active}
@@ -383,8 +414,14 @@ function VariantCard({
             testID="variant-add"
             style={{ flex: 1 }}
             loading={busy}
-            disabled={!row.volume_ml || !row.retail_price}
-            onPress={() => void run(() => onSave(row, "", opened))}
+            disabled={(fields.volumeRequired && !row.volume_ml) || !row.retail_price}
+            onPress={() =>
+              void run(async () => {
+                await onSave(row, "", opened);
+                // The next variant's form starts empty at once, not when the list reloads.
+                setRow(initial);
+              })
+            }
           />
         ) : (
           <>

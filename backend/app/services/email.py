@@ -11,7 +11,7 @@ import ssl
 from email.message import EmailMessage
 
 from app.config import get_settings
-from app.models import Order, OrderChannel, OrderStatus, volume_label
+from app.models import Order, OrderChannel, OrderStatus
 from app.services.orders import customer_link, fmt_money
 
 log = logging.getLogger(__name__)
@@ -89,8 +89,7 @@ def _order_link(order: Order) -> str:
 def order_placed(order: Order) -> tuple[str, str]:
     """Subject and text of «we have your order»."""
     lines = [
-        f"• {i.brand_name} {i.product_name}, {volume_label(i.volume_ml, i.is_tester)}"
-        f" × {i.quantity} — {fmt_money(i.price_applied * i.quantity)}"
+        f"• {i.brand_name} {i.label} × {i.quantity} — {fmt_money(i.price_applied * i.quantity)}"
         for i in order.items
     ]
     body = "\n".join(

@@ -11,10 +11,11 @@ from app.services.throttle import Throttle
 
 router = APIRouter(tags=["analytics"])
 
-# Each device sends a batch every few seconds at most; all of them together are capped too, so
-# nobody can fill the database by making up device ids. What goes over is dropped quietly.
-per_device = Throttle(limit=30, window=60)
-everyone = Throttle(limit=1500, window=60)
+# Counted in events, not batches (a batch holds up to 50). A shopper makes a few events a minute
+# (a visit, product pages, searches); all devices together are capped too, so nobody can fill
+# the database by making up device ids. What goes over is dropped quietly.
+per_device = Throttle(limit=120, window=60)
+everyone = Throttle(limit=3000, window=60)
 
 
 def _staff(db: Session, authorization: str | None) -> bool:
@@ -33,13 +34,12 @@ def record_events(
     authorization: str | None = Header(default=None),
     db: Session = Depends(get_db),
 ):
-    """What a shopper looked at and searched for (services/analytics.py). Anonymous."""
-    if (
-        not per_device.retry_after(data.device)
-        and not everyone.retry_after("all")
-        and not _staff(db, authorization)
-    ):
-        per_device.hit(data.device)
-        everyone.hit("all")
-        analytics.record(db, data)
+    """What a shopper looked at and searched for (services/analytics.py). Anonymous. Always 204
+    once the batch's envelope is right: events over the limits, odd ones and kinds this server
+    doesn't know yet are dropped quietly."""
+    room = min(per_device.room(data.device), everyone.room("all"), len(data.events))
+    if room > 0 and not _staff(db, authorization):
+        per_device.hit(data.device, room)
+        everyone.hit("all", room)
+        analytics.record(db, data, limit=room)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

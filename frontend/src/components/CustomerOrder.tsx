@@ -8,6 +8,7 @@ import { OrderItemsTable } from "@/components/OrderItemsTable";
 import { ErrorBox, Spinner, StatusBadge, SuccessBox } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { CONTACTS, whatsappLink } from "@/lib/contacts";
 import { PAYMENT_LABELS, dateTime } from "@/lib/format";
 import type { Order } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
@@ -59,13 +60,13 @@ export function CustomerOrder({
     <div className="space-y-6">
       {created && order.status === "new" && (
         <SuccessBox>
-          Спасибо! Заказ № {order.id} создан. Менеджер свяжется с вами для подтверждения и оплаты
-          (по факту или переводом).
+          Спасибо! Заказ № {order.id} создан
+          {order.contact_email ? `, мы прислали его на ${order.contact_email}` : ""}.
           {guestKey !== undefined && (
             <>
               {" "}
-              Сохраните эту страницу в закладки: по её адресу видно, что с заказом
-              {order.contact_email ? `, и мы прислали его на ${order.contact_email}` : ""}.
+              Заказ сохранён в этом браузере: он есть в «Мои заказы». Войдите или зарегистрируйтесь
+              здесь же, и он перейдёт в ваш аккаунт.
             </>
           )}
         </SuccessBox>
@@ -87,12 +88,29 @@ export function CustomerOrder({
           </h2>
           <div className="text-sm text-muted">от {dateTime(order.created_at)}</div>
         </div>
-        {order.status === "new" && (
-          <button className="btn btn-danger btn-sm" onClick={cancel} disabled={busy}>
-            Отменить заказ
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-3">
+          <a
+            href={whatsappLink(orderQuestion(order.id))}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn btn-outline btn-sm"
+          >
+            Вопрос по заказу
+          </a>
+          {order.status === "new" && (
+            // Secondary on purpose: a text link next to the question, not a red button.
+            <button
+              type="button"
+              className="text-sm text-red-700 underline hover:text-red-900 disabled:opacity-50"
+              onClick={cancel}
+              disabled={busy}
+            >
+              Отменить заказ
+            </button>
+          )}
+        </div>
       </div>
+      {order.channel === "online" && order.status === "new" && <NextSteps />}
       {cancelError && <ErrorBox>{cancelError}</ErrorBox>}
 
       <OrderItemsTable order={order} />
@@ -124,5 +142,30 @@ export function CustomerOrder({
         </div>
       )}
     </div>
+  );
+}
+
+/** The WhatsApp message about an order (the app's order screen sends the same). */
+const orderQuestion = (id: number) => `Здравствуйте! Вопрос по заказу № ${id}`;
+
+/**
+ * «Что дальше» on a new online order: orders, payment and delivery are agreed in WhatsApp. The
+ * hours are the ones on the contacts page; the app's order screen says the same.
+ */
+function NextSteps() {
+  return (
+    <section className="card p-5 text-sm" aria-labelledby="next-steps">
+      <h3 id="next-steps" className="font-serif text-xl font-bold">
+        Что дальше
+      </h3>
+      <ol className="mt-2 list-decimal space-y-1 pl-5">
+        <li>
+          Менеджер напишет вам в WhatsApp с номера {CONTACTS[0].label}. Отвечаем ежедневно с 10:00
+          до 22:00.
+        </li>
+        <li>Подтвердит наличие, доставку и оплату (при получении или переводом).</li>
+        <li>Статус заказа будет меняться на этой странице.</li>
+      </ol>
+    </section>
   );
 }

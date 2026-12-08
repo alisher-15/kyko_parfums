@@ -1,0 +1,84 @@
+# Weekly update pull requests for every package manager in the repo. Minor and patch updates come
+# grouped, one PR per ecosystem and folder. Majors are not proposed (`"*"` semver-major ignored):
+# they are planned by hand (Node and Python move to LTS versions only, TypeScript and ESLint when
+# the Next and Expo configs support them). Every PR goes through CI like
+# any other and is merged by hand: a merge into main deploys the shop (deploy/vps/README.md).
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories:
+      - /frontend
+      - /e2e
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      npm-minor-patch:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
+
+  # The app's Expo and React Native packages (and the TypeScript the SDK expects) move together
+  # with the Expo SDK, with `npx expo install --fix` (mobile/README.md), never one by one. react, react-dom and react-native are pinned exactly by
+  # the SDK: React Native refuses a react of any other version, and its 0.x "minor" is a major.
+  - package-ecosystem: npm
+    directory: /mobile
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      mobile-minor-patch:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
+      - dependency-name: expo
+      - dependency-name: "expo-*"
+      - dependency-name: "@expo/*"
+      - dependency-name: react
+      - dependency-name: react-dom
+      - dependency-name: react-native
+      - dependency-name: "react-native-*"
+      - dependency-name: "@react-native/*"
+      - dependency-name: "@react-native-*"
+      - dependency-name: typescript
+
+  - package-ecosystem: pip
+    directory: /backend
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      pip-minor-patch:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
+
+  - package-ecosystem: docker
+    directories:
+      - /
+      - /backend
+      - /frontend
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      docker-minor-patch:
+        update-types: [minor, patch]
+    # Python's 3.x and Node's version are base image tags: only moved by hand, to LTS versions.
+    ignore:
+      - dependency-name: python
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: node
+        update-types: [version-update:semver-major, version-update:semver-minor]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      actions-minor-patch:
+        update-types: [minor, patch]

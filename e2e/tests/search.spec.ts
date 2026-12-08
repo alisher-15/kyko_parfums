@@ -51,6 +51,13 @@ test.describe("на телефоне", () => {
     await page.waitForURL(`**/products/${sauvage.id}`);
     await expect(page.getByRole("heading", { level: 1 })).toContainText(sauvage.name);
 
+    // A typo: no exact match, the similar products are shown at once under a note.
+    await page.goto("/search");
+    await page.getByRole("main").getByLabel("Поиск по аромату или бренду").fill("savage");
+    await expect(page.getByText("Точных совпадений нет. Возможно, вы искали:")).toBeVisible();
+    await expect(page.getByRole("main").getByRole("link", { name: /Sauvage/ }).first()).toBeVisible();
+    await expect(page.getByText("Ничего не нашли по «savage».")).toHaveCount(0);
+
     // Nothing found: a question in WhatsApp about what was typed.
     await page.goto("/search");
     const nonsense = `несуществующий${Date.now()}`;

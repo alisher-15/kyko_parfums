@@ -1,10 +1,34 @@
 # HTTPS for the shop's domain: Caddy gets the certificate from Let's Encrypt and renews it.
+
+# Security headers on every answer, the API and /media included: Next's headers() reaches only
+# the pages, not what it proxies to FastAPI. The values are the ones next.config.ts sends, so on
+# pages Caddy only replaces them with the same (the block is deferred, because of the removals,
+# and its fields replace the upstream ones rather than doubling them). No includeSubDomains in
+# HSTS: nothing here vouches that every subdomain of the domain is on HTTPS. The pages' CSP stays
+# Next's own.
+(security) {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+		-Via
+	}
+}
+
 {$DOMAIN} {
+	import security
+	# Uploaded files (banners, photos) are shown as pictures only, never run as a page.
+	header /media/* {
+		Content-Security-Policy "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox"
+		defer
+	}
 	encode zstd gzip
 	reverse_proxy app:10000
 }
 
 # www.kyko.kz → kyko.kz
 www.{$DOMAIN} {
+	import security
 	redir https://{$DOMAIN}{uri} permanent
 }

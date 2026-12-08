@@ -11,14 +11,14 @@ import { useCart } from "@/lib/cart";
 import { OFFER_URL, PRIVACY_URL, assetUrl } from "@/lib/config";
 import { useCurrency } from "@/lib/currency";
 import {
-  dayMonth,
-  formatPhone,
-  percentOff,
-  plural,
   ROLE_LABELS,
   STATUS_LABELS,
+  dayMonth,
+  formatPhone,
+  itemLabel,
+  percentOff,
+  plural,
   tenge,
-  volumeLabel,
 } from "@/lib/format";
 import type { OrderStatus, PromotionPublic, Quote, User } from "@/lib/types";
 import { colors, fonts, radius, statusColors } from "@/theme";
@@ -151,7 +151,7 @@ export function QuoteHints({ quote }: { quote: Quote }) {
   const names = new Map(
     quote.lines.map((l) => [
       l.variant_id,
-      `${l.product_name}, ${volumeLabel(l.volume_ml, l.is_tester)}`,
+      `${itemLabel(l.product_name, l.volume_ml, l.is_tester, l.option)}`,
     ]),
   );
   return (

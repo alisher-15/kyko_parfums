@@ -23,7 +23,7 @@ from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 from typing import Any
 
 from openpyxl import Workbook
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, aliased, joinedload
 
 from app.models import (
@@ -168,7 +168,8 @@ def _testers_of(db: Session, bottle_ids: set[int]) -> dict[int, int]:
         .join(
             ProductVariant,
             (ProductVariant.product_id == bottle.product_id)
-            & (ProductVariant.volume_ml == bottle.volume_ml)
+            & ProductVariant.volume_ml.is_not_distinct_from(bottle.volume_ml)
+            & (func.lower(ProductVariant.option) == func.lower(bottle.option))
             & ProductVariant.is_tester,
         )
         .where(bottle.id.in_(bottle_ids), ~bottle.is_tester)
@@ -420,6 +421,7 @@ LINK_COLUMNS = [
     ("name", "Название"),
     ("type", "Тип"),
     ("volume_ml", "Объём, мл"),
+    ("option", "Вариант"),
     ("is_tester", "Тестер"),
     ("ignored", "Не наш товар"),
 ]
@@ -429,6 +431,7 @@ LINK_ALIASES = {
     "name": {"название", "name"},
     "type": {"тип", "type"},
     "volume_ml": {"объем мл", "объем", "volume_ml", "volume"},
+    "option": {"вариант", "option"},
     "is_tester": {"тестер", "tester", "is_tester"},
     "ignored": {"не наш товар", "ignored"},
 }
@@ -452,13 +455,14 @@ def export_links(db: Session, supplier: Supplier) -> bytes:
     for link in links:
         v = link.variant
         if v is None:
-            ws.append([link.line, None, None, None, None, None, "да"])
+            ws.append([link.line, None, None, None, None, None, None, "да"])
         else:
             p = v.product
             tester = "да" if v.is_tester else "нет"
-            ws.append([link.line, p.brand.name, p.name, p.type, v.volume_ml, tester, None])
+            row = [link.line, p.brand.name, p.name, p.type, v.volume_ml, v.option, tester, None]
+            ws.append(row)
     ws.freeze_panes = "B2"
-    for col, width in zip("ABCDEFG", (70, 22, 34, 10, 10, 8, 13), strict=True):
+    for col, width in zip("ABCDEFGH", (70, 22, 34, 10, 10, 14, 8, 13), strict=True):
         ws.column_dimensions[col].width = width
     return sheets.to_bytes(wb)
 
@@ -526,12 +530,17 @@ def import_links(db: Session, supplier: Supplier, content: bytes, filename: str)
         if product is None:
             result.problems.append((row, line, "нет такого товара на сайте"))
             continue
+        option = (_text(cell(cells, "option"), 64) or "").lower()
         variant = next(
-            (v for v in product.variants if v.volume_ml == volume and v.is_tester == tester),
+            (
+                v
+                for v in product.variants
+                if v.volume_ml == volume and v.option.lower() == option and v.is_tester == tester
+            ),
             None,
         )
         if variant is None:
-            result.problems.append((row, line, "у товара нет такого объёма"))
+            result.problems.append((row, line, "у товара нет такого объёма или варианта"))
             continue
         link_line(db, supplier, line, variant.id, known)
         result.linked += 1

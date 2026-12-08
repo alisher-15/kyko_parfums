@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.models import Gender, Order, OrderChannel, OrderItem, Product
+from app.models import Gender, Order, OrderChannel, OrderItem, Product, item_label
 from app.services import sheets
 
 SHOP_NAME = "Kyko"
@@ -111,7 +111,7 @@ def build_invoice(order: Order, details: dict[int, tuple[str | None, Gender | No
             [
                 n,
                 item.brand_name,
-                item.product_name,
+                item_label(item.product_name, None, False, item.option),
                 ptype,
                 GENDER_LABELS.get(gender) if gender else None,
                 item.volume_ml,

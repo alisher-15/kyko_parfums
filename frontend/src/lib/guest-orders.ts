@@ -53,3 +53,8 @@ export async function claimGuestOrders(): Promise<void> {
     // Offline or the session ended: tried again at the next sign-in or page load.
   }
 }
+
+/** The guest orders this browser keeps, newest first: «Мои заказы» lists them for a guest. */
+export function savedGuestOrders(): GuestOrderKey[] {
+  return read().filter((o) => Number.isInteger(o?.id) && typeof o?.key === "string");
+}

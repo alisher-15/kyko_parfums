@@ -500,7 +500,7 @@ class PricingSettingsOut(BaseModel):
     bulk_min_item_qty: int
     max_store_discount_percent: float
     show_next_tier: bool
-    show_decants: bool = False
+    show_decants: bool = True
     next_tier_terms: str | None
     updated_at: datetime
 

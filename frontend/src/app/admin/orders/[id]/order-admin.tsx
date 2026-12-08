@@ -259,7 +259,7 @@ export function OrderAdmin({ id }: { id: number }) {
         <div className="card p-5 text-sm">
           <div className="label">Заметка менеджера</div>
           <textarea
-            className="input min-h-24"
+            aria-label="Заметка менеджера" className="input min-h-24"
             value={note ?? order.admin_note ?? ""}
             onChange={(e) => setNote(e.target.value)}
           />

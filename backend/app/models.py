@@ -705,9 +705,10 @@ class PricingSettings(Base):
     bulk_min_item_qty: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     # Show wholesale customers the bulk price as their "next price" (upsell teaser).
     show_next_tier: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
-    # Decants are sold on the site and in the app only while this is on; until the shop has filled
-    # them in, they are hidden from customers (the till and the admin panel always see them).
-    show_decants: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # The shop-wide switch for decants: a kill switch, on by default (migration 0030). Off hides all
+    # decants from customers (the till and the admin panel always see them); on, each decant is
+    # seen when it is ticked and priced.
+    show_decants: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     # Conditions for getting bulk prices, shown next to the teaser.
     next_tier_terms: Mapped[str | None] = mapped_column(Text)
     # Largest discount an admin may give per line in a store sale.

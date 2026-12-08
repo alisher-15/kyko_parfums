@@ -128,7 +128,7 @@ function BrandRow({
         <ImageUpload compact kind="original" value={logo} onChange={setLogo} seed={brand.id} />
       </td>
       <td>
-        <input className="input max-w-xs" value={name} onChange={(e) => setName(e.target.value)} />
+        <input aria-label="Название бренда" className="input max-w-xs" value={name} onChange={(e) => setName(e.target.value)} />
       </td>
       <td>
         <Link href={`/admin/products?brand_id=${brand.id}`} className="hover:text-gold">

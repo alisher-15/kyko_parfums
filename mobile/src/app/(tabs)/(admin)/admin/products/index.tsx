@@ -10,7 +10,7 @@ import type { AdminCategory, AdminProduct } from "@/lib/admin-types";
 import { errorText } from "@/lib/api";
 import { fullName } from "@/lib/categories";
 import { XLSX, saveAndShare } from "@/lib/files";
-import { tenge, volumeLabel } from "@/lib/format";
+import { emptyDecantsNote, isEmptyDecant, tenge, volumeLabel } from "@/lib/format";
 import { useApi, usePages } from "@/lib/queries";
 import type { Brand } from "@/lib/types";
 import { colors, fonts, radius } from "@/theme";
@@ -244,15 +244,23 @@ function ProductRow({ product: p, section }: { product: AdminProduct; section: s
         {p.variants.length === 0 ? (
           <Txt style={{ fontSize: 12, color: colors.warn }}>Нет объёмов и цен</Txt>
         ) : (
-          p.variants.slice(0, 3).map((v) => (
-            <Muted key={v.id} style={{ fontSize: 12 }}>
-              {volumeLabel(v.volume_ml, v.is_tester, v.option, v.is_decant)} ·{" "}
-              {tenge(v.retail_price)} · {v.stock} шт.
-            </Muted>
-          ))
+          p.variants
+            .filter((v) => !isEmptyDecant(v))
+            .slice(0, 3)
+            .map((v) => (
+              <Muted key={v.id} style={{ fontSize: 12 }}>
+                {volumeLabel(v.volume_ml, v.is_tester, v.option, v.is_decant)} ·{" "}
+                {tenge(v.retail_price)} · {v.stock} шт.
+              </Muted>
+            ))
         )}
-        {p.variants.length > 3 && (
-          <Muted style={{ fontSize: 12 }}>ещё {p.variants.length - 3}…</Muted>
+        {p.variants.filter((v) => !isEmptyDecant(v)).length > 3 && (
+          <Muted style={{ fontSize: 12 }}>
+            ещё {p.variants.filter((v) => !isEmptyDecant(v)).length - 3}…
+          </Muted>
+        )}
+        {emptyDecantsNote(p.variants) !== "" && (
+          <Muted style={{ fontSize: 12 }}>{emptyDecantsNote(p.variants)}</Muted>
         )}
         <View style={{ flexDirection: "row", gap: 6, marginTop: 2 }}>
           {!p.is_active && <Pill tone="muted" label="Скрыт" />}

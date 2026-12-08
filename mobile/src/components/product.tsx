@@ -49,7 +49,8 @@ export function ProductImage({
           style={[
             StyleSheet.absoluteFill,
             styles.studioPhoto,
-            topInset > 0 && { top: topInset, margin: "6%" },
+            // Under the header; above the sheet (24) and the gallery's dots (about 22 more).
+            topInset > 0 && { top: topInset, margin: "6%", marginBottom: 48 },
           ]}
           contentFit="contain"
           transition={150}

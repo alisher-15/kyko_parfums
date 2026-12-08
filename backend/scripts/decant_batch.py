@@ -27,8 +27,13 @@ from pathlib import Path
 
 from PIL import Image
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+# Run from anywhere (a container's /repo/backend, a cron job): the script's own folder (decant_images)
+# and backend/ (the `app` package, for the R2 upload) are put on the path, as `python -m` would.
+_HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(_HERE), str(_HERE.parent)]
 import decant_images as di  # noqa: E402
+
+from app.services import storage  # noqa: E402
 
 MIN_SIDE = 400  # a source photo smaller than this is too soft even at 1.5x
 WHITE = 245  # edges must be at least this light
@@ -119,6 +124,10 @@ def check(im: Image.Image) -> str | None:
     return None
 
 
+def upload_one(pid: str, digest: str, size: int, path: Path) -> str:
+    return storage.save(f"decants/{pid}/{digest[:8]}-{size}.webp", path.read_bytes(), "image/webp")
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -136,6 +145,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--all-kinds", action="store_true", help="not only kind=perfume")
     args = p.parse_args(argv)
     sizes = sorted({int(x) for x in args.sizes.split(",") if x.strip()})
+    if args.upload and not storage.use_bucket():
+        # Without R2_* the files would silently go to the local media folder and the manifest would
+        # carry /media/… links: refuse instead.
+        print("--upload needs the R2_* settings (deploy/vps/.env); none are set", file=sys.stderr)
+        return 2
     args.out.mkdir(parents=True, exist_ok=True)
     manifest_path = args.out / "manifest.json"
     manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
@@ -189,7 +203,16 @@ def main(argv: list[str] | None = None) -> int:
         ).hexdigest()[:16]
         old = manifest.get(pid, {})
         if args.only_changed and old.get("hash") == digest and old.get("status") == "ok":
-            stats["unchanged"] = stats.get("unchanged", 0) + 1
+            have = [args.out / "images" / pid / f"{v}.webp" for v in sizes]
+            if args.upload and not old.get("urls") and all(f.is_file() for f in have):
+                # Rendered earlier (a run that stopped before uploading): upload, don't redraw.
+                old["urls"] = {
+                    str(v): upload_one(pid, digest, v, f) for v, f in zip(sizes, have, strict=True)
+                }
+                manifest[pid] = old
+                stats["uploaded-again"] = stats.get("uploaded-again", 0) + 1
+            else:
+                stats["unchanged"] = stats.get("unchanged", 0) + 1
             continue
         stats["ok"] = stats.get("ok", 0) + 1
         if args.dry_run:
@@ -214,16 +237,7 @@ def main(argv: list[str] | None = None) -> int:
             "files": {str(v): f"images/{pid}/{v}.webp" for v in sizes},
         }
         if args.upload:
-            from app.services import storage
-
-            entry["urls"] = {
-                str(v): storage.save(
-                    f"decants/{pid}/{digest[:8]}-{v}.webp",
-                    (out / f"{v}.webp").read_bytes(),
-                    "image/webp",
-                )
-                for v in sizes
-            }
+            entry["urls"] = {str(v): upload_one(pid, digest, v, out / f"{v}.webp") for v in sizes}
         manifest[pid] = entry
         if len(timings) % 25 == 0:
             manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=1))

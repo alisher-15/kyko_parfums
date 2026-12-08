@@ -99,6 +99,45 @@ test("поставщики: прайс Каната — привязка стр�
   await expect(page.getByText(/Эрик:\s*—/)).toBeVisible();
 });
 
+test("поставщики: строка без товара — создаём карточку тут же, цена, привязка, отмена", async ({ page }) => {
+  const admin = await adminToken();
+  const brand = `Zq${Date.now().toString(36)}`;
+  const line = `${brand} Nuit Etoile EdP 75`;
+
+  await loginAsAdmin(page);
+  await page.goto("/admin/suppliers");
+  const card = page.locator(".card", { has: page.getByRole("heading", { name: /Канат/ }) });
+  await card.locator('input[type=file][aria-label="Прайс Канат"]').setInputFiles({
+    name: "kanat.csv",
+    mimeType: "text/csv",
+    buffer: kanatCsv(line, 13860),
+  });
+  await expect(card.getByText(/не сопоставлено: 1\./)).toBeVisible();
+
+  // The line is read into a card: brand, name, type, volume; the owner only adds a price.
+  const row = card.locator("li", { hasText: line });
+  await row.getByRole("button", { name: "Создать товар" }).click();
+  await expect(row.getByLabel("Бренд")).toHaveValue(brand);
+  await expect(row.getByLabel("Название")).toHaveValue("Nuit Etoile");
+  await expect(row.getByLabel("Тип")).toHaveValue("EDP");
+  await expect(row.getByLabel("Объём, мл")).toHaveValue("75");
+  await expect(row.getByText("Такого бренда нет: он создастся")).toBeVisible();
+  await row.getByLabel("Цена на сайте, ₸").fill("19000");
+  await row.getByRole("button", { name: "Создать и привязать" }).click();
+
+  await expect(card.getByText(/Создан товар/)).toBeVisible();
+  await expect(card.getByText(/не сопоставлено: 0\./)).toBeVisible();
+  const found = await api("GET", `/admin/products?q=${brand}`, admin);
+  expect(found.items).toHaveLength(1);
+  const made = await api("GET", `/admin/products/${found.items[0].id}`, admin);
+  expect(volume(made, 75)).toMatchObject({ retail_price: 19000, is_active: true });
+
+  // Taken back: the volume, the product and the brand go; the line is unmatched again.
+  await card.getByRole("button", { name: "Отменить" }).click();
+  await expect(card.getByText(/не сопоставлено: 1\./)).toBeVisible();
+  expect((await api("GET", `/admin/products?q=${brand}`, admin)).items).toHaveLength(0);
+});
+
 test("поставщики: прайс Эрика находит товар по штрихкоду", async ({ page }) => {
   const admin = await adminToken();
   const { product, volume: vol } = await pricedProduct(admin);

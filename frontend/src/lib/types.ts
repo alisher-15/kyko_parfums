@@ -880,3 +880,34 @@ export interface Analytics {
   /** Where the site's visits came from (utm_source, else the referring site; null: direct). */
   sources: { source: string | null; sessions: number; orders: number }[];
 }
+
+/** What a price list line looks like as a card, and what the site already has for it. */
+export interface CardDraft {
+  brand: string;
+  brand_id: number | null;
+  name: string;
+  type: string | null;
+  gender: Gender | null;
+  volume_ml: number | null;
+  tester: boolean;
+  barcode: string | null;
+  product: SimilarProduct | null;
+  variant_id: number | null;
+  variant_label: string | null;
+  barcode_owner: string | null;
+  similar: SimilarProduct[];
+}
+
+export interface SimilarProduct {
+  product_id: number;
+  label: string;
+  volumes: string[];
+}
+
+export interface NewCardResult {
+  product_id: number;
+  variant_id: number;
+  label: string;
+  product_created: boolean;
+  brand_created: boolean;
+}

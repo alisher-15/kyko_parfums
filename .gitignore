@@ -30,3 +30,10 @@ frontend/next-env.d.ts
 .DS_Store
 .idea/
 .vscode/
+
+# Claude Code local state (unlazy skill: .claude/skills/unlazy)
+.claude/settings.local.json
+.claude/*.unlazy.bak
+.unlazy/
+/GATES.md
+.unlazy-hook-state.json

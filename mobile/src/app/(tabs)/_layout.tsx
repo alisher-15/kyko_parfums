@@ -57,7 +57,11 @@ function SystemTabs({
       <NativeTabs.Trigger name="(favorites)" hidden={staff} disableAutomaticContentInsets>
         <NativeTabs.Trigger.Icon sf={{ default: "heart", selected: "heart.fill" }} />
         <NativeTabs.Trigger.Label>Избранное</NativeTabs.Trigger.Label>
-        <NativeTabs.Trigger.Badge hidden={!favorites}>{String(favorites)}</NativeTabs.Trigger.Badge>
+        {/* Expo Router reads any non-empty children as the value and ignores `hidden`, and the
+            string "0" is non-empty: with nothing to count the badge gets no children at all. */}
+        <NativeTabs.Trigger.Badge hidden={!favorites}>
+          {favorites ? String(favorites) : undefined}
+        </NativeTabs.Trigger.Badge>
       </NativeTabs.Trigger>
       <NativeTabs.Trigger
         name="(cart)"
@@ -68,7 +72,7 @@ function SystemTabs({
         <NativeTabs.Trigger.Icon sf={{ default: "bag", selected: "bag.fill" }} />
         <NativeTabs.Trigger.Label>Корзина</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Badge hidden={!cart}>
-          {cart > 99 ? "99+" : String(cart)}
+          {cart ? (cart > 99 ? "99+" : String(cart)) : undefined}
         </NativeTabs.Trigger.Badge>
       </NativeTabs.Trigger>
       {/* Staff only: owner, cashier, warehouse (lib/staff.ts). */}

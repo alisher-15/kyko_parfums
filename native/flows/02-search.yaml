@@ -1,0 +1,24 @@
+# The search screen from the home page: suggestions and the way to a product.
+appId: kz.kyko.shop
+---
+- launchApp:
+    clearState: true
+    permissions:
+      all: allow
+- extendedWaitUntil:
+    visible:
+      id: home-search
+    timeout: 60000
+- tapOn:
+    id: home-search
+- tapOn:
+    id: search-input
+- inputText: Chanel
+- extendedWaitUntil:
+    visible: Chanel
+    timeout: 20000
+- takeScreenshot: 20-search
+- tapOn:
+    point: 30%,94%
+- assertVisible:
+    id: catalog-search

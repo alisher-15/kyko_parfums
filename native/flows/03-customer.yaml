@@ -1,0 +1,43 @@
+# Sign in as a retail customer; «Мои заказы» opens inside the profile tab, under the tab bar.
+appId: kz.kyko.shop
+---
+- launchApp:
+    clearState: true
+    permissions:
+      all: allow
+- extendedWaitUntil:
+    visible:
+      id: home-search
+    timeout: 60000
+- tapOn:
+    point: 90%,94%
+- tapOn:
+    id: account-login
+- tapOn:
+    id: login-email
+- inputText: retail@example.com
+- tapOn:
+    id: login-password
+- inputText: password123
+- tapOn:
+    id: login-submit
+# After signing in the app returns to the home screen.
+- extendedWaitUntil:
+    visible:
+      id: home-search
+    timeout: 30000
+- tapOn:
+    point: 90%,94%
+- extendedWaitUntil:
+    visible:
+      id: menu-orders
+    timeout: 30000
+- takeScreenshot: 30-account
+- tapOn:
+    id: menu-orders
+- takeScreenshot: 31-orders
+# The tab bar is under «Мои заказы»: the Каталог tab answers.
+- tapOn:
+    point: 30%,94%
+- assertVisible:
+    id: catalog-search

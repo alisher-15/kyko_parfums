@@ -1,0 +1,133 @@
+# The native gate: builds the app for the iOS simulator and walks through it with Maestro
+# (native/flows): every tab opens on its own first screen, the tab bar stays under pushed
+# screens, catalog → product → cart → checkout, search, sign-in, orders, the owner's «Админка».
+# The web build and CI can't see these bugs (once every tab opened «Бренды» on the phone).
+# Nothing here costs money (a public repository's macOS minutes are free) and needs no secrets:
+# the API is run on the runner with demo data. Run it by hand for any commit:
+#   Actions → Native gate → Run workflow → ref = a commit (the flows always come from this branch)
+# An OTA update or a build goes to users only after this gate is green on the same commit.
+name: Native gate
+
+on:
+  pull_request:
+    paths:
+      - "mobile/**"
+      - "native/**"
+      - ".github/workflows/native-gate.yml"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Commit or branch of the app to test (default: this one)"
+        required: false
+
+concurrency:
+  group: native-gate-${{ github.ref }}-${{ inputs.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    name: iOS simulator (Maestro)
+    runs-on: macos-15
+    timeout-minutes: 75
+    env:
+      CI: "1"
+      EXPO_NO_TELEMETRY: "1"
+      # The app talks to the API on this runner (Expo's template allows plain http to localhost).
+      EXPO_PUBLIC_SITE_URL: http://localhost:8000
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Take the app and the API from the commit under test
+        if: inputs.ref != ''
+        run: |
+          git fetch origin "${{ inputs.ref }}"
+          rm -rf mobile backend
+          git checkout FETCH_HEAD -- mobile backend
+          git log --oneline -1 FETCH_HEAD
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: PostgreSQL
+        run: |
+          brew install postgresql@16
+          brew services start postgresql@16
+          export PATH="/opt/homebrew/opt/postgresql@16/bin:$PATH"
+          for _ in $(seq 1 30); do pg_isready -q && break; sleep 1; done
+          psql -d postgres -c "CREATE ROLE kyko LOGIN SUPERUSER PASSWORD 'kyko'"
+          createdb -O kyko kyko_gate
+
+      - name: API with demo data
+        run: |
+          pip install -r backend/requirements.txt
+          sh native/start-backend.sh
+
+      - name: Build the app for the simulator
+        working-directory: mobile
+        run: |
+          xcodebuild -version
+          npm ci --no-audit --no-fund
+          npx expo prebuild --platform ios --no-install --clean
+          cd ios && pod install && cd ..
+          # The gate tests the code in this commit, never an update that EAS would download.
+          PLIST="$(ls ios/*/Supporting/Expo.plist)"
+          /usr/libexec/PlistBuddy -c "Set :EXUpdatesEnabled false" "$PLIST"
+          WORKSPACE="$(ls -d ios/*.xcworkspace)"
+          SCHEME="$(basename "$WORKSPACE" .xcworkspace)"
+          xcodebuild -workspace "$WORKSPACE" -scheme "$SCHEME" -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/derived" ONLY_ACTIVE_ARCH=YES \
+            CODE_SIGNING_ALLOWED=NO build | tail -30
+          APP="$(ls -d "$RUNNER_TEMP"/derived/Build/Products/Release-iphonesimulator/*.app | head -1)"
+          echo "APP=$APP" >> "$GITHUB_ENV"
+
+      - name: Simulator
+        run: |
+          UDID="$(python3 - <<'PY'
+          import json, subprocess
+          d = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]))["devices"]
+          runtimes = sorted((r for r in d if "iOS" in r and d[r]), key=lambda r: [int(x) for x in r.split("iOS-")[-1].split("-")])
+          dev = next(x for x in d[runtimes[-1]] if x["name"].startswith("iPhone"))
+          print(dev["udid"])
+          PY
+          )"
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$APP"
+          xcrun simctl list devices | grep "$UDID"
+
+      - name: Maestro
+        run: |
+          curl -fsSL "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+
+      - name: Walk through the app
+        run: |
+          export PATH="$HOME/.maestro/bin:$PATH"
+          mkdir -p native/out
+          maestro --device "$UDID" test native/flows \
+            --format junit --output native/out/report.xml \
+            --test-output-dir native/out/screens --debug-output native/out/debug
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: native-gate
+          path: |
+            native/out
+            native/backend.log
+          if-no-files-found: ignore

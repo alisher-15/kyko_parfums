@@ -5,6 +5,7 @@ python -m app.cli import-catalog ../data/catalog.xlsx [--sheet NAME] [--dry-run]
 python -m app.cli template ../data/catalog_template.xlsx
 python -m app.cli seed-demo
 python -m app.cli migrate
+python -m app.cli attach-decant-images [--apply] [--force]
 """
 
 import argparse
@@ -19,7 +20,7 @@ from app.db import SessionLocal
 from app.migrations import migrate
 from app.models import Product, User, UserRole
 from app.security import hash_password
-from app.services import bottles, storage
+from app.services import bottles, decants, storage
 from app.services.importer import build_template, import_catalog
 
 
@@ -63,6 +64,32 @@ def photos_to_r2(directory: Path | None, links_only: bool) -> int:
         changed = bottles.relink(db)
         db.commit()
     print(f"Links moved to R2: {changed}")
+    return 0
+
+
+def attach_decant_images(
+    apply: bool, force: bool, directory: Path | None, composites: Path | None = None
+) -> int:
+    with SessionLocal() as db:
+        try:
+            found = decants.load_manifest(composites) if composites else None
+            plans = decants.plan(db, directory=directory, force=force, composites=found)
+        except decants.DecantsUnavailable as exc:
+            print(f"Decants are not available yet: {exc}", file=sys.stderr)
+            return 2
+        for p in plans:
+            label = f"#{p.variant_id} {p.product} {p.volume_ml} мл"
+            print(f"{label}: {p.action} ({p.source})  {p.current} -> {p.target}")
+        counts: dict[str, int] = {}
+        for p in plans:
+            counts[p.action] = counts.get(p.action, 0) + 1
+        print("Total:", counts or "no decant variants")
+        if apply:
+            changed = decants.apply(db, plans)
+            db.commit()
+            print(f"Applied: {changed} variants changed")
+        else:
+            print("Dry run: nothing written. Add --apply to write.")
     return 0
 
 
@@ -114,6 +141,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--dir", type=Path, help="the photos folder (default: frontend/public/bottles)")
     p.add_argument("--links-only", action="store_true", help="only move /bottles/ links to R2")
 
+    p = sub.add_parser(
+        "attach-decant-images",
+        help="point decant variants at the vial picture of their volume (dry run by default)",
+    )
+    p.add_argument("--apply", action="store_true", help="write the changes")
+    p.add_argument("--force", action="store_true", help="also replace photos set by hand")
+    p.add_argument("--composites", type=Path, help="manifest.json of scripts/decant_batch.py")
+    p.add_argument("--dir", type=Path, help="pictures folder (default: frontend/public/decants)")
+
     args = parser.parse_args(argv)
     if args.cmd == "create-admin":
         if len(args.password) < 8:
@@ -135,6 +171,8 @@ def main(argv: list[str] | None = None) -> int:
         return migrate()
     elif args.cmd == "photos-to-r2":
         return photos_to_r2(args.dir, args.links_only)
+    elif args.cmd == "attach-decant-images":
+        return attach_decant_images(args.apply, args.force, args.dir, args.composites)
     return 0
 
 

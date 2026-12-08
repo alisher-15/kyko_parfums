@@ -54,8 +54,7 @@
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
     "format": "prettier --write .",
-    "format:check": "prettier --check .",
-    "check:routes": "node scripts/check-routes.js"
+    "format:check": "prettier --check ."
   },
   "private": true
 }

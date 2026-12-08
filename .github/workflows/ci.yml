@@ -87,7 +87,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run format:check
-      - run: npm run check:routes
+      - run: node scripts/check-routes.js
       # Bundling for both platforms catches imports that only break on a phone.
       - run: npx expo export --platform ios --platform android --output-dir "$RUNNER_TEMP/expo-export"
         env:

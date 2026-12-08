@@ -4,7 +4,7 @@
 
 ## Перед OTA или сборкой
 
-1. Все четыре проверки CI зелёные на `main` (Backend, Frontend, Mobile, Browser tests); `npm run check:routes` проходит.
+1. Все четыре проверки CI зелёные на `main` (Backend, Frontend, Mobile, Browser tests); `node scripts/check-routes.js` (из `mobile/`) проходит.
 2. `npx expo-updates fingerprint:generate --platform ios` совпадает с `runtime.version` установленной сборки (`eas build:list --platform ios --limit 1 --json`). Не совпадает: OTA не дойдёт, нужна новая сборка.
 3. Проверка на телефоне до публикации: внутренняя сборка TestFlight из ветки (`eas build -p ios --profile production --auto-submit`) или Expo Go с `npx expo start`.
 4. Публикация: `EXPO_PUBLIC_SITE_URL=https://kyko.kz npx eas-cli update --channel production --environment production --platform ios --message "…"`, затем `eas update:list --branch production`.

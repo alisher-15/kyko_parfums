@@ -1,13 +1,19 @@
 """Decants («распивы»): a few ml of a perfume sold apart, a variant like a tester
-(ProductVariant.is_decant). They can be filled in before the shop shows them: customers see
-decants only while `PricingSettings.show_decants` is on, and the server refuses to sell a hidden
-one. The till and the admin panel always see them."""
+(ProductVariant.is_decant). They can be filled in before the shop shows them. A customer sees a
+decant only when all three hold: the shop's switch `PricingSettings.show_decants` is on, the
+decant itself is shown (`is_active`, the «Показывать на сайте» tick of its row) and it has a
+price; the server refuses to sell any other one. The admin panel always sees them.
 
-from sqlalchemy import ColumnElement
-from sqlalchemy.orm import Session
+`create_missing` makes the whole catalog's decants in one go, hidden and unpriced (price 0,
+stock 0): the owner prices them one by one and ticks them on."""
 
-from app.models import ProductVariant
+from sqlalchemy import ColumnElement, select
+from sqlalchemy.orm import Session, joinedload, selectinload
+
+from app.models import CategoryKind, Product, ProductVariant
 from app.services.settings import get_pricing_settings
+
+SIZES = (3, 5, 10)
 
 
 def shown(db: Session) -> bool:
@@ -17,11 +23,79 @@ def shown(db: Session) -> bool:
 def customer_visible(db: Session) -> ColumnElement[bool]:
     """The variants customers can see and buy: active, and decants only while they are shown."""
     if shown(db):
-        return ProductVariant.is_active
+        return ProductVariant.is_active & (
+            ~ProductVariant.is_decant | (ProductVariant.retail_price > 0)
+        )
     return ProductVariant.is_active & ~ProductVariant.is_decant
 
 
 def visible_variants(db: Session, variants) -> list:
     """The same filter for variants already loaded in Python."""
     show = shown(db)
-    return [v for v in variants if v.is_active and (show or not v.is_decant)]
+    return [
+        v for v in variants if v.is_active and (not v.is_decant or (show and v.retail_price > 0))
+    ]
+
+
+def find_products(db: Session, query: str) -> list[Product]:
+    """Products named by a pilot filter: an id, or words of «бренд название» (every word must
+    be in it, case ignored). The caller checks that exactly one came back."""
+    query = query.strip()
+    if query.isdigit():
+        found = db.get(Product, int(query))
+        return [found] if found else []
+    words = query.lower().split()
+    rows = db.scalars(
+        select(Product).options(joinedload(Product.brand)).order_by(Product.id)
+    ).unique()
+    return [p for p in rows if all(w in f"{p.brand.name} {p.name}".lower() for w in words)]
+
+
+def create_missing(
+    db: Session,
+    sizes: tuple[int, ...] = SIZES,
+    apply: bool = False,
+    only: set[int] | None = None,
+) -> dict:
+    """A hidden decant of each size for every perfume that has none of that size yet. Nothing is
+    changed or removed that exists; run again and it finds nothing to do. Without `apply` the
+    session is left untouched. Returns the counts per size and a few samples."""
+    products = db.scalars(
+        select(Product)
+        .options(
+            selectinload(Product.variants),
+            joinedload(Product.brand),
+            joinedload(Product.catalog_category),
+        )
+        .order_by(Product.id)
+    ).unique()
+    counts = {size: 0 for size in sizes}
+    skipped = already = 0
+    samples: list[str] = []
+    for product in products:
+        if only is not None and product.id not in only:
+            continue
+        if product.kind != CategoryKind.perfume:
+            skipped += 1
+            continue
+        have = {v.volume_ml for v in product.variants if v.is_decant and not v.option}
+        for size in sizes:
+            if size in have:
+                already += 1
+                continue
+            counts[size] += 1
+            if len(samples) < 5:
+                samples.append(f"#{product.id} {product.brand.name} {product.name}: {size} мл")
+            if apply:
+                product.variants.append(
+                    ProductVariant(
+                        volume_ml=size,
+                        option="",
+                        is_tester=False,
+                        is_decant=True,
+                        retail_price=0,
+                        stock=0,
+                        is_active=False,
+                    )
+                )
+    return {"created": counts, "already": already, "not_perfume": skipped, "samples": samples}

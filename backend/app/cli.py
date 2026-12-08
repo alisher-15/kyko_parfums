@@ -5,7 +5,8 @@ python -m app.cli import-catalog ../data/catalog.xlsx [--sheet NAME] [--dry-run]
 python -m app.cli template ../data/catalog_template.xlsx
 python -m app.cli seed-demo
 python -m app.cli migrate
-python -m app.cli attach-decant-images [--apply] [--force]
+python -m app.cli create-decants [--apply] [--product ID|words]
+python -m app.cli attach-decant-images [--apply] [--force] [--product ID|words]
 """
 
 import argparse
@@ -20,7 +21,7 @@ from app.db import SessionLocal
 from app.migrations import migrate
 from app.models import Product, User, UserRole
 from app.security import hash_password
-from app.services import bottles, decant_images, storage
+from app.services import bottles, decant_images, decants, storage
 from app.services.importer import build_template, import_catalog
 
 
@@ -67,13 +68,38 @@ def photos_to_r2(directory: Path | None, links_only: bool) -> int:
     return 0
 
 
+def _pilot(db, query: str | None) -> tuple[set[int] | None, int]:
+    """The products a pilot run is limited to (--product), None for all; exit code 1 if not one."""
+    if not query:
+        return None, 0
+    found = decants.find_products(db, query)
+    if len(found) != 1:
+        print(
+            f"--product {query!r} matches {len(found)} products, need exactly one:", file=sys.stderr
+        )
+        for p in found[:10]:
+            print(f"  #{p.id} {p.brand.name} {p.name}", file=sys.stderr)
+        return None, 1
+    print(f"Only #{found[0].id} {found[0].brand.name} {found[0].name}")
+    return {found[0].id}, 0
+
+
 def attach_decant_images(
-    apply: bool, force: bool, directory: Path | None, composites: Path | None = None
+    apply: bool,
+    force: bool,
+    directory: Path | None,
+    composites: Path | None = None,
+    product: str | None = None,
 ) -> int:
     with SessionLocal() as db:
+        only, bad = _pilot(db, product)
+        if bad:
+            return bad
         try:
             found = decant_images.load_manifest(composites) if composites else None
-            plans = decant_images.plan(db, directory=directory, force=force, composites=found)
+            plans = decant_images.plan(
+                db, directory=directory, force=force, composites=found, only=only
+            )
         except decant_images.DecantsUnavailable as exc:
             print(f"Decants are not available yet: {exc}", file=sys.stderr)
             return 2
@@ -89,6 +115,38 @@ def attach_decant_images(
             db.commit()
             print(f"Applied: {changed} variants changed")
         else:
+            print("Dry run: nothing written. Add --apply to write.")
+    return 0
+
+
+def create_decants(apply: bool, product: str | None = None) -> int:
+    with SessionLocal() as db:
+        only, bad = _pilot(db, product)
+        if bad:
+            return bad
+        found = decants.create_missing(db, apply=apply, only=only)
+        made = found["created"]
+        print(
+            "Decants "
+            + ("created" if apply else "to create")
+            + ": "
+            + ", ".join(f"{size} мл: {n}" for size, n in made.items())
+            + f" (total {sum(made.values())})"
+        )
+        print(
+            f"Already there: {found['already']}; "
+            f"products that are not perfume: {found['not_perfume']}"
+        )
+        for line in found["samples"]:
+            print("  ", line)
+        if apply:
+            db.commit()
+            print(
+                "Done: hidden, price 0, stock 0. Price them in the admin panel "
+                "and tick «Показывать на сайте»."
+            )
+        else:
+            db.rollback()
             print("Dry run: nothing written. Add --apply to write.")
     return 0
 
@@ -149,6 +207,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--force", action="store_true", help="also replace photos set by hand")
     p.add_argument("--composites", type=Path, help="manifest.json of scripts/decant_batch.py")
     p.add_argument("--dir", type=Path, help="pictures folder (default: frontend/public/decants)")
+    p.add_argument("--product", help="only this product: its id, or words of «бренд название»")
+
+    p = sub.add_parser(
+        "create-decants",
+        help="make hidden 3/5/10 ml decants for every perfume that has none (dry run by default)",
+    )
+    p.add_argument("--apply", action="store_true", help="write the decants")
+    p.add_argument("--product", help="only this product: its id, or words of «бренд название»")
 
     args = parser.parse_args(argv)
     if args.cmd == "create-admin":
@@ -171,8 +237,10 @@ def main(argv: list[str] | None = None) -> int:
         return migrate()
     elif args.cmd == "photos-to-r2":
         return photos_to_r2(args.dir, args.links_only)
+    elif args.cmd == "create-decants":
+        return create_decants(args.apply, args.product)
     elif args.cmd == "attach-decant-images":
-        return attach_decant_images(args.apply, args.force, args.dir, args.composites)
+        return attach_decant_images(args.apply, args.force, args.dir, args.composites, args.product)
     return 0
 
 

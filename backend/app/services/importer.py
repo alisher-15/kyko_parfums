@@ -540,6 +540,8 @@ def import_catalog(
                 cost_price=cost,
                 stock=0,
                 sku=sku,
+                # A decant without a price stays hidden until it is priced (services/decants.py).
+                is_active=not (decant and not retail),
             )
             markups.remember(variant)
             product.variants.append(variant)

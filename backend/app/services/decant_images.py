@@ -76,16 +76,20 @@ def plan(
     force: bool = False,
     flag: InstrumentedAttribute | None = None,
     composites: dict[int, dict[int, str]] | None = None,
+    only: set[int] | None = None,
 ) -> list[Plan]:
     """What each decant variant's photo should become. Writes nothing."""
     directory = directory or default_dir()
     flag = flag if flag is not None else _flag()
-    rows = db.scalars(
+    stmt = (
         select(ProductVariant)
         .where(flag.is_(True))
         .options(joinedload(ProductVariant.product).joinedload(Product.brand))
         .order_by(ProductVariant.id)
-    ).all()
+    )
+    if only is not None:
+        stmt = stmt.where(ProductVariant.product_id.in_(only))
+    rows = db.scalars(stmt).all()
     out: list[Plan] = []
     for v in rows:
         name = f"{v.product.brand.name} {v.product.name}"

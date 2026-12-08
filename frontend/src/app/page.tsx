@@ -10,7 +10,6 @@ import {
   HomeStart,
   HomeTesters,
   HomeTrust,
-  HomeWholesale,
 } from "./home-sections";
 
 export default function Home() {
@@ -29,7 +28,6 @@ export default function Home() {
       <HomeConsult />
       <HomeRecent />
       <HomeBrands />
-      <HomeWholesale />
     </>
   );
 }

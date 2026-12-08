@@ -7,7 +7,6 @@ import { ProductGallery } from "@/components/ProductGallery";
 import { UpgradeRequest } from "@/components/UpgradeRequest";
 import { Breadcrumbs, ErrorBox, ProductImage, QuantityInput, Spinner } from "@/components/ui";
 import { track } from "@/lib/analytics";
-import { useAuth } from "@/lib/auth";
 import { useCart } from "@/lib/cart";
 import { useCurrency } from "@/lib/currency";
 import { gallerySlides } from "@/lib/gallery";
@@ -160,7 +159,6 @@ function Purchase({
   rules: PricingRules | undefined;
   onSelect: (id: number) => void;
 }) {
-  const { user } = useAuth();
   const { add } = useCart();
   const { money } = useCurrency();
   const [qty, setQty] = useState(1);
@@ -295,7 +293,7 @@ function Purchase({
               Акция {percentOff(variant.deal.discount_percent)}
             </span>
           ) : (
-            <span className="chip">{TIER_LABELS[variant.price_tier]}</span>
+            variant.price_tier !== "retail" && <span className="chip">{TIER_LABELS[variant.price_tier]}</span>
           )}
           {variant.is_tester && <span className="chip">Тестер</span>}
           {variant.is_decant && <span className="chip">Распив</span>}
@@ -389,26 +387,6 @@ function Purchase({
         </div>
       )}
 
-      {(!user || user.role === "retail") && (
-        <div className="velvet mt-4 rounded-lg p-5 text-white">
-          <div className="font-serif text-2xl font-semibold text-pearl">Для магазинов и салонов</div>
-          <p className="mt-1 text-sm text-nacre-muted">
-            Оптовые цены для бизнеса. Оставьте заявку — менеджер подтвердит статус, и цены в
-            каталоге обновятся.
-          </p>
-          <div className="mt-3">
-            {user ? (
-              <Link href="/account" className="btn btn-gold btn-sm">
-                Оставить заявку
-              </Link>
-            ) : (
-              <Link href="/register?next=/account" className="btn btn-gold btn-sm">
-                Зарегистрироваться и оставить заявку
-              </Link>
-            )}
-          </div>
-        </div>
-      )}
     </div>
   );
 }

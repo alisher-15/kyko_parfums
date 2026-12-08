@@ -536,7 +536,7 @@ function Purchase({
           {variant.deal ? (
             <Badge label={`Акция ${percentOff(variant.deal.discount_percent)}`} />
           ) : (
-            <Eyebrow>{TIER_LABELS[variant.price_tier]}</Eyebrow>
+            variant.price_tier !== "retail" && <Eyebrow>{TIER_LABELS[variant.price_tier]}</Eyebrow>
           )}
           {variant.is_tester && <Eyebrow>· Тестер</Eyebrow>}
           {variant.is_decant && <Eyebrow>· Распив</Eyebrow>}

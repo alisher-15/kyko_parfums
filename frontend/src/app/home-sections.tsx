@@ -5,7 +5,6 @@ import { useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { PRODUCT_RAIL_ITEM, RAIL_ITEM, Rail } from "@/components/Carousel";
 import { SearchIcon, TelegramIcon, WhatsAppIcon } from "@/components/icons";
 import { ProductCard } from "@/components/ProductCard";
-import { useAuth } from "@/lib/auth";
 import { categoryHref, childrenOf } from "@/lib/categories";
 import { CONTACTS, YOUTUBE, whatsappLink } from "@/lib/contacts";
 import { dayMonth, percentOff, plural } from "@/lib/format";
@@ -656,25 +655,3 @@ export function HomeBrands() {
   );
 }
 
-/**
- * For shops and resellers, at the bottom: wholesale prices come with the wholesale status. Guests
- * go to registration (it ends on the account page with the request), a retail customer straight
- * to the request; wholesale customers and staff don't see it.
- */
-export function HomeWholesale() {
-  const { user, loading } = useAuth();
-  if (loading || (user && user.role !== "retail")) return null;
-  return (
-    <section className="mx-auto max-w-7xl px-4 pt-9 sm:px-6 md:pt-12">
-      <div className="flex flex-col items-start justify-between gap-3 rounded-xl bg-white p-5 md:flex-row md:items-center md:p-6">
-        <div>
-          <h2 className="font-serif text-3xl font-semibold">Для магазинов и салонов</h2>
-          <p className="mt-0.5 text-sm text-muted">Оптовые цены — после регистрации и одобрения заявки</p>
-        </div>
-        <Link href={user ? "/account#upgrade" : "/register"} className="btn btn-primary">
-          Стать оптовым клиентом →
-        </Link>
-      </div>
-    </section>
-  );
-}

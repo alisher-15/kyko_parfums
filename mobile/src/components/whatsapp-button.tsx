@@ -1,49 +1,39 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { GlassView } from "expo-glass-effect";
 import { usePathname } from "expo-router";
-import { Linking, Pressable, StyleSheet, useWindowDimensions } from "react-native";
+import { Linking, Pressable, StyleSheet } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { screenContext, track } from "@/lib/analytics";
 import { whatsappAbout } from "@/lib/contacts";
-import { siteUrl } from "@/lib/config";
 import { useGlass } from "./glass";
 
 // The shop's browsing screens only. Elsewhere it covered content (the account's menu rows, an
-// order's history, forms); the account has a WhatsApp row and an order its «Написать о заказе».
+// order's history, forms); the account has a WhatsApp row and an order its «Написать о заказе»,
+// and the product screen its own «Спросить об аромате в WhatsApp» row (the floating button sat
+// on the description and the volume tiles there).
 const SHOWN = ["/", "/catalog", "/cart", "/brands", "/categories", "/collection"];
-const SHOWN_UNDER = ["/product/"];
 /** The floating tab bar's pill and its margins above the safe area (components/tab-bar.tsx). */
 const TAB_BAR = 62 + 16;
-/** The product screen's «В корзину» bar above the tab bar. */
-const PRODUCT_BAR = 76;
 /** The cart's «Оформить заказ» bar above the tab bar: the button covered its right end. */
 const CART_BAR = 76;
 
 /**
  * WhatsApp in the corner of every shop screen, as on the website: orders, payment and delivery
- * are agreed there. On a product screen the first message carries the product's link. A tap is
- * counted in «Аналитика» (`whatsapp_click` with the screen), the shop's main conversion.
+ * are agreed there. A tap is counted in «Аналитика» (`whatsapp_click` with the screen), the
+ * shop's main conversion; the product screen counts its own WhatsApp row the same way.
  */
 export function WhatsAppButton() {
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
   const glass = useGlass();
-  const { height } = useWindowDimensions();
-  if (!SHOWN.includes(pathname) && !SHOWN_UNDER.some((p) => pathname.startsWith(p))) return null;
-  const product = pathname.startsWith("/product/");
-  // On a short phone (iPhone SE) the button would sit on the volume tiles; the product screen has
-  // its own «Спросить об аромате в WhatsApp» row.
-  if (product && height < 700) return null;
+  if (!SHOWN.includes(pathname)) return null;
   const bottom =
     insets.bottom +
     14 +
     // Every shop screen is inside a tab now, so the tab bar is always under the button.
     TAB_BAR +
-    (product ? PRODUCT_BAR : 0) +
     (pathname === "/cart" ? CART_BAR : 0);
-  const text = product
-    ? `Здравствуйте! Вопрос про этот аромат: ${siteUrl(pathname.replace("/product/", "/products/"))}`
-    : "Здравствуйте! У меня вопрос";
+  const text = "Здравствуйте! У меня вопрос";
   return (
     <Pressable
       accessibilityRole="link"

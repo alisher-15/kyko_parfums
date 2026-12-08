@@ -378,13 +378,14 @@ function ProductBody({
 
           <PressScale
             accessibilityRole="link"
-            onPress={() =>
-              Linking.openURL(
+            onPress={() => {
+              track({ kind: "whatsapp_click", context: "product" });
+              void Linking.openURL(
                 whatsappAbout(
                   `Здравствуйте! Вопрос про ${product.brand.name} ${product.name}${variant ? `, ${volumeLabel(variant.volume_ml, variant.is_tester, variant.option, variant.is_decant)}` : ""}: ${siteUrl(`/products/${product.id}`)}`,
                 ),
-              )
-            }
+              );
+            }}
             style={styles.ask}
           >
             <Ionicons name="logo-whatsapp" size={20} color="#1fa855" />

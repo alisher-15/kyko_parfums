@@ -46,7 +46,7 @@ case "$mode" in
   upload) run_batch --upload ;;
   attach)
     docker compose cp "$OUT/manifest.json" app:/tmp/decants-manifest.json
-    docker compose exec -T app python -m app.cli attach-decant-images \
+    docker compose exec -T -w /app/backend app python -m app.cli attach-decant-images \
       --composites /tmp/decants-manifest.json "$@"
     ;;
   *) sed -n 2,12p "$0"; exit 1 ;;

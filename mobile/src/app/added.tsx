@@ -86,7 +86,16 @@ export default function AddedSheet() {
             router.navigate("/(tabs)/(cart)/checkout");
           }}
         />
-        <Button kind="outline" title="Перейти в корзину" onPress={() => router.navigate("/cart")} />
+        <Button
+          testID="added-cart"
+          kind="outline"
+          title="Перейти в корзину"
+          onPress={() => {
+            // Same as the checkout: close the sheet, then open the cart tab, never a second copy of the tabs.
+            router.dismiss();
+            router.navigate("/(tabs)/(cart)/cart");
+          }}
+        />
       </View>
     </View>
   );

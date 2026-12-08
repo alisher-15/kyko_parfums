@@ -145,7 +145,12 @@ export function Button({
       ) : (
         icon && <Ionicons name={icon} size={small ? 16 : 18} color={k.fg} />
       )}
-      <Text style={[styles.buttonText, small && styles.buttonTextSmall, { color: k.fg }]}>
+      <Text
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.8}
+        style={[styles.buttonText, small && styles.buttonTextSmall, { color: k.fg }]}
+      >
         {title}
       </Text>
     </PressScale>

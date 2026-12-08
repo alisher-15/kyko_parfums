@@ -1,7 +1,7 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { GlassView } from "expo-glass-effect";
 import { usePathname } from "expo-router";
-import { Linking, Pressable, StyleSheet } from "react-native";
+import { Linking, Pressable, StyleSheet, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { screenContext, track } from "@/lib/analytics";
 import { whatsappAbout } from "@/lib/contacts";
@@ -28,8 +28,12 @@ export function WhatsAppButton() {
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
   const glass = useGlass();
+  const { height } = useWindowDimensions();
   if (!SHOWN.includes(pathname) && !SHOWN_UNDER.some((p) => pathname.startsWith(p))) return null;
   const product = pathname.startsWith("/product/");
+  // On a short phone (iPhone SE) the button would sit on the volume tiles; the product screen has
+  // its own «Спросить об аромате в WhatsApp» row.
+  if (product && height < 700) return null;
   const bottom =
     insets.bottom +
     14 +

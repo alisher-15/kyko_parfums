@@ -20,7 +20,8 @@ from app.db import SessionLocal
 from app.migrations import migrate
 from app.models import Product, User, UserRole
 from app.security import hash_password
-from app.services import bottles, decants, storage
+from app.services import bottles, storage
+from app.services import decant_images as decants
 from app.services.importer import build_template, import_catalog
 
 

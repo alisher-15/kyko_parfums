@@ -1,4 +1,4 @@
-"""Decant pictures: each decant variant points at the vial of its volume (services/decants.py)."""
+"""Decant pictures: each decant variant points at the vial of its volume (services/decant_images.py)."""
 
 from decimal import Decimal
 
@@ -7,7 +7,7 @@ import pytest
 from app.cli import main
 from app.db import SessionLocal
 from app.models import Brand, Product, ProductVariant
-from app.services import decants
+from app.services import decant_images as decants
 
 
 @pytest.fixture

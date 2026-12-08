@@ -225,6 +225,8 @@ def main(argv: list[str] | None = None) -> int:
                 for v in sizes
             }
         manifest[pid] = entry
+        if len(timings) % 25 == 0:
+            manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=1))
     if not args.dry_run:
         manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=1))
     lines = [

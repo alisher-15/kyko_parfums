@@ -160,6 +160,7 @@ flowchart TB
 | **Google Play Console** | Публикация Android | разработчик | — | аккаунт «Kyko»; закрытый тест 14 дней с 12 тестерами |
 | **App Store Connect** | Публикация iOS | разработчик | — | индивидуальный аккаунт Apple Developer; только iPhone |
 | **Android App Links** | Ссылки `kyko.kz/products/…` открываются в приложении | Android при установке | `frontend/public/.well-known/assetlinks.json`, `app.json` `intentFilters`, `mobile/src/app/+native-intent.tsx` | SHA-256 ключа EAS (и ключа Google Play после публикации) |
+| **iOS Universal Links** | То же на iPhone (WhatsApp, Telegram, Safari) | iOS при установке; нужна сборка с `associatedDomains` | `frontend/public/.well-known/apple-app-site-association`, `app.json` `ios.associatedDomains`, `+native-intent.tsx` | appID `Q62U23A52P.kz.kyko.shop` |
 | **UptimeRobot** | Мониторинг доступности | внешний | `GET /api/health` (503, если база упала) | — |
 | **Google Диск** | Зашифрованная ночная копия базы вне сервера (30 дней) | `backup.sh` через rclone (`drive.file`) | `deploy/vps/backup.sh`, `offsite-setup.sh` | `OFFSITE_REMOTE`, `OFFSITE_KEEP_DAYS`; пароль шифрования в `/root/.kyko-backup-passphrase` |
 | **healthchecks.io** (необязательно) | Тревога, если ночная копия не запустилась вовсе | `backup.sh`: адрес после удачной копии, `<адрес>/fail` после неудачной | `deploy/vps/backup.sh` | `HEALTHCHECK_URL` в `deploy/vps/.env` |

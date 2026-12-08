@@ -10,6 +10,7 @@
     "ios": {
       "bundleIdentifier": "kz.kyko.shop",
       "supportsTablet": false,
+      "associatedDomains": ["applinks:kyko.kz"],
       "config": {
         "usesNonExemptEncryption": false
       }

@@ -9,6 +9,7 @@ from starlette.concurrency import run_in_threadpool
 from app.db import get_db
 from app.deps import require_admin
 from app.models import (
+    Gender,
     ProductVariant,
     Supplier,
     SupplierLink,
@@ -17,19 +18,25 @@ from app.models import (
     User,
 )
 from app.schemas.suppliers import (
+    CardDraftIn,
+    CardDraftOut,
     LinkIn,
     LinkOut,
     LinkProblem,
     LinksReport,
+    NewCardIn,
+    NewCardOut,
     PriceChangeLine,
     PriceListOut,
     PriceListReport,
+    SimilarProductOut,
     SupplierOut,
     SuspiciousLine,
     UnmatchedLine,
     UnreadableLine,
     VariantSupplierPrice,
 )
+from app.services import supplier_products
 from app.services import suppliers as svc
 from app.services.price_lists import (
     PriceListError,
@@ -321,3 +328,89 @@ def product_supplier_prices(product_id: int, db: Session = Depends(get_db)):
         )
         for sp, s in rows
     ]
+
+
+# ---------- A product card made from a price list line ----------
+
+
+def _similar_out(s: supplier_products.SimilarProduct | None) -> SimilarProductOut | None:
+    return (
+        SimilarProductOut(product_id=s.product_id, label=s.label, volumes=s.volumes) if s else None
+    )
+
+
+@router.post("/cards/draft", response_model=CardDraftOut)
+def card_draft(data: CardDraftIn, db: Session = Depends(get_db)):
+    """What a price list line (or an unknown barcode) looks like as a card, and what the site
+    already has that matches it. Reads only."""
+    d = supplier_products.draft(db, data.line, data.barcode)
+    p = d.parsed
+    return CardDraftOut(
+        brand=p.brand,
+        brand_id=p.brand_id,
+        name=p.name,
+        type=p.type,
+        gender=p.gender.value if p.gender else None,
+        volume_ml=p.volume_ml,
+        tester=p.tester,
+        barcode=d.barcode,
+        product=_similar_out(d.product),
+        variant_id=d.variant_id,
+        variant_label=d.variant_label,
+        barcode_owner=d.barcode_owner,
+        similar=[_similar_out(x) for x in d.similar],  # type: ignore[misc]
+    )
+
+
+@router.post("/cards", response_model=NewCardOut, status_code=status.HTTP_201_CREATED)
+def create_card(
+    data: NewCardIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)
+):
+    """The product (or the new volume of one the site has), its barcode and the line's link."""
+    supplier = _supplier(db, data.supplier_id) if data.supplier_id is not None else None
+    try:
+        gender = Gender(data.gender) if data.gender else None
+    except ValueError as e:
+        raise HTTPException(422, "Неизвестный пол") from e
+    card = supplier_products.NewCard(
+        brand=data.brand,
+        name=data.name,
+        volume_ml=data.volume_ml,
+        type=data.type,
+        gender=gender,
+        category_id=data.category_id,
+        option=data.option.strip(),
+        tester=data.tester,
+        barcode=data.barcode,
+        retail_price=data.retail_price,
+    )
+    try:
+        made = supplier_products.create(db, supplier, data.line, card, admin)
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
+    return NewCardOut(
+        product_id=made.product_id,
+        variant_id=made.variant_id,
+        label=made.label,
+        product_created=made.product_created,
+        brand_created=made.brand_created,
+    )
+
+
+@router.delete("/cards/{variant_id}", status_code=status.HTTP_204_NO_CONTENT)
+def undo_card(
+    variant_id: int,
+    product_created: bool = Query(default=False),
+    brand_created: bool = Query(default=False),
+    db: Session = Depends(get_db),
+):
+    """Take back a card made by ``POST /cards`` while nothing else uses it."""
+    try:
+        supplier_products.undo(db, variant_id, product_created, brand_created)
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -140,3 +140,60 @@ class VariantSupplierPrice(BaseModel):
     updated_at: datetime
     # The price comes from the supplier's latest price list (otherwise the line was not in it).
     latest: bool
+
+
+# ---------- A product card made from a price list line ----------
+
+
+class CardDraftIn(BaseModel):
+    line: str = Field(min_length=1, max_length=512)
+    barcode: str | None = Field(default=None, max_length=64)
+
+
+class SimilarProductOut(BaseModel):
+    product_id: int
+    label: str
+    volumes: list[str] = []
+
+
+class CardDraftOut(BaseModel):
+    brand: str
+    brand_id: int | None = None
+    name: str
+    type: str | None = None
+    gender: str | None = None
+    volume_ml: int | None = None
+    tester: bool = False
+    barcode: str | None = None
+    # The site already has the product the line names (a volume is added to it).
+    product: SimilarProductOut | None = None
+    # …and already has this very volume: link the line to it instead of creating.
+    variant_id: int | None = None
+    variant_label: str | None = None
+    barcode_owner: str | None = None
+    similar: list[SimilarProductOut] = []
+
+
+class NewCardIn(BaseModel):
+    # With a supplier and a line the new volume is linked to the line.
+    supplier_id: int | None = None
+    line: str | None = Field(default=None, max_length=512)
+    brand: str = Field(min_length=1, max_length=255)
+    name: str = Field(min_length=1, max_length=255)
+    type: str | None = Field(default=None, max_length=32)
+    gender: str | None = None
+    category_id: int | None = None
+    volume_ml: int | None = Field(default=None, gt=0, le=100_000)
+    option: str = Field(default="", max_length=64)
+    tester: bool = False
+    barcode: str | None = Field(default=None, max_length=64)
+    # Left empty: the card is made hidden and priced later.
+    retail_price: Money | None = Field(default=None, ge=0)
+
+
+class NewCardOut(BaseModel):
+    product_id: int
+    variant_id: int
+    label: str
+    product_created: bool
+    brand_created: bool

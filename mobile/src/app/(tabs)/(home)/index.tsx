@@ -16,7 +16,6 @@ import {
   StartGrid,
   Testers,
   TrustRow,
-  Wholesale,
 } from "@/components/home";
 import { Stage } from "@/components/jewel";
 import { PromotionRail } from "@/components/shop";
@@ -107,7 +106,6 @@ export default function HomeScreen() {
         <Consult />
         <Recent />
         {!!brands.data?.length && <BrandsLine brands={brands.data} />}
-        <Wholesale />
       </ScrollView>
     </View>
   );

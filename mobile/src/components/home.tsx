@@ -14,7 +14,6 @@ import {
   useWindowDimensions,
   type TextStyle,
 } from "react-native";
-import { useAuth } from "@/lib/auth";
 import { childrenOf, openCategory, useCategories } from "@/lib/categories";
 import { assetUrl } from "@/lib/config";
 import { CONTACTS, WHATSAPP, YOUTUBE, whatsappAbout } from "@/lib/contacts";
@@ -567,35 +566,6 @@ export function BrandsLine({ brands }: { brands: Brand[] }) {
   );
 }
 
-/**
- * For shops and resellers, at the bottom: wholesale prices come with the wholesale status. Guests
- * go to registration, retail customers straight to the request; wholesale customers don't see it.
- */
-export function Wholesale() {
-  const { user } = useAuth();
-  if (user && user.role !== "retail") return null;
-  return (
-    <View style={styles.wholesale}>
-      <Eyebrow>Для бизнеса</Eyebrow>
-      <Title style={{ marginTop: 8 }}>Для магазинов и салонов</Title>
-      <Muted style={{ fontSize: 14, marginTop: 6 }}>
-        Оптовые цены — после регистрации и одобрения заявки
-      </Muted>
-      <PressScale
-        accessibilityRole="link"
-        onPress={() =>
-          router.push(
-            user ? "/wholesale" : { pathname: "/register", params: { next: "/wholesale" } },
-          )
-        }
-        style={[styles.inkButton]}
-      >
-        <Text style={[styles.actionText, { color: colors.white }]}>Стать оптовым клиентом</Text>
-      </PressScale>
-    </View>
-  );
-}
-
 const TILE_GAP = 8;
 /** The width of a card in the home page's sideways rows. */
 const RAIL_CARD = 150;
@@ -735,20 +705,4 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   brandName: { fontFamily: fonts.serif, fontSize: 16, color: colors.ink },
-  wholesale: {
-    marginHorizontal: 16,
-    marginTop: space.xxl,
-    padding: 20,
-    borderRadius: radius.lg,
-    backgroundColor: colors.white,
-  },
-  inkButton: {
-    alignSelf: "flex-start",
-    marginTop: 16,
-    backgroundColor: colors.velvet,
-    borderRadius: radius.sm,
-    paddingHorizontal: 18,
-    minHeight: 46,
-    justifyContent: "center",
-  },
 });

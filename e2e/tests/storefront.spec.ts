@@ -5,8 +5,8 @@ test.describe("Витрина для гостя", () => {
     await page.goto("/");
     await expect(page.getByRole("heading", { name: "С чего начнём?" })).toBeVisible();
     await expect(page.locator("a[href^='/products/']").first()).toBeVisible();
-    // Wholesale is a block at the bottom; a guest goes to registration.
-    await expect(page.getByRole("link", { name: "Стать оптовым клиентом →" })).toHaveAttribute("href", "/register");
+    // No wholesale promo on the home page: the request lives in the profile.
+    await expect(page.getByText("Для магазинов и салонов")).toHaveCount(0);
     // The shop's contacts in the footer.
     const footer = page.getByRole("contentinfo");
     for (const [name, href] of [

@@ -5,7 +5,12 @@ import { ImageUpload } from "@/components/admin/image-upload";
 import { Block, Toggle, confirm, moneyText, parseMoney } from "@/components/admin/kit";
 import { ScanField, type ScanResult } from "@/components/admin/scan";
 import { Button, Field, Muted, Notice, Txt } from "@/components/ui";
-import type { AdminVariant, Supplier, VariantSupplierPrice } from "@/lib/admin-types";
+import type {
+  AdminVariant,
+  PricingSettings,
+  Supplier,
+  VariantSupplierPrice,
+} from "@/lib/admin-types";
 import type { CategoryKind } from "@/lib/types";
 import { api, errorText } from "@/lib/api";
 import { dayMonth, tenge, volumeLabel } from "@/lib/format";
@@ -226,6 +231,21 @@ function Barcodes({
 }
 
 /**
+ * Why customers don't see a saved decant (the shop's switch, the row's tick and a price), or null
+ * when they do. `shown` is the switch «Показывать распивы» in the settings (undefined while it
+ * loads).
+ */
+function decantHint(r: Row, shown: boolean | undefined): string | null {
+  if (!r.is_decant) return null;
+  const price = Number(r.retail_price.replace(",", "."));
+  if (!r.is_active) return "Покупателям не виден: не отмечено «Показывать на сайте».";
+  if (!(price > 0)) return "Покупателям не виден: не задана цена.";
+  if (shown === false)
+    return "Покупателям не виден: выключен общий переключатель «Показывать распивы» (Настройки).";
+  return null;
+}
+
+/**
  * Volumes of a product: each has its own stock and three price levels. A tester is a volume of
  * its own («Тестер»): its prices, stock and barcodes are separate from the bottle's.
  */
@@ -241,6 +261,9 @@ export function VariantsEditor({
   onChanged: () => void;
 }) {
   const { data: suppliers } = useApi<Supplier[]>("/admin/suppliers");
+  const { data: pricing } = useApi<PricingSettings>(
+    variants.some((v) => v.is_decant) ? "/admin/settings/pricing" : null,
+  );
   const { data: supplierPrices } = useApi<VariantSupplierPrice[]>(
     `/admin/products/${productId}/supplier-prices`,
   );
@@ -256,6 +279,7 @@ export function VariantsEditor({
           kind={kind}
           initial={toRow(v)}
           seed={v.id}
+          decantsShown={pricing?.show_decants}
           title={volumeLabel(v.volume_ml, v.is_tester, v.option, v.is_decant) || "Вариант"}
           extra={
             <>
@@ -304,9 +328,11 @@ function VariantCard({
   title,
   isNew = false,
   extra,
+  decantsShown,
   onSave,
   onDelete,
 }: {
+  decantsShown?: boolean;
   initial: Row;
   seed: number;
   kind: CategoryKind;
@@ -417,6 +443,9 @@ function VariantCard({
         value={row.is_active}
         onChange={(v) => setRow({ ...row, is_active: v })}
       />
+      {!isNew && !dirty && decantHint(row, decantsShown) && (
+        <Muted style={{ fontSize: 12, color: colors.gold }}>{decantHint(row, decantsShown)}</Muted>
+      )}
       {error && <Notice tone="error">{error}</Notice>}
       <View style={{ flexDirection: "row", gap: 8 }}>
         {isNew ? (

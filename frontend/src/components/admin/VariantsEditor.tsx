@@ -4,7 +4,13 @@ import { useState } from "react";
 import { ErrorBox } from "@/components/ui";
 import { api } from "@/lib/api";
 import { CURRENCY, dayMonth, money, volumeLabel } from "@/lib/format";
-import type { AdminVariant, CategoryKind, Supplier, VariantSupplierPrice } from "@/lib/types";
+import type {
+  AdminVariant,
+  CategoryKind,
+  PricingSettings,
+  Supplier,
+  VariantSupplierPrice,
+} from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 import { BarcodeList } from "./BarcodeList";
 import { ImageUpload } from "./ImageUpload";
@@ -89,6 +95,21 @@ function editBody(r: Row, openedStock: number, stockNote: string) {
     stock_expected: openedStock,
     stock_note: stockNote || null,
   };
+}
+
+/**
+ * Why customers don't see a saved decant (it is the shop's switch, the row's tick and a price),
+ * or null when they do. `shown` is the switch «Показывать распивы» in the settings (undefined
+ * until it has loaded).
+ */
+function decantHint(r: Row, shown: boolean | undefined): string | null {
+  if (!r.is_decant) return null;
+  const price = Number(r.retail_price.replace(",", "."));
+  if (!r.is_active) return "Покупателям не виден: не отмечено «Показывать на сайте».";
+  if (!(price > 0)) return "Покупателям не виден: не задана цена.";
+  if (shown === false)
+    return "Покупателям не виден: выключен общий переключатель «Показывать распивы» (Настройки).";
+  return null;
 }
 
 const percent = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
@@ -181,6 +202,9 @@ export function VariantsEditor({
   const fields = fieldsOf(kind);
   const [error, setError] = useState<string | null>(null);
   const { data: suppliers } = useApi<Supplier[]>("/admin/suppliers");
+  const { data: pricing } = useApi<PricingSettings>(
+    variants.some((v) => v.is_decant) ? "/admin/settings/pricing" : null,
+  );
   const { data: supplierPrices } = useApi<VariantSupplierPrice[]>(
     `/admin/products/${productId}/supplier-prices`,
   );
@@ -221,6 +245,7 @@ export function VariantsEditor({
             kind={kind}
             initial={toRow(v)}
             seed={v.id}
+            decantsShown={pricing?.show_decants}
             extra={
               <>
                 <SupplierCosts
@@ -269,10 +294,12 @@ function VariantRow({
   seed,
   isNew = false,
   extra,
+  decantsShown,
   onSave,
   onDelete,
   onError,
 }: {
+  decantsShown?: boolean;
   kind: CategoryKind;
   initial: Row;
   seed: number;
@@ -423,6 +450,11 @@ function VariantRow({
         />
         <span className="xl:hidden">Показывать на сайте</span>
       </label>
+      {!isNew && !dirty && decantHint(row, decantsShown) && (
+        <p className="mt-1 text-xs text-amber-700 xl:col-span-full">
+          {decantHint(row, decantsShown)}
+        </p>
+      )}
       <div className="mt-3 flex gap-2 xl:mt-0">
         {isNew ? (
           <button

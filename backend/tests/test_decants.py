@@ -1,123 +1,155 @@
-"""Decant pictures: each decant variant points at the vial of its volume (services/decants.py)."""
-
-from decimal import Decimal
+"""Decants («распивы»): a variant of a perfume, hidden from customers until the shop turns them on
+(PricingSettings.show_decants); the till and the admin panel always see them."""
 
 import pytest
+from sqlalchemy import select
 
-from app.cli import main
-from app.db import SessionLocal
-from app.models import Brand, Product, ProductVariant
-from app.services import decants
+from app.models import Brand, OrderItem, PricingSettings, UserRole, item_label, volume_label
+from app.services import categories
+
+CHECKOUT = {
+    "contact_name": "Анна",
+    "contact_phone": "+7 700 123 45 67",
+    "delivery_city": "Алматы",
+    "delivery_address": "ул. Абая, 1",
+}
 
 
 @pytest.fixture
-def pictures(tmp_path):
-    for ml in (5, 10):
-        (tmp_path / f"{ml}.webp").write_bytes(b"webp")
-    return tmp_path
-
-
-@pytest.fixture
-def product(db):
-    p = Product(brand=Brand(name="Chanel"), name="Coco", type="EDP", category="x", gender="female")
-    p.variants = [
-        ProductVariant(volume_ml=ml, is_tester=True, retail_price=Decimal("10"))
-        for ml in (5, 10, 15)
-    ] + [ProductVariant(volume_ml=100, retail_price=Decimal("100"))]
-    db.add(p)
+def perfume(client, auth, db):
+    """A perfume with a bottle and a 10 ml decant."""
+    h = auth(UserRole.admin)
+    tree = categories.load_tree(db)
+    brand = Brand(name="Amouage")
+    db.add(brand)
     db.commit()
-    return p
+    pid = client.post(
+        "/api/admin/products",
+        json={
+            "brand_id": brand.id,
+            "name": "Interlude",
+            "category_id": categories.find(tree, "Парфюмерия").id,
+            "variants": [
+                {"volume_ml": 100, "retail_price": 90000, "stock": 5},
+                {"volume_ml": 10, "retail_price": 12000, "stock": 20, "is_decant": True},
+            ],
+        },
+        headers=h,
+    ).json()["id"]
+    return {"id": pid, "h": h}
 
 
-# is_tester stands in for the decant flag until the decants model is merged.
-FLAG = ProductVariant.is_tester
-
-
-def test_plan_sets_the_picture_of_each_volume_and_reports_a_missing_one(db, product, pictures):
-    plans = {p.volume_ml: p for p in decants.plan(db, directory=pictures, flag=FLAG)}
-    assert set(plans) == {5, 10, 15}  # the 100 ml bottle is not a decant
-    assert plans[5].target == "/decants/5.webp" and plans[5].action == "set"
-    assert plans[10].target == "/decants/10.webp"
-    assert plans[15].action == "no-image" and plans[15].target is None
-
-
-def test_apply_is_idempotent_and_keeps_hand_set_photos(db, product, pictures):
-    by_vol = {v.volume_ml: v for v in product.variants if v.is_tester}
-    by_vol[10].photo_url = "https://cdn.example.com/custom.jpg"
-    db.commit()
-
-    plans = decants.plan(db, directory=pictures, flag=FLAG)
-    assert decants.apply(db, plans) == 1
-    db.commit()
-    db.expire_all()
-    assert db.get(ProductVariant, by_vol[5].id).photo_url == "/decants/5.webp"
-    assert db.get(ProductVariant, by_vol[10].id).photo_url == "https://cdn.example.com/custom.jpg"
-
-    again = decants.plan(db, directory=pictures, flag=FLAG)
-    assert {p.volume_ml: p.action for p in again} == {
-        5: "unchanged",
-        10: "keep-custom",
-        15: "no-image",
+def variant_ids(client, pid):
+    return {
+        (v["volume_ml"], v["is_decant"]): v["id"]
+        for v in client.get(f"/api/products/{pid}").json()["variants"]
     }
-    assert decants.apply(db, again) == 0
-
-    forced = decants.plan(db, directory=pictures, force=True, flag=FLAG)
-    assert {p.volume_ml: p.action for p in forced}[10] == "set"
 
 
-def test_cli_without_the_decant_flag_says_so(capsys, pictures):
-    if hasattr(ProductVariant, "is_decant"):
-        pytest.skip("decants model is present")
-    assert main(["attach-decant-images", "--dir", str(pictures)]) == 2
-    assert "not available" in capsys.readouterr().err
+def show(db, on: bool):
+    db.get(PricingSettings, 1).show_decants = on
+    db.commit()
 
 
-def test_cli_is_a_dry_run_unless_applied(monkeypatch, capsys, db, product, pictures):
-    monkeypatch.setattr(decants, "_flag", lambda: FLAG)
-    monkeypatch.setattr("app.cli.SessionLocal", SessionLocal)
-    assert main(["attach-decant-images", "--dir", str(pictures)]) == 0
-    assert "Dry run" in capsys.readouterr().out
-    db.expire_all()
-    assert all(v.photo_url is None for v in db.query(ProductVariant).all())
-
-    assert main(["attach-decant-images", "--dir", str(pictures), "--apply"]) == 0
-    db.expire_all()
-    got = {v.volume_ml: v.photo_url for v in db.query(ProductVariant).filter_by(is_tester=True)}
-    assert got == {5: "/decants/5.webp", 10: "/decants/10.webp", 15: None}
+def test_labels():
+    assert volume_label(10, False, "", True) == "10 мл, распив"
+    assert item_label("Interlude", 10, False, "", True) == "Interlude, 10 мл, распив"
 
 
-def test_a_products_composite_wins_over_the_generic_picture(db, product, pictures, tmp_path):
-    import json
-
-    url = "https://pub.example.r2.dev/decants/{}/ab12cd34-{}.webp"
-    manifest = tmp_path / "manifest.json"
-    manifest.write_text(
-        json.dumps(
-            {
-                str(product.id): {
-                    "status": "ok",
-                    "urls": {"5": url.format(product.id, 5), "10": url.format(product.id, 10)},
-                },
-                "999": {"status": "skipped", "reason": "multiple"},
-            }
-        )
+def test_decants_are_hidden_until_the_shop_shows_them(client, db, perfume):
+    pid, h = perfume["id"], perfume["h"]
+    # Off by default: the shop sees the bottle only, whatever it is asked for.
+    assert set(variant_ids(client, pid)) == {(100, False)}
+    item = client.get("/api/products", params={"q": "Interlude"}).json()["items"][0]
+    assert item["volumes"] == [100] and item["min_price"] == 90000
+    # The admin sees both, the flag included.
+    admin_product = client.get(f"/api/admin/products/{pid}", headers=h).json()
+    assert {(v["volume_ml"], v["is_decant"]) for v in admin_product["variants"]} == {
+        (100, False),
+        (10, True),
+    }
+    # And the server refuses a hidden decant even when its id is known.
+    decant = next(v["id"] for v in admin_product["variants"] if v["is_decant"])
+    r = client.post("/api/cart/quote", json={"items": [{"variant_id": decant, "quantity": 1}]})
+    assert r.status_code in (404, 422) or decant in r.json().get("unavailable_variant_ids", [])
+    r = client.post(
+        "/api/orders", json={**CHECKOUT, "items": [{"variant_id": decant, "quantity": 1}]}
     )
-    composites = decants.load_manifest(manifest)
-    assert list(composites) == [product.id]
+    assert r.status_code in (404, 409, 422)
+    assert db.scalar(select(OrderItem)) is None
 
-    plans = {
-        p.volume_ml: p
-        for p in decants.plan(db, directory=pictures, flag=FLAG, composites=composites)
-    }
-    assert plans[5].source == "composite" and plans[5].target == url.format(product.id, 5)
-    assert plans[15].source == "generic" and plans[15].action == "no-image"
-    decants.apply(db, list(plans.values()))
-    db.commit()
-    # a composite we put there earlier counts as ours: it is replaced by a newer one, not kept
-    again = decants.plan(db, directory=pictures, flag=FLAG, composites=composites)
-    assert {p.volume_ml: p.action for p in again}[5] == "unchanged"
-    newer = {product.id: {5: url.format(product.id, 55)}}
-    assert {
-        p.volume_ml: p.action
-        for p in decants.plan(db, directory=pictures, flag=FLAG, composites=newer)
-    }[5] == "set"
+    # Turned on: the decant is a variant of the card, but not part of «от» and the volumes.
+    r = client.put(
+        "/api/admin/settings/pricing",
+        json={**client.get("/api/admin/settings/pricing", headers=h).json(), "show_decants": True},
+        headers=h,
+    )
+    assert r.status_code == 200 and r.json()["show_decants"] is True
+    ids = variant_ids(client, pid)
+    assert set(ids) == {(100, False), (10, True)}
+    item = client.get("/api/products", params={"q": "Interlude"}).json()["items"][0]
+    assert item["volumes"] == [100] and item["min_price"] == 90000
+    r = client.post(
+        "/api/orders",
+        json={**CHECKOUT, "items": [{"variant_id": ids[(10, True)], "quantity": 2}]},
+    )
+    assert r.status_code == 201, r.text
+    line = r.json()["items"][0]
+    assert (line["volume_ml"], line["is_decant"]) == (10, True)
+    assert db.scalar(select(OrderItem)).label == "Interlude, 10 мл, распив"
+
+    # An older client's save of the settings, without the switch, leaves it as it is.
+    body = client.get("/api/admin/settings/pricing", headers=h).json()
+    del body["show_decants"]
+    r = client.put("/api/admin/settings/pricing", json=body, headers=h)
+    assert r.json()["show_decants"] is True
+
+
+def test_decant_rules(client, auth, db, perfume):
+    pid, h = perfume["id"], perfume["h"]
+    add = lambda **b: client.post(  # noqa: E731
+        f"/api/admin/products/{pid}/variants", json={"retail_price": 5000, **b}, headers=h
+    )
+    # One decant per volume; the same volume as a bottle or a tester is another variant.
+    assert add(volume_ml=10, is_decant=True).status_code == 409
+    assert add(volume_ml=10).status_code == 201
+    assert add(volume_ml=5, is_decant=True).status_code == 201
+    assert add(volume_ml=5, is_decant=True, is_tester=True).status_code == 422
+    assert add(is_decant=True).status_code == 422
+    # Decants belong to perfumes only.
+    tree = categories.load_tree(db)
+    bag = client.post(
+        "/api/admin/products",
+        json={
+            "brand_id": db.scalar(select(Brand.id)),
+            "name": "Сумка",
+            "category_id": categories.find(tree, "Аксессуары").id,
+        },
+        headers=h,
+    ).json()["id"]
+    r = client.post(
+        f"/api/admin/products/{bag}/variants",
+        json={"retail_price": 5000, "option": "S", "is_decant": True},
+        headers=h,
+    )
+    assert r.status_code == 422
+
+
+def test_import_and_export_keep_decants(client, auth, db, perfume):
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    h = perfume["h"]
+    exported = client.get("/api/admin/products/export", headers=h).content
+    rows = list(load_workbook(BytesIO(exported)).active.iter_rows(values_only=True))
+    header = list(rows[0])
+    assert "Распив" in header
+    assert sorted(r[header.index("Распив")] for r in rows[1:]) == ["да", "нет"]
+    r = client.post(
+        "/api/admin/import/catalog",
+        files={"file": ("c.xlsx", exported, "application/octet-stream")},
+        headers=h,
+    )
+    back = r.json()
+    assert back["errors"] == [] and (back["variants_created"], back["variants_updated"]) == (0, 0)

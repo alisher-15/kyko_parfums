@@ -163,7 +163,7 @@ export default function PosPage() {
 
   /** A scanned product goes to the receipt; the result offers −/+ and undo. */
   const scanned = (item: VariantSearchItem): ScanResult => {
-    const name = `${item.brand_name} ${itemLabel(item.product_name, item.volume_ml, item.is_tester, item.option)}`;
+    const name = `${item.brand_name} ${itemLabel(item.product_name, item.volume_ml, item.is_tester, item.option, item.is_decant)}`;
     const before = linesRef.current.find((l) => l.item.variant_id === item.variant_id)?.quantity ?? 0;
     if (before >= item.stock) {
       return item.stock > 0
@@ -302,7 +302,7 @@ export default function PosPage() {
                       <div className="min-w-0 flex-1">
                         <div className="text-xs text-muted">{l.item.brand_name}</div>
                         <div className="font-semibold">
-                          {itemLabel(l.item.product_name, l.item.volume_ml, l.item.is_tester, l.item.option)}
+                          {itemLabel(l.item.product_name, l.item.volume_ml, l.item.is_tester, l.item.option, l.item.is_decant)}
                         </div>
                         <div className={`text-xs ${q && !q.available ? "text-red-600" : "text-muted"}`}>
                           На складе: {q?.stock ?? l.item.stock} шт.
@@ -682,7 +682,7 @@ function ProductSearch({
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-semibold">
-                    {r.brand_name} {itemLabel(r.product_name, r.volume_ml, r.is_tester, r.option)}
+                    {r.brand_name} {itemLabel(r.product_name, r.volume_ml, r.is_tester, r.option, r.is_decant)}
                   </div>
                   <div className="text-xs text-muted">
                     {r.stock > 0 ? `${r.stock} шт.` : "нет на складе"}

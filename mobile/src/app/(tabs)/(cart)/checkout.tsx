@@ -230,7 +230,8 @@ export default function CheckoutScreen() {
               style={{ flexDirection: "row", justifyContent: "space-between", gap: 12 }}
             >
               <Txt style={{ flex: 1, fontSize: 14 }}>
-                {l.brand_name} {itemLabel(l.product_name, l.volume_ml, l.is_tester, l.option)} ×{" "}
+                {l.brand_name}{" "}
+                {itemLabel(l.product_name, l.volume_ml, l.is_tester, l.option, l.is_decant)} ×{" "}
                 {l.quantity}
               </Txt>
               <Txt style={{ fontSize: 14, fontFamily: fonts.sansSemi }}>{money(l.line_total)}</Txt>

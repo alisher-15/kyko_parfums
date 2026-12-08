@@ -47,7 +47,7 @@ from app.schemas.catalog import (
 )
 from app.schemas.categories import CategoryBrief, CategoryPublic
 from app.schemas.currency import CurrencyOut
-from app.services import categories, promotions, rates
+from app.services import categories, decants, promotions, rates
 from app.services.search import (
     SIMILAR,
     brand_name_match,
@@ -94,6 +94,7 @@ def variant_public(
         volume_ml=variant.volume_ml,
         option=variant.option,
         is_tester=variant.is_tester,
+        is_decant=variant.is_decant,
         sku=variant.sku,
         stock=low_stock(variant.stock),
         photo_url=variant.photo_url,
@@ -126,7 +127,9 @@ def _tester_offer(
     variants: list[ProductVariant], tier: PriceTier, deal: Deal | None
 ) -> TesterOffer | None:
     """The tester with the biggest saving on the bottle of its volume, at this viewer's prices."""
-    bottles = {(v.volume_ml, v.option.lower()): v for v in variants if not v.is_tester}
+    bottles = {
+        (v.volume_ml, v.option.lower()): v for v in variants if not v.is_tester and not v.is_decant
+    }
     best = None
     for t in variants:
         bottle = bottles.get((t.volume_ml, t.option.lower())) if t.is_tester else None
@@ -163,7 +166,9 @@ def _list_item_fields(
         longevity=product.longevity,
         image_url=image,
         min_price=min_price,
-        volumes=sorted({v.volume_ml for v in variants if v.volume_ml is not None}),
+        volumes=sorted(
+            {v.volume_ml for v in variants if v.volume_ml is not None and not v.is_decant}
+        ),
         options=list(dict.fromkeys(v.option for v in variants if v.option)),
         is_new=product.is_new,
         deal=_deal_out(deal) if applies and deal else None,
@@ -203,6 +208,12 @@ def list_products(
     disc = promotions.discounts()
     price = promotions.price_expr(tier, disc.c.discount)
 
+    # Active volumes, and decants only while the shop shows them (services/decants.py).
+    sellable = decants.customer_visible(db)
+    # The «от» price and the price filter are the bottle's and the tester's: a 5 ml decant would
+    # make every perfume look cheap.
+    listed = sellable & ~ProductVariant.is_decant
+
     def priced(stmt):
         return stmt.outerjoin(disc, disc.c.product_id == ProductVariant.product_id)
 
@@ -212,7 +223,7 @@ def list_products(
                 ProductVariant.product_id.label("product_id"),
                 func.min(price).label("min_price"),
                 func.sum(ProductVariant.stock).label("stock"),
-            ).where(ProductVariant.is_active)
+            ).where(listed)
         )
         .group_by(ProductVariant.product_id)
         .subquery()
@@ -244,12 +255,13 @@ def list_products(
         conditions.append(
             exists().where(
                 ProductVariant.product_id == Product.id,
-                ProductVariant.is_active,
+                sellable,
                 ProductVariant.is_tester,
                 exists().where(
                     bottle.c.product_id == Product.id,
                     bottle.c.is_active,
                     bottle.c.is_tester.is_(False),
+                    bottle.c.is_decant.is_(False),
                     bottle.c.volume_ml.is_not_distinct_from(ProductVariant.volume_ml),
                     func.lower(bottle.c.option) == func.lower(ProductVariant.option),
                 ),
@@ -257,7 +269,7 @@ def list_products(
         )
     if min_price is not None or max_price is not None:
         # A volume in the range: the products are found once, not looked up per product.
-        in_range = [ProductVariant.is_active]
+        in_range = [listed]
         if min_price is not None:
             in_range.append(price >= min_price)
         if max_price is not None:
@@ -344,7 +356,7 @@ def list_products(
             min_prices.update(
                 db.execute(
                     priced(select(ProductVariant.product_id, func.min(price)))
-                    .where(ProductVariant.product_id.in_(ids), ProductVariant.is_active)
+                    .where(ProductVariant.product_id.in_(ids), listed)
                     .group_by(ProductVariant.product_id)
                 ).all()
             )
@@ -361,7 +373,7 @@ def list_products(
     variants_by_product: dict[int, list[ProductVariant]] = {pid: [] for pid in ids}
     for v in db.scalars(
         select(ProductVariant)
-        .where(ProductVariant.product_id.in_(ids), ProductVariant.is_active)
+        .where(ProductVariant.product_id.in_(ids), sellable)
         .order_by(ProductVariant.volume_ml, ProductVariant.option)
     ):
         variants_by_product[v.product_id].append(v)
@@ -402,11 +414,11 @@ def get_product(
     )
     if product is None:
         raise HTTPException(404, "Товар не найден")
-    variants = [v for v in product.variants if v.is_active]
+    variants = decants.visible_variants(db, product.variants)
     teaser = teaser_tier(user.role if user else None, get_pricing_settings(db))
     deal = promotions.deals_for(db, [product]).get(product.id)
     public_variants = [variant_public(v, user, teaser, deal) for v in variants]
-    min_price = min((v.price for v in public_variants), default=None)
+    min_price = min((v.price for v in public_variants if not v.is_decant), default=None)
     return ProductDetail(
         **_list_item_fields(product, variants, min_price, user, deal),
         category_path=[
@@ -434,7 +446,7 @@ def _brand_counts():
 @router.get("/sitemap", response_model=SitemapOut)
 def sitemap(db: Session = Depends(get_db)):
     """The products a guest can buy (shown, with a volume on sale) and their brands."""
-    on_sale = exists().where(ProductVariant.product_id == Product.id, ProductVariant.is_active)
+    on_sale = exists().where(ProductVariant.product_id == Product.id, decants.customer_visible(db))
     rows = db.execute(
         select(Product.id, Product.updated_at, Product.brand_id)
         .where(Product.is_active, on_sale)
@@ -533,7 +545,7 @@ def filters(
         select(func.min(price), func.max(price))
         .join(Product, Product.id == ProductVariant.product_id)
         .outerjoin(disc, disc.c.product_id == ProductVariant.product_id)
-        .where(active, ProductVariant.is_active)
+        .where(active, decants.customer_visible(db), ~ProductVariant.is_decant)
     ).one()
 
     return FiltersOut(

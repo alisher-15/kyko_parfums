@@ -151,7 +151,7 @@ export function QuoteHints({ quote }: { quote: Quote }) {
   const names = new Map(
     quote.lines.map((l) => [
       l.variant_id,
-      `${itemLabel(l.product_name, l.volume_ml, l.is_tester, l.option)}`,
+      `${itemLabel(l.product_name, l.volume_ml, l.is_tester, l.option, l.is_decant)}`,
     ]),
   );
   return (

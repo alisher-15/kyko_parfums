@@ -66,6 +66,7 @@ def variant_item(v: ProductVariant) -> VariantSearchItem:
         volume_ml=v.volume_ml,
         option=v.option,
         is_tester=v.is_tester,
+        is_decant=v.is_decant,
         sku=v.sku,
         image_url=_image(v),
         stock=v.stock,
@@ -226,6 +227,7 @@ def quote(data: StoreQuoteIn, db: Session = Depends(get_db), user: User = Depend
                 volume_ml=ln.variant.volume_ml,
                 option=ln.variant.option,
                 is_tester=ln.variant.is_tester,
+                is_decant=ln.variant.is_decant,
                 sku=ln.variant.sku,
                 image_url=_image(ln.variant),
                 quantity=ln.quantity,
@@ -306,6 +308,7 @@ def create_sale(
                 volume_ml=v.volume_ml,
                 option=v.option,
                 is_tester=v.is_tester,
+                is_decant=v.is_decant,
                 cost_price=v.cost_price,
             )
         )

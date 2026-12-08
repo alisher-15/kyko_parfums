@@ -505,7 +505,7 @@ function ProductOption({
         </View>
         <Muted style={{ fontSize: 12 }} numberOfLines={1}>
           {volumes.length
-            ? `${volumes.map((v) => volumeLabel(v.volume_ml, v.is_tester, v.option)).join(" · ")} · от ${tenge(
+            ? `${volumes.map((v) => volumeLabel(v.volume_ml, v.is_tester, v.option, v.is_decant)).join(" · ")} · от ${tenge(
                 Math.min(...volumes.map((v) => v.retail_price)),
               )}`
             : "нет объёмов"}

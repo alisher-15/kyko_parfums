@@ -19,10 +19,16 @@ export function money(value: number | null | undefined): string {
 }
 
 /** How a variant is named everywhere: "100 мл", "100 мл, тестер", "Чёрная" (same as the backend). */
-export function volumeLabel(volumeMl: number | null, isTester?: boolean, option?: string): string {
+export function volumeLabel(
+  volumeMl: number | null,
+  isTester?: boolean,
+  option?: string,
+  isDecant?: boolean,
+): string {
   const parts = volumeMl ? [`${volumeMl} мл`] : [];
   if (option) parts.push(option);
   if (isTester) parts.push("тестер");
+  if (isDecant) parts.push("распив");
   return parts.join(", ");
 }
 
@@ -35,8 +41,14 @@ export function variantsLine(p: { volumes: number[]; options?: string[] }): stri
 }
 
 /** "Coco Mademoiselle, 100 мл"; the name alone when the variant has no label (a bag). */
-export function itemLabel(name: string, volumeMl: number | null, isTester?: boolean, option?: string): string {
-  const label = volumeLabel(volumeMl, isTester, option);
+export function itemLabel(
+  name: string,
+  volumeMl: number | null,
+  isTester?: boolean,
+  option?: string,
+  isDecant?: boolean,
+): string {
+  const label = volumeLabel(volumeMl, isTester, option, isDecant);
   return label ? `${name}, ${label}` : name;
 }
 

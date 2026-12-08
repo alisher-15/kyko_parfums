@@ -65,7 +65,7 @@ export default function CartPage() {
                     {item.productName}
                   </Link>
                   <div className="text-sm text-muted">
-                    {volumeLabel(item.volumeMl, line?.is_tester ?? item.isTester, line?.option ?? item.option)}
+                    {volumeLabel(item.volumeMl, line?.is_tester ?? item.isTester, line?.option ?? item.option, line?.is_decant ?? item.isDecant)}
                   </div>
                   {gone && <div className="text-sm text-red-600">Товар больше недоступен</div>}
                   <div className="mt-2 flex flex-wrap items-center gap-3">

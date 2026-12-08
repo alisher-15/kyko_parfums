@@ -47,7 +47,7 @@ export function OrderItemsTable({
                   )}
                   {removed && <div className="text-xs">убрано менеджером</div>}
                 </td>
-                <td>{volumeLabel(i.volume_ml, i.is_tester, i.option)}</td>
+                <td>{volumeLabel(i.volume_ml, i.is_tester, i.option, i.is_decant)}</td>
                 <td>
                   {money(i.price_applied)}
                   {i.discount_percent > 0 && (

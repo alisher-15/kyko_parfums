@@ -13,6 +13,7 @@ type Row = {
   volume_ml: string;
   option: string;
   is_tester: boolean;
+  is_decant: boolean;
   sku: string;
   stock: string;
   retail_price: string;
@@ -27,6 +28,7 @@ const EMPTY: Row = {
   volume_ml: "",
   option: "",
   is_tester: false,
+  is_decant: false,
   sku: "",
   stock: "0",
   retail_price: "",
@@ -43,6 +45,7 @@ function toRow(v: AdminVariant): Row {
     volume_ml: v.volume_ml === null ? "" : String(v.volume_ml),
     option: v.option ?? "",
     is_tester: v.is_tester,
+    is_decant: v.is_decant ?? false,
     sku: v.sku ?? "",
     stock: String(v.stock),
     retail_price: String(v.retail_price),
@@ -60,6 +63,7 @@ function toBody(r: Row) {
     volume_ml: num(r.volume_ml),
     option: r.option.trim(),
     is_tester: r.is_tester,
+    is_decant: r.is_decant,
     sku: r.sku.trim() || null,
     stock: Number(r.stock || 0),
     retail_price: num(r.retail_price),
@@ -139,7 +143,7 @@ function SupplierCosts({ suppliers, prices }: { suppliers: Supplier[]; prices: V
 // The columns fit the card at 1280 px with the sidebar (about 950 px): wider ones pushed «Сохранить»,
 // «×» and «Камера» out of it.
 const GRID =
-  "xl:grid xl:grid-cols-[96px_minmax(72px,1.2fr)_52px_minmax(72px,1fr)_72px_repeat(3,minmax(84px,1fr))_48px_136px] xl:items-center xl:gap-2";
+  "xl:grid xl:grid-cols-[96px_minmax(72px,1.2fr)_52px_56px_minmax(72px,1fr)_72px_repeat(3,minmax(84px,1fr))_48px_136px] xl:items-center xl:gap-2";
 
 /** Which fields a variant has, by the product's kind (the server checks the same:
  * categories.check_variant). Perfumes: a volume, testers. Cosmetics: a volume and/or an option
@@ -150,6 +154,7 @@ function fieldsOf(kind: CategoryKind) {
     volumeRequired: kind === "perfume",
     option: kind !== "perfume",
     tester: kind !== "accessories",
+    decant: kind === "perfume",
   };
 }
 
@@ -200,6 +205,7 @@ export function VariantsEditor({
         <span>Фото</span>
         <span>{variantTitle(kind)}</span>
         <span>{fields.tester ? "Тестер" : ""}</span>
+        <span>{fields.decant ? "Распив" : ""}</span>
         <span>Артикул</span>
         <span>Остаток</span>
         <span>Розница, {CURRENCY}</span>
@@ -232,7 +238,7 @@ export function VariantsEditor({
               onChanged();
             }}
             onDelete={async () => {
-              const what = volumeLabel(v.volume_ml, v.is_tester, v.option);
+              const what = volumeLabel(v.volume_ml, v.is_tester, v.option, v.is_decant);
               if (!confirm(what ? `Удалить вариант «${what}»?` : "Удалить вариант?")) return;
               await api(`/admin/variants/${v.id}`, { method: "DELETE" });
               onChanged();
@@ -364,10 +370,24 @@ function VariantRow({
               type="checkbox"
               className="accent-gold"
               checked={row.is_tester}
-              onChange={(e) => setRow({ ...row, is_tester: e.target.checked })}
+              onChange={(e) => setRow({ ...row, is_tester: e.target.checked, is_decant: e.target.checked ? false : row.is_decant })}
               aria-label="Тестер"
             />
             <span className="xl:hidden">Тестер</span>
+          </label>
+        ) : (
+          <span className="hidden xl:block" />
+        )}
+        {fields.decant ? (
+          <label className="flex items-center gap-2 self-end pb-2.5 text-sm xl:justify-center xl:self-auto xl:pb-0">
+            <input
+              type="checkbox"
+              className="accent-gold"
+              checked={row.is_decant}
+              onChange={(e) => setRow({ ...row, is_decant: e.target.checked, is_tester: e.target.checked ? false : row.is_tester })}
+              aria-label="Распив"
+            />
+            <span className="xl:hidden">Распив</span>
           </label>
         ) : (
           <span className="hidden xl:block" />

@@ -192,7 +192,11 @@ function ProductBody({
   // that the kind switch and the volumes are above the «В корзину» bar on a 6.1–6.3" iPhone
   // without scrolling; a small phone (SE) gets the minimum.
   const headerHeight = useSafeAreaInsets().top + 44;
-  const visibleHeight = Math.min(320, Math.max(200, Math.round(height * 0.33)));
+  // A short screen (SE) gets a lower stage, or the volumes would not fit above the bar.
+  const visibleHeight = Math.min(
+    320,
+    Math.max(170, Math.round(height * (height < 700 ? 0.27 : 0.33))),
+  );
   const photoHeight = headerHeight + visibleHeight;
   const gallery = variant ? gallerySlides(product, variant) : null;
   const { user } = useAuth();
@@ -474,16 +478,6 @@ function Purchase({
               />
             )}
           </View>
-          {variant.is_tester && (
-            <Muted style={{ fontSize: 13 }}>
-              Тестер — тот же аромат, что и в обычном флаконе, но в простой упаковке.
-            </Muted>
-          )}
-          {variant.is_decant && (
-            <Muted style={{ fontSize: 13 }}>
-              Распив — тот же аромат, разлитый из оригинального флакона в маленький флакон.
-            </Muted>
-          )}
         </View>
       )}
 
@@ -513,6 +507,22 @@ function Purchase({
           })}
         </View>
       </View>
+
+      {/* What a tester / a decant is: under the volumes, so they stay in sight on a small screen. */}
+      {(variant.is_tester || variant.is_decant) && (
+        <View style={{ gap: 6 }}>
+          {variant.is_tester && (
+            <Muted style={{ fontSize: 13 }}>
+              Тестер — тот же аромат, что и в обычном флаконе, но в простой упаковке.
+            </Muted>
+          )}
+          {variant.is_decant && (
+            <Muted style={{ fontSize: 13 }}>
+              Распив — тот же аромат, разлитый из оригинального флакона в маленький флакон.
+            </Muted>
+          )}
+        </View>
+      )}
 
       <View style={styles.priceBlock}>
         <View style={{ flexDirection: "row", alignItems: "baseline", flexWrap: "wrap", gap: 10 }}>

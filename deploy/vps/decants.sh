@@ -20,9 +20,16 @@ mode="${1:-}"
 shift || true
 mkdir -p "$OUT"
 
+# Only the R2 settings go into the container (not the whole .env: its other secrets aren't needed,
+# and docker refuses an env file with a stray non-UTF-8 byte anywhere in it).
+R2ENV="$(mktemp)"
+trap 'rm -f "$R2ENV"' EXIT
+chmod 600 "$R2ENV"
+grep -a '^R2_' .env | tr -d '\r' > "$R2ENV" || true
+
 run_batch() { # $@ = extra decant_batch.py flags
   docker run --rm --ipc=host \
-    --env-file .env \
+    --env-file "$R2ENV" \
     -e NODE_PATH=/tmp/pw/node_modules \
     -v "$REPO":/repo:ro -v "$OUT":/out \
     "mcr.microsoft.com/playwright:v${PW}-noble" bash -c "

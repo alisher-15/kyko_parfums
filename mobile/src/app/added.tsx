@@ -79,7 +79,12 @@ export default function AddedSheet() {
         <Button
           testID="added-checkout"
           title="Оформить заказ"
-          onPress={() => router.replace("/checkout")}
+          onPress={() => {
+            // The checkout lives in the cart tab: close the sheet, then open it there, so back returns to
+            // the cart (the anchor puts the cart under it) and not to the product in the tab we came from.
+            router.dismiss();
+            router.navigate("/(tabs)/(cart)/checkout");
+          }}
         />
         <Button kind="outline" title="Перейти в корзину" onPress={() => router.navigate("/cart")} />
       </View>

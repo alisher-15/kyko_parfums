@@ -64,7 +64,7 @@ jobs:
       - name: Xcode 26 (the app's Swift packages need Swift 6.2)
         run: |
           ls -d /Applications/Xcode*.app
-          XCODE="$(ls -d /Applications/Xcode_26.1.app /Applications/Xcode_26.1.1.app /Applications/Xcode_26.0.1.app 2>/dev/null | sort -V | tail -1)"
+          XCODE="$(ls -d /Applications/Xcode_26.0.1.app 2>/dev/null | sort -V | tail -1)"
           test -n "$XCODE" || { echo "no Xcode 26 on this runner image" >&2; exit 1; }
           sudo xcode-select -s "$XCODE"
           xcodebuild -version

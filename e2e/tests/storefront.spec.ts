@@ -146,6 +146,14 @@ test.describe("Витрина для гостя", () => {
     expect(links[0].target.package_name).toBe("kz.kyko.parfums");
     expect(links[0].relation).toContain("delegate_permission/common.handle_all_urls");
 
+    // iOS does the same through Universal Links: JSON with no redirect, and the app's own id.
+    const aasa = await request.get("/.well-known/apple-app-site-association", { maxRedirects: 0 });
+    expect(aasa.status()).toBe(200);
+    expect(aasa.headers()["content-type"]).toContain("application/json");
+    const detail = (await aasa.json()).applinks.details[0];
+    expect(detail.appIDs).toEqual(["Q62U23A52P.kz.kyko.shop"]);
+    expect(detail.components[0]["/"]).toBe("/products/*");
+
     // No share sheet in this browser: the link is copied.
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     const coco = (await api("GET", "/products?q=coco")).items[0];

@@ -50,7 +50,14 @@ const nextConfig: NextConfig = {
   },
   env: { NEXT_PUBLIC_PHOTO_BUCKET: r2 ? r2.href : "" },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      // iOS Universal Links: the file has no extension, so say it is JSON (Apple wants no redirect either).
+      {
+        source: "/.well-known/apple-app-site-association",
+        headers: [{ key: "Content-Type", value: "application/json" }],
+      },
+    ];
   },
   async rewrites() {
     return [

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { APP_STORE_ID } from "@/lib/apps";
 import { money, variantsLine } from "@/lib/format";
 import { SITE_IMAGE, SITE_OPEN_GRAPH, SITE_URL, absoluteUrl, publicProduct } from "@/lib/site";
 import type { ProductDetail } from "@/lib/types";
@@ -28,6 +29,8 @@ export async function generateMetadata(props: PageProps<"/products/[id]">): Prom
     title: title(p),
     description: description(p),
     alternates: { canonical: url },
+    // Safari's banner on this page: «Открыть» takes the product to the app (a build with Universal Links).
+    itunes: { appId: APP_STORE_ID, appArgument: url },
     openGraph: {
       ...SITE_OPEN_GRAPH,
       url,

@@ -1,0 +1,10 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["Q62U23A52P.kz.kyko.shop"],
+        "components": [{ "/": "/products/*", "comment": "Product pages open in the app" }]
+      }
+    ]
+  }
+}

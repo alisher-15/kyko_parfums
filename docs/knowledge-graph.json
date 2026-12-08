@@ -317,10 +317,11 @@
   {
    "id": "app_links",
    "type": "external",
-   "label": "Android App Links",
+   "label": "Android App Links / iOS Universal Links",
    "description": "kyko.kz/products/* opens in the app",
    "paths": [
     "frontend/public/.well-known/assetlinks.json",
+    "frontend/public/.well-known/apple-app-site-association",
     "mobile/src/app/+native-intent.tsx"
    ]
   },

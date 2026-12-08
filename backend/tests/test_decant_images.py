@@ -1,4 +1,4 @@
-"""Decant pictures: each decant variant points at the vial of its volume (services/decant_images.py)."""
+"""Decant pictures: each decant variant points at the vial of its volume (decant_images.py)."""
 
 from decimal import Decimal
 

@@ -154,16 +154,21 @@ def _list_item_fields(
     tier = max_tier_for_role(user.role if user else None)
     # The badge "−15%": only when the promotion lowers a price this viewer pays.
     applies = deal is not None and any(deal_price(v, tier, deal) is not None for v in variants)
+    kind = categories.kind_of(product)
+    # Concentration and longevity are a perfume's: a set or a bag moved out of the perfume
+    # sections keeps them in the database, but customers (and the installed 1.0.0 app, which
+    # always prints them) must not see «EDC» on a cosmetics set.
+    perfume = kind == categories.CategoryKind.perfume
     return dict(
         id=product.id,
         name=product.name,
         brand=BrandBrief.model_validate(product.brand),
         category_id=product.category_id,
-        kind=categories.kind_of(product),
-        type=product.type,
-        category=product.category,
+        kind=kind,
+        type=product.type if perfume else None,
+        category=product.category if perfume else None,
         gender=product.gender,
-        longevity=product.longevity,
+        longevity=product.longevity if perfume else None,
         image_url=image,
         min_price=min_price,
         volumes=sorted(
@@ -419,6 +424,7 @@ def get_product(
     deal = promotions.deals_for(db, [product]).get(product.id)
     public_variants = [variant_public(v, user, teaser, deal) for v in variants]
     min_price = min((v.price for v in public_variants if not v.is_decant), default=None)
+    perfume = categories.kind_of(product) == categories.CategoryKind.perfume
     return ProductDetail(
         **_list_item_fields(product, variants, min_price, user, deal),
         category_path=[
@@ -427,9 +433,9 @@ def get_product(
                 categories.load_tree(db).path(product.category_id) if product.category_id else []
             )
         ],
-        top_notes=product.top_notes,
-        mid_notes=product.mid_notes,
-        base_notes=product.base_notes,
+        top_notes=product.top_notes if perfume else None,
+        mid_notes=product.mid_notes if perfume else None,
+        base_notes=product.base_notes if perfume else None,
         description=product.description,
         variants=public_variants,
     )

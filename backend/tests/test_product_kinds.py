@@ -234,3 +234,25 @@ def test_old_apps_send_an_empty_volume_as_zero(client, auth, db, tree):
     pv = add_variant(client, h, perfume, volume_ml=50).json()["id"]
     r = client.patch(f"/api/admin/variants/{pv}", json={"volume_ml": 0}, headers=h)
     assert r.status_code == 422 and "объём" in r.json()["detail"]
+
+
+def test_public_hides_perfume_fields_of_other_kinds(client, auth, db, tree):
+    """A set kept its «EDC» and notes from its perfume days: customers must not see them."""
+    h = auth(UserRole.admin)
+    pid = new_product(client, h, db, section(tree, "Аксессуары"), "Набор")
+    assert add_variant(client, h, pid).status_code == 201
+    r = client.patch(
+        f"/api/admin/products/{pid}",
+        json={"type": "EDC", "longevity": "долго", "top_notes": "роза"},
+        headers=h,
+    )
+    assert r.status_code == 200, r.text
+    detail = client.get(f"/api/products/{pid}").json()
+    assert (detail["type"], detail["longevity"], detail["top_notes"]) == (None, None, None)
+    item = client.get("/api/products", params={"q": "Набор"}).json()["items"][0]
+    assert (item["type"], item["longevity"]) == (None, None)
+
+    perfume = new_product(client, h, db, section(tree, "Парфюмерия"), "Libre")
+    add_variant(client, h, perfume, volume_ml=50)
+    client.patch(f"/api/admin/products/{perfume}", json={"type": "EDP"}, headers=h)
+    assert client.get(f"/api/products/{perfume}").json()["type"] == "EDP"

@@ -235,7 +235,7 @@ export function VariantsEditor({
         <span>Розница, {CURRENCY}</span>
         <span>Опт, {CURRENCY}</span>
         <span>Кр. опт, {CURRENCY}</span>
-        <span>Активен</span>
+        <span>На сайте</span>
         <span></span>
       </div>
       <div className="space-y-3 xl:space-y-0">
@@ -447,14 +447,10 @@ function VariantRow({
           className="accent-gold"
           checked={row.is_active}
           onChange={(e) => setRow({ ...row, is_active: e.target.checked })}
+          aria-label="Показывать на сайте"
         />
         <span className="xl:hidden">Показывать на сайте</span>
       </label>
-      {!isNew && !dirty && decantHint(row, decantsShown) && (
-        <p className="mt-1 text-xs text-amber-700 xl:col-span-full">
-          {decantHint(row, decantsShown)}
-        </p>
-      )}
       <div className="mt-3 flex gap-2 xl:mt-0">
         {isNew ? (
           <button
@@ -500,6 +496,11 @@ function VariantRow({
           </>
         )}
       </div>
+      {!isNew && !dirty && decantHint(row, decantsShown) && (
+        <p className="mt-2 text-xs text-amber-700 xl:col-span-full">
+          {decantHint(row, decantsShown)}
+        </p>
+      )}
       <div className="mt-3 flex flex-wrap items-start gap-3 xl:col-span-full xl:mt-1 xl:pb-1">
         <label className="hidden w-40 shrink-0 xl:block">
           <span className="mb-1 block text-[11px] font-semibold tracking-wide text-muted uppercase">

@@ -6,7 +6,7 @@ import { startTransition, useEffect, useOptimistic, useState } from "react";
 import { AdminHeader } from "@/components/admin/AdminHeader";
 import { ErrorBox, Pagination, ProductImage, Spinner } from "@/components/ui";
 import { downloadFile } from "@/lib/api";
-import { GENDER_LABELS, money, volumeLabel } from "@/lib/format";
+import { GENDER_LABELS, emptyDecantsNote, isEmptyDecant, money, volumeLabel } from "@/lib/format";
 import { PRODUCTS_LIST, rememberProductsList } from "@/lib/products-list";
 import { categoryOptions, fullName } from "@/lib/categories";
 import type { AdminCategory, AdminProduct, Brand, Page } from "@/lib/types";
@@ -296,14 +296,19 @@ export function ProductsAdmin() {
                     {p.variants.length === 0 ? (
                       <span className="text-amber-700">нет объёмов и цен</span>
                     ) : (
-                      p.variants.map((v) => (
-                        <div key={v.id} className={v.is_active ? "" : "text-muted line-through"}>
-                          <b>{volumeLabel(v.volume_ml, v.is_tester, v.option, v.is_decant)}</b> · {money(v.retail_price)} ·{" "}
-                          <span className={v.stock <= 3 ? "font-semibold text-red-600" : ""}>
-                            {v.stock} шт.
-                          </span>
-                        </div>
-                      ))
+                      <>
+                        {p.variants.filter((v) => !isEmptyDecant(v)).map((v) => (
+                          <div key={v.id} className={v.is_active ? "" : "text-muted line-through"}>
+                            <b>{volumeLabel(v.volume_ml, v.is_tester, v.option, v.is_decant)}</b> · {money(v.retail_price)} ·{" "}
+                            <span className={v.stock <= 3 ? "font-semibold text-red-600" : ""}>
+                              {v.stock} шт.
+                            </span>
+                          </div>
+                        ))}
+                        {emptyDecantsNote(p.variants) && (
+                          <div className="text-muted">{emptyDecantsNote(p.variants)}</div>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>
@@ -357,17 +362,22 @@ export function ProductsAdmin() {
                       {p.variants.length === 0 ? (
                         <span className="text-amber-700">нет вариантов</span>
                       ) : (
-                        p.variants.map((v) => (
-                          <div key={v.id} className={v.is_active ? "" : "text-muted line-through"}>
-                            <b>{volumeLabel(v.volume_ml, v.is_tester, v.option, v.is_decant)}</b>: {money(v.retail_price)} /{" "}
-                            {money(v.wholesale_price)} /{" "}
-                            {money(v.bulk_price)}
-                          </div>
-                        ))
+                        <>
+                          {p.variants.filter((v) => !isEmptyDecant(v)).map((v) => (
+                            <div key={v.id} className={v.is_active ? "" : "text-muted line-through"}>
+                              <b>{volumeLabel(v.volume_ml, v.is_tester, v.option, v.is_decant)}</b>: {money(v.retail_price)} /{" "}
+                              {money(v.wholesale_price)} /{" "}
+                              {money(v.bulk_price)}
+                            </div>
+                          ))}
+                          {emptyDecantsNote(p.variants) && (
+                            <div className="text-muted">{emptyDecantsNote(p.variants)}</div>
+                          )}
+                        </>
                       )}
                     </td>
                     <td className="text-xs">
-                      {p.variants.map((v) => (
+                      {p.variants.filter((v) => !isEmptyDecant(v)).map((v) => (
                         <div key={v.id} className={v.stock <= 3 ? "font-semibold text-red-600" : ""}>
                           {v.stock} шт.
                         </div>

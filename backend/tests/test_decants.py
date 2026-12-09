@@ -1,5 +1,6 @@
-"""Decants («распивы»): a variant of a perfume, hidden from customers until the shop turns them on
-(PricingSettings.show_decants); the till and the admin panel always see them."""
+"""Decants («распивы»): a variant of a perfume. Customers see one when the shop-wide switch
+(PricingSettings.show_decants, on by default) is on, the decant is ticked and it has a price; the
+till and the admin panel always see them."""
 
 import pytest
 from sqlalchemy import select
@@ -56,9 +57,13 @@ def test_labels():
     assert item_label("Interlude", 10, False, "", True) == "Interlude, 10 мл, распив"
 
 
-def test_decants_are_hidden_until_the_shop_shows_them(client, db, perfume):
+def test_the_shop_switch_hides_every_decant(client, db, perfume):
     pid, h = perfume["id"], perfume["h"]
-    # Off by default: the shop sees the bottle only, whatever it is asked for.
+    # The switch is on by default: a ticked, priced decant is seen.
+    assert db.get(PricingSettings, 1) is None or db.get(PricingSettings, 1).show_decants is True
+    assert set(variant_ids(client, pid)) == {(100, False), (10, True)}
+    # Off: the shop sees the bottle only, whatever it is asked for.
+    show(db, False)
     assert set(variant_ids(client, pid)) == {(100, False)}
     item = client.get("/api/products", params={"q": "Interlude"}).json()["items"][0]
     assert item["volumes"] == [100] and item["min_price"] == 90000
@@ -78,7 +83,7 @@ def test_decants_are_hidden_until_the_shop_shows_them(client, db, perfume):
     assert r.status_code in (404, 409, 422)
     assert db.scalar(select(OrderItem)) is None
 
-    # Turned on: the decant is a variant of the card, but not part of «от» and the volumes.
+    # Turned on again: the decant is a variant of the card, but not part of «от» and the volumes.
     r = client.put(
         "/api/admin/settings/pricing",
         json={**client.get("/api/admin/settings/pricing", headers=h).json(), "show_decants": True},

@@ -88,7 +88,7 @@ function PricingForm({
     bulk_min_item_qty: String(initial.bulk_min_item_qty),
     max_store_discount_percent: String(initial.max_store_discount_percent),
     show_next_tier: initial.show_next_tier,
-    show_decants: initial.show_decants ?? false,
+    show_decants: initial.show_decants ?? true,
     next_tier_terms: initial.next_tier_terms ?? "",
   });
   const [error, setError] = useState<string | null>(null);
@@ -179,7 +179,7 @@ function PricingForm({
       )}
       <Toggle
         label="Показывать распивы на сайте и в приложении"
-        hint="Распив — несколько мл аромата в маленьком флаконе, вариант товара вроде тестера. Пока выключено, покупатели распивов не видят и не могут их заказать; в админке и на кассе они есть."
+        hint="Общий выключатель: обычно включён. Выключите, чтобы разом убрать все распивы у покупателей (в админке и на кассе они остаются). Покупатель видит распив с галочкой «На сайте» и ценой."
         value={form.show_decants}
         onChange={(v) => setForm({ ...form, show_decants: v })}
       />

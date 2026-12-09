@@ -103,6 +103,19 @@ export function plural(n: number, one: string, few: string, many: string): strin
   return many;
 }
 
+type VariantLike = { is_decant?: boolean; is_active: boolean; retail_price: number };
+
+/** A decant made by «create-decants» and not filled in yet: hidden and without a price. */
+export function isEmptyDecant(v: VariantLike): boolean {
+  return !!v.is_decant && !v.is_active && !(v.retail_price > 0);
+}
+
+/** «+ 3 распива не заполнены» for the products list: empty decants are not listed one by one. */
+export function emptyDecantsNote(variants: VariantLike[]): string {
+  const n = variants.filter(isEmptyDecant).length;
+  return n ? `+ ${n} ${plural(n, "распив", "распива", "распивов")} не заполнено` : "";
+}
+
 export function splitNotes(notes: string | null): string[] {
   if (!notes) return [];
   return notes

@@ -41,6 +41,23 @@ def _client():
     )
 
 
+def sizes(prefix: str) -> dict[str, int]:
+    """Key -> size in bytes of every object under prefix (one listing, not a request per file).
+    Empty without a bucket."""
+    if not use_bucket():
+        return {}
+    found: dict[str, int] = {}
+    pages = (
+        _client()
+        .get_paginator("list_objects_v2")
+        .paginate(Bucket=get_settings().r2_bucket, Prefix=prefix)
+    )
+    for page in pages:
+        for item in page.get("Contents", []):
+            found[item["Key"]] = item["Size"]
+    return found
+
+
 def save(key: str, data: bytes, content_type: str) -> str:
     """Store the file under key (e.g. "products/<name>.jpg") and return its public URL."""
     s = get_settings()

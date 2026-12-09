@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import select
 
 from app.models import Brand, OrderItem, PricingSettings, UserRole, item_label, volume_label
-from app.services import categories
+from app.services import categories, decant_images
 
 CHECKOUT = {
     "contact_name": "Анна",
@@ -72,6 +72,8 @@ def test_the_shop_switch_hides_every_decant(client, db, perfume):
     assert {(v["volume_ml"], v["is_decant"]) for v in admin_product["variants"]} == {
         (100, False),
         (10, True),
+        (3, True),  # the 3 and 5 ml decants a new perfume gets at once
+        (5, True),
     }
     # And the server refuses a hidden decant even when its id is known.
     decant = next(v["id"] for v in admin_product["variants"] if v["is_decant"])
@@ -118,8 +120,8 @@ def test_decant_rules(client, auth, db, perfume):
     # One decant per volume; the same volume as a bottle or a tester is another variant.
     assert add(volume_ml=10, is_decant=True).status_code == 409
     assert add(volume_ml=10).status_code == 201
-    assert add(volume_ml=5, is_decant=True).status_code == 201
-    assert add(volume_ml=5, is_decant=True, is_tester=True).status_code == 422
+    assert add(volume_ml=7, is_decant=True).status_code == 201
+    assert add(volume_ml=7, is_decant=True, is_tester=True).status_code == 422
     assert add(is_decant=True).status_code == 422
     # Decants belong to perfumes only.
     tree = categories.load_tree(db)
@@ -150,7 +152,7 @@ def test_import_and_export_keep_decants(client, auth, db, perfume):
     rows = list(load_workbook(BytesIO(exported)).active.iter_rows(values_only=True))
     header = list(rows[0])
     assert "Распив" in header
-    assert sorted(r[header.index("Распив")] for r in rows[1:]) == ["да", "нет"]
+    assert sorted(r[header.index("Распив")] for r in rows[1:]) == ["да", "да", "да", "нет"]
     r = client.post(
         "/api/admin/import/catalog",
         files={"file": ("c.xlsx", exported, "application/octet-stream")},
@@ -158,3 +160,114 @@ def test_import_and_export_keep_decants(client, auth, db, perfume):
     )
     back = r.json()
     assert back["errors"] == [] and (back["variants_created"], back["variants_updated"]) == (0, 0)
+
+
+def _make(client, db, h, name, section, variants):
+    tree = categories.load_tree(db)
+    brand = db.scalar(select(Brand).where(Brand.name == "Amouage")) or Brand(name="Amouage")
+    db.add(brand)
+    db.commit()
+    r = client.post(
+        "/api/admin/products",
+        json={
+            "brand_id": brand.id,
+            "name": name,
+            "category_id": categories.find(tree, section).id,
+            "variants": variants,
+        },
+        headers=h,
+    )
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def test_a_new_perfume_gets_its_decants_at_once(client, auth, db):
+    h = auth(UserRole.admin)
+    made = _make(
+        client,
+        db,
+        h,
+        "Reflection",
+        "Парфюмерия",
+        [{"volume_ml": 100, "stock": 0, "retail_price": 80000}],
+    )
+    decants = sorted(
+        (v["volume_ml"], v["retail_price"], v["is_active"])
+        for v in made["variants"]
+        if v["is_decant"]
+    )
+    assert decants == [(3, 0, False), (5, 0, False), (10, 0, False)]
+    # Customers see none of them: hidden and unpriced.
+    public = client.get(f"/api/products/{made['id']}").json()
+    assert [v["volume_ml"] for v in public["variants"]] == [100]
+
+
+def test_a_decant_given_at_creation_is_not_doubled(client, auth, db):
+    h = auth(UserRole.admin)
+    made = _make(
+        client,
+        db,
+        h,
+        "Epic",
+        "Парфюмерия",
+        [
+            {"volume_ml": 100, "stock": 0, "retail_price": 80000},
+            {"volume_ml": 5, "stock": 0, "retail_price": 9000, "is_decant": True},
+        ],
+    )
+    decants = sorted(
+        (v["volume_ml"], v["retail_price"]) for v in made["variants"] if v["is_decant"]
+    )
+    assert decants == [(3, 0), (5, 9000), (10, 0)]
+
+
+def test_cosmetics_get_no_decants(client, auth, db):
+    h = auth(UserRole.admin)
+    made = _make(
+        client, db, h, "Lip balm", "Макияж", [{"volume_ml": 10, "stock": 0, "retail_price": 3000}]
+    )
+    assert not [v for v in made["variants"] if v["is_decant"]]
+
+
+def test_new_decants_start_with_the_generic_picture(client, auth, db):
+    h = auth(UserRole.admin)
+    made = _make(
+        client,
+        db,
+        h,
+        "Beach Hut",
+        "Парфюмерия",
+        [{"volume_ml": 100, "stock": 0, "retail_price": 70000}],
+    )
+    photos = {v["volume_ml"]: v["photo_url"] for v in made["variants"] if v["is_decant"]}
+    assert photos == {3: "/decants/3.webp", 5: "/decants/5.webp", 10: "/decants/10.webp"}
+    # attach-decant-images agrees: nothing to change on them.
+    plans = decant_images.plan(db)
+    assert plans and {p.action for p in plans} == {"unchanged"}
+
+
+def test_a_decant_picture_is_not_the_products_photo(client, auth, db):
+    h = auth(UserRole.admin)
+    made = _make(
+        client,
+        db,
+        h,
+        "Delina",
+        "Парфюмерия",
+        [{"volume_ml": 75, "stock": 0, "retail_price": 95000}],
+    )
+    # «Без фото» still finds it: the atomizers on its decants are no photo of the perfume.
+    found = client.get(
+        "/api/admin/products", params={"no_photo": True, "q": "Delina"}, headers=h
+    ).json()
+    assert [p["id"] for p in found["items"]] == [made["id"]]
+    # Priced and shown, a decant doesn't become the product's picture on the shop either.
+    decant = next(v for v in made["variants"] if v["is_decant"] and v["volume_ml"] == 5)
+    r = client.patch(
+        f"/api/admin/variants/{decant['id']}",
+        json={"retail_price": 9000, "is_active": True},
+        headers=h,
+    )
+    assert r.status_code == 200, r.text
+    item = client.get("/api/products", params={"q": "Delina"}).json()["items"][0]
+    assert item["image_url"] is None

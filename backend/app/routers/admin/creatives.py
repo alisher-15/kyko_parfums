@@ -24,7 +24,7 @@ def _photo_url(product: Product) -> str | None:
     if product.image_url:
         return product.image_url
     for v in sorted(product.variants, key=lambda v: (v.volume_ml or 0, v.option, v.is_tester)):
-        if v.photo_url:
+        if v.photo_url and not v.is_decant:
             return v.photo_url
     return None
 

@@ -57,7 +57,9 @@ def test_product_and_variant_crud(client, auth, catalog):
     r = client.post("/api/admin/products", json=payload, headers=h)
     assert r.status_code == 201, r.text
     product = r.json()
-    assert [v["volume_ml"] for v in product["variants"]] == [50, 100]
+    # …and the hidden 3 / 5 / 10 ml decants a new perfume gets with it.
+    assert [v["volume_ml"] for v in product["variants"] if not v["is_decant"]] == [50, 100]
+    assert sorted(v["volume_ml"] for v in product["variants"] if v["is_decant"]) == [3, 5, 10]
     assert product["variants"][1]["sku"] is None
 
     # Duplicate volume.

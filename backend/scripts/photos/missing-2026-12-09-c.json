@@ -198,5 +198,65 @@
   "brand": "Antonio Banderas",
   "name": "Icon Attitude",
   "file": "r3-antonio-banderas-icon-attitude.jpg"
+ },
+ {
+  "brand": "Ariana Grande",
+  "name": "Mood Vanilla",
+  "file": "r3-ariana-grande-mood-vanilla.jpg"
+ },
+ {
+  "brand": "Ariana Grande",
+  "name": "Thank U Next",
+  "file": "r3-ariana-grande-thank-u-next.jpg"
+ },
+ {
+  "brand": "Ariana Grande",
+  "name": "Sweet Like Candy",
+  "file": "r3-ariana-grande-sweet-like-candy.jpg"
+ },
+ {
+  "brand": "Armani",
+  "name": "Stronger With You Intensely",
+  "file": "r3-armani-stronger-with-you-intensely.jpg"
+ },
+ {
+  "brand": "Dolce&Gabbana",
+  "name": "Q Intense",
+  "file": "r3-dolce-gabbana-q-intense.jpg"
+ },
+ {
+  "brand": "Versace",
+  "name": "Crystal Emerald",
+  "file": "r3-versace-crystal-emerald.jpg"
+ },
+ {
+  "brand": "Versace",
+  "name": "Eros Flame",
+  "file": "r3-versace-eros-flame.jpg"
+ },
+ {
+  "brand": "Givenchy",
+  "name": "Organza",
+  "file": "r3-givenchy-organza.jpg"
+ },
+ {
+  "id": 964,
+  "file": "r3-montale-orient-extreme.jpg"
+ },
+ {
+  "id": 977,
+  "file": "r3-montale-sandal-silver.jpg"
+ },
+ {
+  "id": 588,
+  "file": "r3-guerlain-linstant.jpg"
+ },
+ {
+  "id": 1212,
+  "file": "r3-tt-andromeda.jpg"
+ },
+ {
+  "id": 1214,
+  "file": "r3-tt-cas.jpg"
  }
 ]

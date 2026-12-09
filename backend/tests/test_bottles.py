@@ -24,6 +24,7 @@ def bucket(monkeypatch):
     ):
         monkeypatch.setattr(s, name, value)
     saved: list[tuple[str, str]] = []
+    monkeypatch.setattr(storage, "sizes", lambda prefix: {})
     monkeypatch.setattr(
         storage, "save", lambda key, data, ctype: saved.append((key, ctype)) or f"{BUCKET}/{key}"
     )
@@ -44,6 +45,15 @@ def test_upload_takes_the_photos_of_the_folder(bucket, tmp_path):
     (tmp_path / "notes.txt").write_text("not a photo")
     assert bottles.upload(tmp_path) == 2
     assert bucket == [("bottles/a.jpg", "image/jpeg"), ("bottles/b.PNG", "image/png")]
+
+
+def test_upload_skips_what_the_bucket_already_has(bucket, tmp_path, monkeypatch):
+    (tmp_path / "a.jpg").write_bytes(b"jpeg")
+    (tmp_path / "b.jpg").write_bytes(b"new")
+    (tmp_path / "c.jpg").write_bytes(b"changed!")
+    monkeypatch.setattr(storage, "sizes", lambda prefix: {"bottles/a.jpg": 4, "bottles/c.jpg": 3})
+    assert bottles.upload(tmp_path) == 2
+    assert [key for key, _ in bucket] == ["bottles/b.jpg", "bottles/c.jpg"]
 
 
 def test_relink_points_products_and_volumes_at_the_bucket(bucket, catalog, db):

@@ -41,16 +41,25 @@ def bucket_url(url: str | None) -> str | None:
 
 
 def upload(directory: Path) -> int:
-    """Put every photo of the folder into the bucket under bottles/; returns how many."""
+    """Put every photo of the folder into the bucket under bottles/; returns how many were
+    uploaded. A file the bucket already has with the same size is skipped (one listing up front),
+    so running it again after adding a few photos takes seconds, not minutes."""
+    have = storage.sizes(KEY_PREFIX)
     count = 0
+    skipped = 0
     for path in sorted(directory.iterdir()):
         content_type = CONTENT_TYPES.get(path.suffix.lower())
         if not path.is_file() or content_type is None:
+            continue
+        if have.get(KEY_PREFIX + path.name) == path.stat().st_size:
+            skipped += 1
             continue
         storage.save(KEY_PREFIX + path.name, path.read_bytes(), content_type)
         count += 1
         if count % 100 == 0:
             print(f"… {count}", flush=True)
+    if skipped:
+        print(f"{skipped} already in the bucket, skipped", flush=True)
     return count
 
 

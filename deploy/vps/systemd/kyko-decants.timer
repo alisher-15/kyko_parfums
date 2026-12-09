@@ -1,0 +1,12 @@
+[Unit]
+Description=Nightly decant pictures (Kyko)
+
+[Timer]
+# After the 03:15 database backup has finished.
+OnCalendar=*-*-* 03:50:00
+RandomizedDelaySec=300
+# A night the server was off: run when it is back.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

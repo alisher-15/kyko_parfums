@@ -118,6 +118,19 @@
    ]
   },
   {
+   "id": "decants_timer",
+   "type": "infra",
+   "label": "decants-nightly.sh",
+   "description": "Nightly systemd timer (03:50, deploy/vps/systemd): decant_batch renders the composites (bottle beside the atomizers) of new and changed products in a throwaway Playwright container and uploads them to R2, then attach-decant-images --apply points the decant variants at them; a hand-set picture is kept",
+   "paths": [
+    "deploy/vps/decants-nightly.sh",
+    "deploy/vps/decants.sh",
+    "deploy/vps/decants-timer-setup.sh",
+    "deploy/vps/systemd/kyko-decants.timer",
+    "deploy/vps/systemd/kyko-decants.service"
+   ]
+  },
+  {
    "id": "render",
    "type": "infra",
    "label": "Render (spare)",
@@ -729,6 +742,16 @@
    "source": "backup",
    "target": "healthchecks",
    "relation": "pings on success, /fail on failure"
+  },
+  {
+   "source": "decants_timer",
+   "target": "r2",
+   "relation": "uploads decant composites"
+  },
+  {
+   "source": "decants_timer",
+   "target": "postgres",
+   "relation": "attach-decant-images --apply"
   }
  ]
 }

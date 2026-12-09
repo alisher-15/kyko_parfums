@@ -3,12 +3,14 @@
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { AdminHeader } from "@/components/admin/AdminHeader";
+import { NewCardForm } from "@/components/admin/NewCardForm";
 import { VariantPicker } from "@/components/admin/VariantPicker";
 import { ErrorBox, Spinner, SuccessBox } from "@/components/ui";
 import { api, downloadFile } from "@/lib/api";
 import { dateTime, money, plural } from "@/lib/format";
 import type {
   LinksReport,
+  NewCardResult,
   PriceChangeLine,
   PriceFormat,
   PriceListReport,
@@ -127,6 +129,33 @@ function SupplierCard({ supplier, onChanged }: { supplier: Supplier; onChanged: 
     if (file) await check(file);
   };
 
+  // The card just made from a line, until the owner leaves the page or makes another.
+  const [made, setMade] = useState<NewCardResult | null>(null);
+  const [undoError, setUndoError] = useState<string | null>(null);
+
+  const created = async (card: NewCardResult) => {
+    setMade(card);
+    setUndoError(null);
+    onChanged();
+    if (file) await check(file);
+  };
+
+  const undo = async () => {
+    if (!made) return;
+    setUndoError(null);
+    try {
+      await api(`/admin/cards/${made.variant_id}`, {
+        method: "DELETE",
+        query: { product_created: made.product_created, brand_created: made.brand_created },
+      });
+      setMade(null);
+      onChanged();
+      if (file) await check(file);
+    } catch (err) {
+      setUndoError(errorText(err));
+    }
+  };
+
   const importLinks = async (f: File) => {
     setBusy(true);
     setError(null);
@@ -208,6 +237,26 @@ function SupplierCard({ supplier, onChanged }: { supplier: Supplier; onChanged: 
 
       {notice && <SuccessBox>{notice}</SuccessBox>}
       {error && <ErrorBox>{error}</ErrorBox>}
+      {made && (
+        <SuccessBox>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span>
+              {made.product_created ? "Создан товар" : "Добавлен объём к товару"}{" "}
+              <Link href={`/admin/products/${made.product_id}`} className="font-medium underline">
+                {made.label}
+              </Link>
+              : строка привязана.
+            </span>
+            <button type="button" className="underline" onClick={undo}>
+              Отменить
+            </button>
+            <button type="button" className="text-muted underline" onClick={() => setMade(null)}>
+              Скрыть
+            </button>
+          </div>
+          {undoError && <div className="mt-1 text-red-700">{undoError}</div>}
+        </SuccessBox>
+      )}
       {busy && !report && <Spinner label="Читаю прайс…" />}
       {report && file && (
         <ReportView
@@ -220,6 +269,8 @@ function SupplierCard({ supplier, onChanged }: { supplier: Supplier; onChanged: 
             setFile(null);
           }}
           onLink={link}
+          supplierId={supplier.id}
+          onCreated={created}
         />
       )}
 
@@ -292,6 +343,8 @@ function ReportView({
   onApply,
   onCancel,
   onLink,
+  supplierId,
+  onCreated,
 }: {
   report: PriceListReport;
   fileName: string;
@@ -299,6 +352,8 @@ function ReportView({
   onApply: () => void;
   onCancel: () => void;
   onLink: (line: string, variantId: number | null) => Promise<void>;
+  supplierId: number;
+  onCreated: (made: NewCardResult) => Promise<void>;
 }) {
   const [allLines, setAllLines] = useState(false);
   const [allChanges, setAllChanges] = useState(false);
@@ -360,7 +415,13 @@ function ReportView({
           </div>
           <ul className="divide-y divide-line rounded-lg border border-line bg-white">
             {unmatched.map((u) => (
-              <UnmatchedRow key={`${u.row}:${u.line}`} item={u} onLink={onLink} />
+              <UnmatchedRow
+                key={`${u.row}:${u.line}`}
+                item={u}
+                onLink={onLink}
+                supplierId={supplierId}
+                onCreated={onCreated}
+              />
             ))}
           </ul>
           {!allLines && report.unmatched.length > SHOWN && (
@@ -407,11 +468,16 @@ function ReportView({
 function UnmatchedRow({
   item,
   onLink,
+  supplierId,
+  onCreated,
 }: {
   item: UnmatchedLine;
   onLink: (line: string, variantId: number | null) => Promise<void>;
+  supplierId: number;
+  onCreated: (made: NewCardResult) => Promise<void>;
 }) {
   const [picking, setPicking] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -440,9 +506,23 @@ function UnmatchedRow({
           type="button"
           className="btn btn-outline btn-sm"
           disabled={busy}
-          onClick={() => setPicking(!picking)}
+          onClick={() => {
+            setPicking(!picking);
+            setCreating(false);
+          }}
         >
           Привязать
+        </button>
+        <button
+          type="button"
+          className="btn btn-outline btn-sm"
+          disabled={busy}
+          onClick={() => {
+            setCreating(!creating);
+            setPicking(false);
+          }}
+        >
+          Создать товар
         </button>
         <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => run(null)}>
           Не наш товар
@@ -454,6 +534,16 @@ function UnmatchedRow({
           initialQuery={guess(item.line)}
           placeholder="Найдите товар на сайте"
           onPick={(v) => run(v.variant_id)}
+        />
+      )}
+      {creating && (
+        <NewCardForm
+          line={item.line}
+          barcode={item.barcode}
+          supplierId={supplierId}
+          onCreated={onCreated}
+          onCancel={() => setCreating(false)}
+          onLink={(variantId) => run(variantId)}
         />
       )}
       {error && <ErrorBox>{error}</ErrorBox>}

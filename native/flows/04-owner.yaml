@@ -1,0 +1,58 @@
+# The owner: four tabs (Главная, Каталог, Админка, Профиль). «Админка» opens its list of
+# sections, not another tab's screen; an admin section opens under the tab bar, and tapping the
+# tab again returns to the list.
+appId: kz.kyko.shop
+---
+- launchApp:
+    clearState: true
+    permissions:
+      all: allow
+- extendedWaitUntil:
+    visible:
+      id: home-search
+    timeout: 60000
+- tapOn:
+    point: 87%,94%
+- tapOn:
+    id: account-login
+- tapOn:
+    id: login-email
+- inputText: owner@example.com
+- tapOn:
+    id: login-password
+- inputText: admin12345
+- tapOn:
+    id: login-submit
+# After signing in the app returns to the home screen.
+- extendedWaitUntil:
+    visible:
+      id: home-search
+    timeout: 30000
+- tapOn:
+    point: 87%,94%
+- extendedWaitUntil:
+    visible:
+      id: logout
+    timeout: 30000
+- tapOn:
+    point: 62%,94%
+- extendedWaitUntil:
+    visible:
+      id: admin-overview
+    timeout: 20000
+- takeScreenshot: 40-admin
+- tapOn:
+    id: admin-orders
+- takeScreenshot: 41-admin-orders
+- tapOn:
+    point: 62%,94%
+- assertVisible:
+    id: admin-overview
+- tapOn:
+    point: 37%,94%
+- assertVisible:
+    id: catalog-search
+- tapOn:
+    point: 12%,94%
+- assertVisible:
+    id: home-search

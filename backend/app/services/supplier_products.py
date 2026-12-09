@@ -45,8 +45,18 @@ TESTER = re.compile(r"(?<![\w])(tester|тестер|test|tst)(?![\w])", re.IGNOR
 VOLUME_UNIT = re.compile(r"(?<![\w.])(\d{1,4})\s*(?:ml|мл)(?![\w])", re.IGNORECASE)
 TRAILING_VOLUME = re.compile(r"(?<![\w.,])(\d{2,3})\s*$")
 TYPE = re.compile(
-    r"(?<![\w])(eau\s+de\s+parfum|eau\s+de\s+toilette|eau\s+de\s+cologne|edp|edt|edc|extrait|"
-    r"parfum|perfume)(?![\w])",
+    r"(?<![\w])(eau\s+de\s+parfum|eau\s+de\s+toilette|eau\s+de\s+cologne|extrait\s+de\s+parfum|"
+    r"extract\s+de\s+parfum|edp|edt|edc|extrait|extrdp|exdp|extdp|parfum|perfume)(?![\w])",
+    re.IGNORECASE,
+)
+# 1С shorthands of an extrait: «ExtrdP», «ExdP», «EXTdP».
+EXTRAIT_SHORT = {"extrdp", "exdp", "extdp", "extract de parfum"}
+# What a list adds to a name that is not the name: «(спец,цена)», «NEW!», «()» left by a tester.
+# What a list adds to a name that is not the name: «(спец,цена)», «(Распродажа)», «(под LV
+# Symphony)» (any brackets with Russian words), «NEW!», «W/CAP», «()» left by a tester.
+NOISE = re.compile(
+    r"\([^)]*[а-яё][^)]*\)?|(?<![\w])[cс]пец[\s.,]*цена(?![\w])|(?<![\w])new!(?!\w)|"
+    r"(?<![\w])wo?/cap(?![\w])|\(\s*\)",
     re.IGNORECASE,
 )
 # 1С lists mark the audience with a lone letter: «CHANEL Coco Mademoiselle L EdP 50».
@@ -76,7 +86,7 @@ def _title(word: str) -> str:
 def parse_line(line: str, brands: list[tuple[int, str]]) -> Parsed:
     """«CHANEL Coco Mademoiselle L EdP 50» → brand Chanel, name Coco Mademoiselle, EDP, 50 ml.
     It only suggests: the owner corrects what it got wrong."""
-    text = unicodedata.normalize("NFKC", line)
+    text = NOISE.sub(" ", unicodedata.normalize("NFKC", line))
     out = Parsed()
     if TESTER.search(text):
         out.tester = True
@@ -85,8 +95,11 @@ def parse_line(line: str, brands: list[tuple[int, str]]) -> Parsed:
         out.volume_ml = int(m.group(1))
         text = text[: m.start()] + " " + text[m.end() :]
     if m := TYPE.search(text):
-        out.type = normalize_type(m.group(1))
-        text = text[: m.start()] + " " + text[m.end() :]
+        word = " ".join(m.group(1).lower().split())
+        out.type = "Extrait" if word in EXTRAIT_SHORT else normalize_type(m.group(1))
+        # «extrait parfum edp»: the first one says the type, the rest go with it.
+        text = TYPE.sub(" ", text)
+        text = NOISE.sub(" ", text)
     if out.volume_ml is None and (m := TRAILING_VOLUME.search(text)):
         out.volume_ml = int(m.group(1))
         text = text[: m.start()]
@@ -227,6 +240,36 @@ class NewCard:
     tester: bool = False
     barcode: str | None = None
     retail_price: Decimal | None = None
+    # A suggested card's facts (services/card_suggestions.py): the photo already in the shop's
+    # storage, the notes, the olfactory group and the description in the shop's words.
+    image_url: str | None = None
+    description: str | None = None
+    top_notes: str | None = None
+    mid_notes: str | None = None
+    base_notes: str | None = None
+    group: str | None = None
+
+
+# NewCard field → Product column, filled from a suggestion.
+FACTS = {
+    "image_url": "image_url",
+    "description": "description",
+    "top_notes": "top_notes",
+    "mid_notes": "mid_notes",
+    "base_notes": "base_notes",
+    "group": "category",
+}
+
+
+def _fill(product: Product, card: NewCard) -> None:
+    """A suggestion's facts: a new product takes them all, a product the site has only where
+    its own field is empty (what the owner wrote stays)."""
+    for field_name, column in FACTS.items():
+        value = getattr(card, field_name)
+        if isinstance(value, str):
+            value = value.strip() if column == "description" else " ".join(value.split())
+        if value and not getattr(product, column):
+            setattr(product, column, value)
 
 
 @dataclass
@@ -309,6 +352,7 @@ def create(
         decants.add_missing_to_new(product, kind)
         db.add(product)
         db.flush()
+    _fill(product, card)
     variant = ProductVariant(
         product_id=product.id,
         volume_ml=card.volume_ml,

@@ -189,6 +189,15 @@ class NewCardIn(BaseModel):
     barcode: str | None = Field(default=None, max_length=64)
     # Left empty: the card is made hidden and priced later.
     retail_price: Money | None = Field(default=None, ge=0)
+    # From a suggested card (POST /cards/suggest): the fragrance's photo, taken into the shop's
+    # storage at creation, and the facts in the shop's words. They fill a new product, and only
+    # the empty fields of a product the site has.
+    image_url: str | None = Field(default=None, max_length=1024)
+    description: str | None = Field(default=None, max_length=4000)
+    top_notes: str | None = Field(default=None, max_length=1000)
+    mid_notes: str | None = Field(default=None, max_length=1000)
+    base_notes: str | None = Field(default=None, max_length=1000)
+    group: str | None = Field(default=None, max_length=128)
 
 
 class NewCardOut(BaseModel):
@@ -197,3 +206,54 @@ class NewCardOut(BaseModel):
     label: str
     product_created: bool
     brand_created: bool
+    # The photo could not be taken: the card was made without it (why, for the owner).
+    photo_note: str | None = None
+
+
+class CardSuggestIn(BaseModel):
+    line: str = Field(min_length=1, max_length=512)
+    barcode: str | None = Field(default=None, max_length=64)
+    # The form's fields, when the owner corrected them: looked for instead of the line.
+    brand: str | None = Field(default=None, max_length=255)
+    name: str | None = Field(default=None, max_length=255)
+    type: str | None = Field(default=None, max_length=32)
+
+
+class CardSourceIn(BaseModel):
+    # A fragrance the owner picked from the suggestions, or a pasted Parfumo/Fragrantica link.
+    url: str = Field(min_length=1, max_length=1024)
+    barcode: str | None = Field(default=None, max_length=64)
+
+
+class FragranceCandidateOut(BaseModel):
+    url: str
+    brand: str
+    name: str
+    score: float
+    confidence: str  # high / medium / low
+
+
+class SuggestedCardOut(BaseModel):
+    url: str
+    source: str  # parfumo / fragrantica
+    brand: str
+    name: str
+    type: str | None = None
+    gender: str | None = None
+    year: int | None = None
+    image_url: str | None = None
+    top_notes: str = ""
+    mid_notes: str = ""
+    base_notes: str = ""
+    group: str | None = None
+    description: str = ""
+    accords: list[str] = []
+    barcode_match: bool = False
+
+
+class CardSuggestionOut(BaseModel):
+    # False: the server is set to never ask a fragrance database (FRAGRANCE_SOURCE_URL empty).
+    enabled: bool
+    candidates: list[FragranceCandidateOut] = []
+    card: SuggestedCardOut | None = None
+    error: str | None = None

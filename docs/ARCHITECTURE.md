@@ -46,6 +46,7 @@ flowchart LR
     smtp["SMTP (Brevo)<br/>письма клиентам"]
     sentry["Sentry<br/>ошибки"]
     mig["mig.kz<br/>курс доллара"]
+    parfumo["Parfumo (+ ссылка Fragrantica)<br/>фото и ноты для новых карточек"]
     ga["Яндекс Метрика / GA4"]
     wa["WhatsApp<br/>заказы и вопросы"]
     uptime["UptimeRobot<br/>/api/health"]
@@ -74,6 +75,7 @@ flowchart LR
   api --> sentry
   next -->|"/api/client-errors"| api
   api -->|"GET раз в 3 ч"| mig
+  api -->|"по нажатию в админке"| parfumo
   browser --> ga
   browser --> wa
   app --> wa
@@ -156,6 +158,7 @@ flowchart TB
 | **SMTP** (Brevo) | Сброс пароля, письма о заказе | бэкенд, фоновая задача | `services/email.py` | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_TLS` |
 | **Sentry** | Ошибки бэкенда и браузера (без PII) | бэкенд; браузер через `/api/client-errors` | `app/main.py`, `components/ErrorReporter.tsx` | `SENTRY_DSN`, `SENTRY_ENVIRONMENT` |
 | **mig.kz** | Курс доллара для переключателя ₸/$ | бэкенд, по запросу, раз в 3 ч | `services/rates.py` | `rate_source_url` (пусто = не читать) |
+| **Parfumo** (и фото Fragrantica по ссылке, fimgs.net) | Подсказанная карточка для ненайденной строки прайса: фото, ноты, аккорды, год; описание пишем своим шаблоном. Список ароматов из sitemap раз в неделю (`fragrance_refs`), страница — по нажатию владельца, 1 запрос/с, кешируется (`fragrance_pages`) | бэкенд, по запросу из админки | `services/fragrance_source.py`, `services/card_suggestions.py`, `services/fragrance_text.py` | `FRAGRANCE_SOURCE_URL` (пусто = не спрашивать) |
 | **Яндекс Метрика, GA4** | Источники трафика | браузер | `components/Analytics.tsx` | `NEXT_PUBLIC_YM_ID`, `NEXT_PUBLIC_GA_ID` (build args) |
 | **Своя аналитика** | Визиты и их источник (utm, сайт-источник), просмотры, поиски, «искали, но не нашли», нажатия WhatsApp; заказы по платформам | сайт и приложение → `POST /api/events`; оформление заказа → `orders.platform/source` | `services/analytics.py`, `lib/analytics.ts` | — |
 | **WhatsApp** | Заказы, оплата, доставка, консультации | покупатель по ссылке | `WhatsAppButton.tsx`, `lib/contacts.ts`, `lib/order-messages.ts` | номер в коде (`contacts.ts`) |

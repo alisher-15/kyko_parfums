@@ -1,6 +1,19 @@
+import logging
+import uuid
+from dataclasses import asdict
 from zipfile import BadZipFile
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    HTTPException,
+    Query,
+    Response,
+    UploadFile,
+    status,
+)
 from openpyxl.utils.exceptions import InvalidFileException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -20,6 +33,10 @@ from app.models import (
 from app.schemas.suppliers import (
     CardDraftIn,
     CardDraftOut,
+    CardSourceIn,
+    CardSuggestIn,
+    CardSuggestionOut,
+    FragranceCandidateOut,
     LinkIn,
     LinkOut,
     LinkProblem,
@@ -30,13 +47,14 @@ from app.schemas.suppliers import (
     PriceListOut,
     PriceListReport,
     SimilarProductOut,
+    SuggestedCardOut,
     SupplierOut,
     SuspiciousLine,
     UnmatchedLine,
     UnreadableLine,
     VariantSupplierPrice,
 )
-from app.services import supplier_products
+from app.services import card_suggestions, fragrance_source, images, storage, supplier_products
 from app.services import suppliers as svc
 from app.services.price_lists import (
     PriceListError,
@@ -46,6 +64,7 @@ from app.services.price_lists import (
 )
 
 router = APIRouter()
+log = logging.getLogger(__name__)
 
 CHANGES_LIMIT = 300
 MAX_FILE = 50 * 1024 * 1024
@@ -362,12 +381,66 @@ def card_draft(data: CardDraftIn, db: Session = Depends(get_db)):
     )
 
 
+@router.post("/cards/suggest", response_model=CardSuggestionOut)
+def suggest_card(data: CardSuggestIn, background: BackgroundTasks, db: Session = Depends(get_db)):
+    """The fragrances a line may be (from the fragrance database's list, kept in the shop) and
+    the card of the likeliest: photo, notes, group and the shop's own description. Writes no
+    product; the first call loads the list (about half a minute), and a week-old list is
+    refreshed after the answer."""
+    s = card_suggestions.suggest(db, data.line, data.barcode, data.brand, data.name, data.type)
+    db.commit()  # the page read is kept for the next time
+    if s.stale:
+        background.add_task(fragrance_source.refresh_in_background)
+    return CardSuggestionOut(
+        enabled=s.enabled,
+        candidates=[FragranceCandidateOut(**asdict(c)) for c in s.candidates],
+        card=SuggestedCardOut(**asdict(s.card)) if s.card else None,
+        error=s.error,
+    )
+
+
+@router.post("/cards/suggest/source", response_model=SuggestedCardOut)
+def suggest_card_from(data: CardSourceIn, db: Session = Depends(get_db)):
+    """The card of one fragrance: a suggestion the owner picked, or a pasted Parfumo or
+    Fragrantica link (Fragrantica gives only the photo: its pages are closed to servers)."""
+    if not fragrance_source.enabled():
+        raise HTTPException(409, "Подсказки из базы ароматов выключены на этом сервере")
+    try:
+        card = card_suggestions.card_for(db, data.url, data.barcode)
+    except fragrance_source.SourceError as e:
+        raise HTTPException(422, str(e)) from e
+    db.commit()
+    return SuggestedCardOut(**asdict(card))
+
+
+def _take_photo(url: str) -> tuple[str | None, str | None]:
+    """The suggested photo, in the shop's format and storage: (its url, or why there is none)."""
+    try:
+        data = fragrance_source.download_image(url)
+        prepared = images.prepare_upload(data, "product")
+        key = f"products/{uuid.uuid4().hex}{prepared.ext}"
+        return storage.save(key, prepared.data, prepared.content_type), None
+    except fragrance_source.SourceError as e:
+        return None, f"Фото не скачалось: {e}"
+    except images.NotAnImage as e:
+        return None, f"Фото не подошло: {e}"
+    except Exception:  # the bucket
+        log.exception("Saving a suggested photo failed")
+        return None, "Фото не сохранилось в хранилище"
+
+
 @router.post("/cards", response_model=NewCardOut, status_code=status.HTTP_201_CREATED)
 def create_card(
     data: NewCardIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)
 ):
     """The product (or the new volume of one the site has), its barcode and the line's link."""
     supplier = _supplier(db, data.supplier_id) if data.supplier_id is not None else None
+    image_url, photo_note = None, None
+    if data.image_url:
+        if not fragrance_source.allowed(data.image_url):
+            raise HTTPException(422, "Фото можно взять только из подсказки")
+        # Before the transaction: a slow download must not hold the rows.
+        image_url, photo_note = _take_photo(data.image_url)
     try:
         gender = Gender(data.gender) if data.gender else None
     except ValueError as e:
@@ -383,6 +456,12 @@ def create_card(
         tester=data.tester,
         barcode=data.barcode,
         retail_price=data.retail_price,
+        image_url=image_url,
+        description=data.description,
+        top_notes=data.top_notes,
+        mid_notes=data.mid_notes,
+        base_notes=data.base_notes,
+        group=data.group,
     )
     try:
         made = supplier_products.create(db, supplier, data.line, card, admin)
@@ -396,6 +475,7 @@ def create_card(
         label=made.label,
         product_created=made.product_created,
         brand_created=made.brand_created,
+        photo_note=photo_note,
     )
 
 

@@ -1,10 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { View } from "react-native";
+import {
+  CardSuggestionPanel,
+  choiceBody,
+  choiceFor,
+  type SuggestionChoice,
+} from "@/components/admin/card-suggestion";
 import { ChipPicker, Toggle, parseMoney } from "@/components/admin/kit";
 import { Button, ErrorState, Field, Loader, Muted, Notice, Txt } from "@/components/ui";
-import type { AdminCategory, CardDraft, NewCardResult } from "@/lib/admin-types";
+import type { AdminCategory, CardDraft, CardSuggestion, NewCardResult } from "@/lib/admin-types";
 import { api, errorText } from "@/lib/api";
 import { fullName } from "@/lib/categories";
 import { GENDER_LABELS } from "@/lib/format";
@@ -25,6 +31,7 @@ export function NewCardForm({
   onCreated,
   onCancel,
   onLink,
+  suggestion,
 }: {
   line: string;
   barcode: string | null;
@@ -32,6 +39,8 @@ export function NewCardForm({
   onCreated: (made: NewCardResult) => Promise<void> | void;
   onCancel: () => void;
   onLink?: (variantId: number) => Promise<void> | void;
+  /** Already asked for by «Подобрать для всех»: not asked again. */
+  suggestion?: CardSuggestion | null;
 }) {
   const draft = useQuery({
     queryKey: ["/admin/cards/draft", line, barcode],
@@ -48,6 +57,7 @@ export function NewCardForm({
       onCreated={onCreated}
       onCancel={onCancel}
       onLink={onLink}
+      preloaded={suggestion ?? null}
     />
   );
 }
@@ -59,7 +69,9 @@ function Form({
   onCreated,
   onCancel,
   onLink,
+  preloaded,
 }: {
+  preloaded: CardSuggestion | null;
   draft: CardDraft;
   line: string;
   supplierId: number | null;
@@ -82,6 +94,43 @@ function Form({
   const [price, setPrice] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [nameTouched, setNameTouched] = useState(false);
+  // The line is the site's volume already: nothing to suggest.
+  const wanted = draft.variant_id == null;
+  const [suggestion, setSuggestion] = useState<CardSuggestion | null>(preloaded);
+  const [choice, setChoice] = useState<SuggestionChoice>(() =>
+    choiceFor(preloaded?.card ?? null, preloaded?.candidates[0]?.confidence),
+  );
+
+  // A chosen fragrance fills what the line didn't say; a name typed by hand stays.
+  const take = (c: SuggestionChoice) => {
+    setChoice(c);
+    const card = c.card;
+    if (!card || draft.product) return;
+    if (!nameTouched && card.source === "parfumo") setName(card.name);
+    if (card.gender) setGender((g) => g ?? card.gender);
+    if (card.type) setType((t) => t || card.type || "");
+  };
+
+  useEffect(() => {
+    if (!wanted || preloaded) return;
+    let cancelled = false;
+    api<CardSuggestion>("/admin/cards/suggest", { body: { line, barcode: draft.barcode } })
+      .then((s) => {
+        if (cancelled) return;
+        setSuggestion(s);
+        if (s.card) take(choiceFor(s.card, s.candidates[0]?.confidence));
+      })
+      .catch((e: unknown) => {
+        if (!cancelled)
+          setSuggestion({ enabled: true, candidates: [], card: null, error: errorText(e) });
+      });
+    return () => {
+      cancelled = true;
+    };
+    // Asked once, when the form opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const sections = (tree.data ?? []).map((c) => ({
     value: c.id,
@@ -105,6 +154,7 @@ function Form({
           tester,
           barcode: code.trim() || null,
           retail_price: parseMoney(price),
+          ...choiceBody(choice),
         },
       });
       await onCreated(made);
@@ -177,13 +227,30 @@ function Form({
           {"\n"}Если это он, закройте форму и нажмите «Привязать».
         </Notice>
       )}
+      {wanted && (
+        <CardSuggestionPanel
+          suggestion={suggestion}
+          loading={!suggestion}
+          choice={choice}
+          onChoice={take}
+          barcode={draft.barcode}
+        />
+      )}
       <Field
         label="Бренд"
         value={brand}
         onChangeText={setBrand}
         hint={draft.brand_id == null ? "Такого бренда нет: он создастся" : undefined}
       />
-      <Field label="Название" value={name} onChangeText={setName} />
+      <Field
+        label="Название"
+        value={name}
+        onChangeText={(t) => {
+          setName(t);
+          setNameTouched(true);
+        }}
+        hint={name !== draft.name ? `Из прайса: ${draft.name}` : undefined}
+      />
       <ChipPicker
         label="Раздел"
         value={categoryId}

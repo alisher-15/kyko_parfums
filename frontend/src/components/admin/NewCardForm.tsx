@@ -1,12 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import {
+  CardSuggestionPanel,
+  choiceBody,
+  choiceFor,
+  type SuggestionChoice,
+} from "@/components/admin/CardSuggestionPanel";
 import { ErrorBox, Field, Spinner } from "@/components/ui";
 import { api } from "@/lib/api";
 import { categoryOptions } from "@/lib/categories";
 import { GENDER_LABELS } from "@/lib/format";
-import type { AdminCategory, CardDraft, Gender, NewCardResult } from "@/lib/types";
+import type { AdminCategory, CardDraft, CardSuggestion, Gender, NewCardResult } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 
 const TYPES = ["EDP", "EDT", "Parfum", "Extrait", "EDC"];
@@ -23,6 +29,7 @@ export function NewCardForm({
   onCreated,
   onCancel,
   onLink,
+  suggestion,
 }: {
   line: string;
   barcode: string | null;
@@ -31,6 +38,8 @@ export function NewCardForm({
   onCancel: () => void;
   /** The line is the site's product already: link it instead of making a second one. */
   onLink?: (variantId: number) => Promise<void> | void;
+  /** Already asked for by «Подобрать фото для всех»: not asked again. */
+  suggestion?: CardSuggestion | null;
 }) {
   const draft = useApi<CardDraft>("/admin/cards/draft", { body: { line, barcode } });
   if (draft.error) return <ErrorBox>{draft.error.message}</ErrorBox>;
@@ -43,6 +52,7 @@ export function NewCardForm({
       onCreated={onCreated}
       onCancel={onCancel}
       onLink={onLink}
+      preloaded={suggestion ?? null}
     />
   );
 }
@@ -54,7 +64,9 @@ function Form({
   onCreated,
   onCancel,
   onLink,
+  preloaded,
 }: {
+  preloaded: CardSuggestion | null;
   draft: CardDraft;
   line: string;
   supplierId: number | null;
@@ -74,6 +86,42 @@ function Form({
   const [price, setPrice] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [nameTouched, setNameTouched] = useState(false);
+  // The line is the site's volume already: nothing to suggest.
+  const wanted = draft.variant_id == null;
+  const [suggestion, setSuggestion] = useState<CardSuggestion | null>(preloaded);
+  const [choice, setChoice] = useState<SuggestionChoice>(() =>
+    choiceFor(preloaded?.card ?? null, preloaded?.candidates[0]?.confidence),
+  );
+
+  // A chosen fragrance fills what the line didn't say; a name typed by hand stays.
+  const take = (c: SuggestionChoice) => {
+    setChoice(c);
+    const card = c.card;
+    if (!card || draft.product) return;
+    if (!nameTouched && card.source === "parfumo") setName(card.name);
+    if (card.gender) setGender((g) => g || card.gender || "");
+    if (card.type) setType((t) => t || card.type || "");
+  };
+
+  useEffect(() => {
+    if (!wanted || preloaded) return;
+    let cancelled = false;
+    api<CardSuggestion>("/admin/cards/suggest", { body: { line, barcode: draft.barcode } })
+      .then((s) => {
+        if (cancelled) return;
+        setSuggestion(s);
+        if (s.card) take(choiceFor(s.card, s.candidates[0]?.confidence));
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) setSuggestion({ enabled: true, candidates: [], card: null, error: String(e) });
+      });
+    return () => {
+      cancelled = true;
+    };
+    // Asked once, when the form opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const sections = tree.data ? categoryOptions(tree.data) : [];
 
@@ -95,6 +143,7 @@ function Form({
           tester,
           barcode: code.trim() || null,
           retail_price: price ? Number(price) : null,
+          ...choiceBody(choice),
         },
       });
       await onCreated(made);
@@ -161,12 +210,30 @@ function Form({
         </div>
       )}
 
+      {wanted && (
+        <CardSuggestionPanel
+          suggestion={suggestion}
+          loading={!suggestion}
+          choice={choice}
+          onChoice={take}
+          barcode={draft.barcode}
+        />
+      )}
+
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <Field label="Бренд" hint={draft.brand_id == null ? "Такого бренда нет: он создастся" : undefined}>
           <input className="input" required value={brand} onChange={(e) => setBrand(e.target.value)} />
         </Field>
-        <Field label="Название">
-          <input className="input" required value={name} onChange={(e) => setName(e.target.value)} />
+        <Field label="Название" hint={name !== draft.name ? `Из прайса: ${draft.name}` : undefined}>
+          <input
+            className="input"
+            required
+            value={name}
+            onChange={(e) => {
+              setName(e.target.value);
+              setNameTouched(true);
+            }}
+          />
         </Field>
         <Field label="Раздел" hint="Без раздела карточка попадёт в первый раздел парфюмерии">
           <select className="input" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>

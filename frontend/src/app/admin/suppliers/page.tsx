@@ -3,12 +3,14 @@
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { AdminHeader } from "@/components/admin/AdminHeader";
+import { CONFIDENCE } from "@/components/admin/CardSuggestionPanel";
 import { NewCardForm } from "@/components/admin/NewCardForm";
 import { VariantPicker } from "@/components/admin/VariantPicker";
 import { ErrorBox, Spinner, SuccessBox } from "@/components/ui";
 import { api, downloadFile } from "@/lib/api";
 import { dateTime, money, plural } from "@/lib/format";
 import type {
+  CardSuggestion,
   LinksReport,
   NewCardResult,
   PriceChangeLine,
@@ -254,6 +256,7 @@ function SupplierCard({ supplier, onChanged }: { supplier: Supplier; onChanged: 
               Скрыть
             </button>
           </div>
+          {made.photo_note && <div className="mt-1 text-amber-800">{made.photo_note}: добавьте фото в карточке.</div>}
           {undoError && <div className="mt-1 text-red-700">{undoError}</div>}
         </SuccessBox>
       )}
@@ -358,6 +361,33 @@ function ReportView({
   const [allLines, setAllLines] = useState(false);
   const [allChanges, setAllChanges] = useState(false);
   const unmatched = allLines ? report.unmatched : report.unmatched.slice(0, SHOWN);
+  // «Подобрать фото для всех»: one line after another (the server reads the other site
+  // politely), each answer shown under its line as it comes.
+  const [suggestions, setSuggestions] = useState<Record<string, CardSuggestion>>({});
+  const [suggesting, setSuggesting] = useState(false);
+  const stop = useRef(false);
+  const suggestAll = async () => {
+    setSuggesting(true);
+    stop.current = false;
+    for (const u of unmatched) {
+      if (stop.current) break;
+      if (suggestions[u.line]) continue;
+      try {
+        const s = await api<CardSuggestion>("/admin/cards/suggest", {
+          body: { line: u.line, barcode: u.barcode },
+        });
+        setSuggestions((all) => ({ ...all, [u.line]: s }));
+        if (!s.enabled) break;
+      } catch (err) {
+        setSuggestions((all) => ({
+          ...all,
+          [u.line]: { enabled: true, candidates: [], card: null, error: errorText(err) },
+        }));
+      }
+    }
+    setSuggesting(false);
+  };
+  const suggested = unmatched.filter((u) => suggestions[u.line]).length;
   const changes = allChanges ? report.changes : report.changes.slice(0, SHOWN);
   const facts: string[] = [];
   if (report.supplier_new) facts.push(`новая цена поставщика у ${volumes(report.supplier_new)}`);
@@ -413,10 +443,29 @@ function ReportView({
               — привяжите строку к товару или отметьте «не наш товар», сайт это запомнит
             </span>
           </div>
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            {suggesting ? (
+              <>
+                <Spinner label={`Подбираю фото и описание: ${suggested} из ${unmatched.length}…`} />
+                <button type="button" className="btn btn-outline btn-sm" onClick={() => (stop.current = true)}>
+                  Остановить
+                </button>
+              </>
+            ) : (
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => void suggestAll()}>
+                {suggested ? "Подобрать для остальных" : "Подобрать фото и описание для всех"}
+              </button>
+            )}
+            <span className="text-xs text-muted">
+              Ищет каждый аромат на Parfumo (около секунды на строку). Карточка создаётся, только когда вы
+              нажмёте «Создать товар».
+            </span>
+          </div>
           <ul className="divide-y divide-line rounded-lg border border-line bg-white">
             {unmatched.map((u) => (
               <UnmatchedRow
                 key={`${u.row}:${u.line}`}
+                suggestion={suggestions[u.line] ?? null}
                 item={u}
                 onLink={onLink}
                 supplierId={supplierId}
@@ -470,7 +519,9 @@ function UnmatchedRow({
   onLink,
   supplierId,
   onCreated,
+  suggestion,
 }: {
+  suggestion: CardSuggestion | null;
   item: UnmatchedLine;
   onLink: (line: string, variantId: number | null) => Promise<void>;
   supplierId: number;
@@ -501,6 +552,7 @@ function UnmatchedRow({
             {money(item.price)}
             {item.barcode && ` · ${item.barcode}`} · строка {item.row}
           </div>
+          <SuggestionLine suggestion={suggestion} />
         </div>
         <button
           type="button"
@@ -544,10 +596,39 @@ function UnmatchedRow({
           onCreated={onCreated}
           onCancel={() => setCreating(false)}
           onLink={(variantId) => run(variantId)}
+          suggestion={suggestion}
         />
       )}
       {error && <ErrorBox>{error}</ErrorBox>}
     </li>
+  );
+}
+
+/** What «Подобрать для всех» found for a line, in one row: the photo, the name, how sure. */
+function SuggestionLine({ suggestion }: { suggestion: CardSuggestion | null }) {
+  if (!suggestion || !suggestion.enabled) return null;
+  const card = suggestion.card;
+  const top = suggestion.candidates[0];
+  if (!card || !top) {
+    return (
+      <div className="mt-1 text-xs text-muted">
+        {suggestion.error ?? "В базе ароматов не нашёлся: можно вставить ссылку в «Создать товар»"}
+      </div>
+    );
+  }
+  const sure = card.barcode_match ? { label: "Совпал штрихкод", className: CONFIDENCE.high.className } : CONFIDENCE[top.confidence];
+  return (
+    <div className="mt-1 flex items-center gap-2 text-xs">
+      {card.image_url && (
+         
+        <img src={card.image_url} alt="" className="h-10 w-10 rounded border border-line bg-white object-contain" />
+      )}
+      <span>
+        {card.brand} {card.name}
+        {card.year ? `, ${card.year}` : ""}
+      </span>
+      <span className={`rounded px-1.5 py-0.5 ${sure.className}`}>{sure.label}</span>
+    </div>
   );
 }
 

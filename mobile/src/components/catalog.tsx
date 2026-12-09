@@ -15,7 +15,7 @@ import {
   View,
   useWindowDimensions,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { useTabBarInset } from "./tab-stack";
 import { chipsFor, childrenOf, useCategories } from "@/lib/categories";
@@ -441,13 +441,36 @@ export function Sheet({
   children: ReactNode;
   footer?: ReactNode;
 }) {
-  const insets = useSafeAreaInsets();
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      {/* A Modal is a window of its own: its content gets its own safe-area insets. */}
+      <SafeAreaProvider>
+        <SheetBody title={title} onClose={onClose} footer={footer}>
+          {children}
+        </SheetBody>
+      </SafeAreaProvider>
+    </Modal>
+  );
+}
+
+function SheetBody({
+  title,
+  onClose,
+  children,
+  footer,
+}: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+  footer?: ReactNode;
+}) {
+  const insets = useSafeAreaInsets();
+  return (
+    <>
       <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Закрыть" />
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : undefined}
-        style={[styles.sheet, { paddingBottom: insets.bottom + 12 }]}
+        style={styles.sheet}
       >
         <View style={styles.sheetHead}>
           <Title style={{ fontSize: 24 }}>{title}</Title>
@@ -467,8 +490,11 @@ export function Sheet({
           {children}
         </ScrollView>
         {footer && <View style={styles.sheetFooter}>{footer}</View>}
+        {/* The home indicator's room is a spacer, not paddingBottom: KeyboardAvoidingView's
+            «padding» behaviour replaces its own paddingBottom with the keyboard's height. */}
+        <View style={{ height: insets.bottom + 12 }} />
       </KeyboardAvoidingView>
-    </Modal>
+    </>
   );
 }
 

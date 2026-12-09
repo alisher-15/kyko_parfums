@@ -26,7 +26,14 @@ import { ProductImage } from "@/components/product";
 import { Button, Chip, ErrorState, Field, Loader, Muted, Notice, Txt } from "@/components/ui";
 import type { AdminProduct, Promotion } from "@/lib/admin-types";
 import { api, errorText } from "@/lib/api";
-import { PROMOTION_STATUS_LABELS, dayMonth, percentOff, tenge, volumeLabel } from "@/lib/format";
+import {
+  PROMOTION_STATUS_LABELS,
+  dayMonth,
+  isEmptyDecant,
+  percentOff,
+  tenge,
+  volumeLabel,
+} from "@/lib/format";
 import { useApi } from "@/lib/queries";
 import type { Brand, BrandBrief, Page } from "@/lib/types";
 import { colors, fonts, radius } from "@/theme";
@@ -482,10 +489,13 @@ function ProductOption({
   added: boolean;
   onAdd: () => void;
 }) {
-  const volumes = [...p.variants].sort(
-    (a, b) => (a.volume_ml ?? 0) - (b.volume_ml ?? 0) || Number(a.is_tester) - Number(b.is_tester),
-  );
-  const photo = p.image_url ?? volumes.find((v) => v.photo_url)?.photo_url ?? null;
+  const volumes = p.variants
+    .filter((v) => !isEmptyDecant(v)) // the hidden, unpriced decants every perfume carries
+    .sort(
+      (a, b) =>
+        (a.volume_ml ?? 0) - (b.volume_ml ?? 0) || Number(a.is_tester) - Number(b.is_tester),
+    );
+  const photo = p.image_url ?? volumes.find((v) => v.photo_url && !v.is_decant)?.photo_url ?? null;
   return (
     <Pressable
       accessibilityRole="button"

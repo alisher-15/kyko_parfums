@@ -104,13 +104,11 @@ test("тестер: выбор «Товар / Тестер» в карточке
     await page.setViewportSize({ width: 1200, height: 860 });
     await page.goto(`/admin/products/${product.id}`);
     const boxes = page.getByRole("checkbox", { name: "Тестер" });
-    await expect(boxes).toHaveCount(4); // three volumes and the row for a new one
-    expect(await boxes.evaluateAll((els) => els.map((e) => (e as HTMLInputElement).checked))).toEqual([
-      false,
-      false,
-      true,
-      false,
-    ]);
+    // three volumes, the 3 / 5 / 10 ml decants a new perfume carries, and the row for a new one
+    await expect(boxes).toHaveCount(7);
+    const checked = await boxes.evaluateAll((els) => els.map((e) => (e as HTMLInputElement).checked));
+    expect(checked.filter(Boolean)).toHaveLength(1);
+    expect(checked[2]).toBe(true);
 
     const field = (label: string | RegExp) => page.getByLabel(label).filter({ visible: true }).last();
     await field("Объём, мл").fill("50");
@@ -119,14 +117,14 @@ test("тестер: выбор «Товар / Тестер» в карточке
     await page.getByRole("button", { name: "Добавить", exact: true }).click();
     await expect
       .poll(async () => (await api("GET", `/admin/products/${product.id}`, admin)).variants.length)
-      .toBe(4);
+      .toBe(7);
     const created = (await api("GET", `/admin/products/${product.id}`, admin)).variants.find(
       (v: { volume_ml: number; is_tester: boolean }) => v.volume_ml === 50 && v.is_tester,
     );
     expect(created).toMatchObject({ retail_price: 26000, stock: 0 });
     expect(volume(50).id).not.toBe(created.id);
     // The page shows the new volume (and a fresh «Добавить объём» form) before the next one.
-    await expect(page.getByRole("button", { name: "Сохранить", exact: true })).toHaveCount(4);
+    await expect(page.getByRole("button", { name: "Сохранить", exact: true })).toHaveCount(7);
 
     // The same volume as a tester twice is refused with a clear message.
     await field("Объём, мл").fill("100");

@@ -76,7 +76,7 @@ def attach_photos(manifest: Path, apply: bool) -> int:
         counts: dict[str, int] = {}
         for pid, action, detail in done:
             counts[action] = counts.get(action, 0) + 1
-            print(f"#{pid}: {action}  {detail}")
+            print(f"{pid}: {action}  {detail}")
         print("Total:", counts)
         if apply:
             db.commit()
@@ -84,7 +84,7 @@ def attach_photos(manifest: Path, apply: bool) -> int:
         else:
             db.rollback()
             print("Dry run: nothing was written. Add --apply to write.")
-    return 1 if counts.get("no file") or counts.get("no product") else 0
+    return 1 if counts.get("no file") or counts.get("no product") or counts.get("ambiguous") else 0
 
 
 def _pilot(db, query: str | None) -> tuple[set[int] | None, int]:

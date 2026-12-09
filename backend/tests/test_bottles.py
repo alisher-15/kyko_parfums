@@ -121,6 +121,22 @@ def test_attach_photos_fills_only_products_without_one(
     assert db.get(Product, coco.id).image_url == f"{BUCKET}/bottles/chanel-coco.jpg"
     assert db.get(Product, sauvage.id).image_url == "https://cdn.example.com/hand.jpg"
 
+    # An entry by brand and name finds the product whatever the case.
+    dior_sauvage = catalog["sauvage"]
+    dior_sauvage.image_url = None
+    db.commit()
+    manifest.write_text(
+        json.dumps(
+            [
+                {"brand": "DIOR", "name": dior_sauvage.name.upper(), "file": "dior-sauvage.jpg"},
+                {"brand": "Dior", "name": "Nothing", "file": "dior-sauvage.jpg"},
+            ]
+        )
+    )
+    assert main(["attach-photos", str(manifest), "--apply"]) == 1  # the second one is unknown
+    db.expire_all()
+    assert db.get(Product, dior_sauvage.id).image_url == f"{BUCKET}/bottles/dior-sauvage.jpg"
+
     # A missing file or product is an error exit.
     manifest.write_text(json.dumps([{"id": coco.id, "file": "nope.jpg"}]))
     assert main(["attach-photos", str(manifest)]) == 1

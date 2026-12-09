@@ -1,0 +1,10 @@
+[Unit]
+Description=Kyko: pictures with the bottle for the decants of new and changed products
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/kyko/deploy/vps/decants-nightly.sh
+# Rendering needs a minute or two; a hung run must not hold the server's memory for hours.
+TimeoutStartSec=45min

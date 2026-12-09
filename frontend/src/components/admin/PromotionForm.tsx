@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { ErrorBox, Field, SuccessBox } from "@/components/ui";
 import { api } from "@/lib/api";
-import { dayMonth, money, percentOff, volumeLabel } from "@/lib/format";
+import { dayMonth, isEmptyDecant, money, percentOff, volumeLabel } from "@/lib/format";
 import type { AdminProduct, Brand, BrandBrief, Page, Promotion } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 import { CreativeMaker } from "./CreativeMaker";
@@ -371,9 +371,11 @@ function ProductPicker({
  * set) differ by their type, volumes and price, so all of them are shown.
  */
 function ProductOption({ product: p, added, onAdd }: { product: AdminProduct; added: boolean; onAdd: () => void }) {
-  const volumes = [...p.variants].sort((a, b) => (a.volume_ml ?? 0) - (b.volume_ml ?? 0) || Number(a.is_tester) - Number(b.is_tester));
+  const volumes = p.variants
+    .filter((v) => !isEmptyDecant(v)) // the hidden, unpriced decants every perfume carries
+    .sort((a, b) => (a.volume_ml ?? 0) - (b.volume_ml ?? 0) || Number(a.is_tester) - Number(b.is_tester));
   const prices = volumes.map((v) => v.retail_price);
-  const photo = p.image_url ?? volumes.find((v) => v.photo_url)?.photo_url ?? null;
+  const photo = p.image_url ?? volumes.find((v) => v.photo_url && !v.is_decant)?.photo_url ?? null;
   return (
     <button
       type="button"

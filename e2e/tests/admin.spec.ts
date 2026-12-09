@@ -59,8 +59,11 @@ test.describe("Админка", () => {
     await field(/^Себестоимость/).fill("12000");
     await page.getByRole("button", { name: "Добавить", exact: true }).click();
 
-    await expect.poll(async () => (await api("GET", `/admin/products/${productId}`, admin)).variants.length).toBe(1);
-    const [v] = (await api("GET", `/admin/products/${productId}`, admin)).variants;
+    // (a new perfume also carries its hidden 3 / 5 / 10 ml decants)
+    const bottles = async () =>
+      (await api("GET", `/admin/products/${productId}`, admin)).variants.filter((x: { is_decant: boolean }) => !x.is_decant);
+    await expect.poll(async () => (await bottles()).length).toBe(1);
+    const [v] = await bottles();
     expect(v).toMatchObject({ volume_ml: 50, stock: 7, retail_price: 25000, wholesale_price: 19000, cost_price: 12000 });
     // The volume remembers its markups on the cost, and the card shows them.
     expect(v).toMatchObject({ retail_markup: 108.3333, wholesale_markup: 58.3333, bulk_markup: null });
@@ -139,7 +142,8 @@ test.describe("Админка", () => {
     });
     await page.getByRole("button", { name: "Проверить (без сохранения)" }).click();
     const stat = (label: string) => page.locator(".card", { hasText: label }).locator(".text-2xl");
-    await expect(stat("Строк в файле")).toHaveText("1");
+    // the 100 ml bottle and the 3 hidden decants a new perfume carries: none has a barcode
+    await expect(stat("Строк в файле")).toHaveText("4");
     await expect(stat("Новых товаров")).toHaveText("0");
   });
 

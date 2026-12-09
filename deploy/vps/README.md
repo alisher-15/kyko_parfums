@@ -226,6 +226,33 @@ rm -rf /root/kyko-restore                        # расшифрованный 
 испорчены: разберитесь сразу, не дожидаясь, пока понадобятся. То же для R2: `r2:<бакет>/kyko-backups`
 вместо `gdrive:kyko-backups`.
 
+## Картинки распивов с бутылкой (ночью)
+
+Новая карточка парфюмерии сразу получает распивы 3/5/10 мл с обычной картинкой размера. Картинку
+с бутылкой рядом с флаконом рисует Chromium, которого в образе сайта нет, поэтому её делает ночной
+таймер systemd: `decants-nightly.sh` запускает `decants.sh upload` (рисует только те товары, у
+которых изменилось фото или шаблон, и кладёт новые файлы в R2), потом `decants.sh attach --apply`
+(привязывает картинки к вариантам-распивам). Картинки, поставленные вручную, он не трогает; товары,
+чьё фото не одинокий флакон на белом, остаются с обычной картинкой (список в
+`/opt/kyko-decants/report.md`). Повторный запуск без изменений ничего не делает.
+
+Один раз под root:
+
+```bash
+bash /opt/kyko/deploy/vps/decants-timer-setup.sh
+```
+
+Проверка без записи (ничего не загружается в R2 и не меняется в базе):
+
+```bash
+bash /opt/kyko/deploy/vps/decants-nightly.sh --check
+```
+
+Когда сработает и что вышло: `systemctl list-timers kyko-decants.timer` (каждую ночь около 3:50, после
+бэкапа), `journalctl -u kyko-decants.service -n 50 --no-pager`. Запустить сейчас:
+`systemctl start kyko-decants.service`. Выключить: `systemctl disable --now kyko-decants.timer`.
+Telegram об ошибке молчит: упавший запуск виден в `systemctl status kyko-decants.service`.
+
 ## Мониторинг
 
 UptimeRobot на `https://<домен>/api/health` (см. основной README): если сайт или база упадут,

@@ -11,6 +11,7 @@ from sqlalchemy import ColumnElement, select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.models import CategoryKind, Product, ProductVariant
+from app.services import decant_images
 from app.services.settings import get_pricing_settings
 
 SIZES = (3, 5, 10)
@@ -51,6 +52,41 @@ def find_products(db: Session, query: str) -> list[Product]:
     return [p for p in rows if all(w in f"{p.brand.name} {p.name}".lower() for w in words)]
 
 
+def decant_sizes(product: Product) -> set[int | None]:
+    """The sizes this product already has a decant of."""
+    return {v.volume_ml for v in product.variants if v.is_decant and not v.option}
+
+
+def add_decant(product: Product, size: int) -> None:
+    """A hidden, unpriced decant of `size` ml: it appears on the site once priced and ticked."""
+    product.variants.append(
+        ProductVariant(
+            volume_ml=size,
+            option="",
+            is_tester=False,
+            is_decant=True,
+            retail_price=0,
+            stock=0,
+            is_active=False,
+            # The generic atomizer picture of this size, as attach-decant-images would set; the
+            # product's own composite (with its bottle) replaces it once it is rendered.
+            photo_url=decant_images.url_for(size),
+        )
+    )
+
+
+def add_missing_to_new(product: Product, kind: CategoryKind, sizes: tuple[int, ...] = SIZES) -> int:
+    """For a perfume card just made: the decants of every size it lacks, so the owner only has to
+    price them. Does nothing for cosmetics and accessories. Returns how many it added."""
+    if kind != CategoryKind.perfume:
+        return 0
+    have = decant_sizes(product)
+    missing = [size for size in sizes if size not in have]
+    for size in missing:
+        add_decant(product, size)
+    return len(missing)
+
+
 def create_missing(
     db: Session,
     sizes: tuple[int, ...] = SIZES,
@@ -78,24 +114,13 @@ def create_missing(
         if product.kind != CategoryKind.perfume:
             skipped += 1
             continue
-        have = {v.volume_ml for v in product.variants if v.is_decant and not v.option}
         for size in sizes:
-            if size in have:
+            if size in decant_sizes(product):
                 already += 1
                 continue
             counts[size] += 1
             if len(samples) < 5:
                 samples.append(f"#{product.id} {product.brand.name} {product.name}: {size} мл")
             if apply:
-                product.variants.append(
-                    ProductVariant(
-                        volume_ml=size,
-                        option="",
-                        is_tester=False,
-                        is_decant=True,
-                        retail_price=0,
-                        stock=0,
-                        is_active=False,
-                    )
-                )
+                add_decant(product, size)
     return {"created": counts, "already": already, "not_perfume": skipped, "samples": samples}

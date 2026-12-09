@@ -150,7 +150,10 @@ def _list_item_fields(
     user: User | None,
     deal: Deal | None,
 ) -> dict:
-    image = product.image_url or next((v.photo_url for v in variants if v.photo_url), None)
+    # A decant's picture (the atomizers) is never the product's own: only a bottle's will do.
+    image = product.image_url or next(
+        (v.photo_url for v in variants if v.photo_url and not v.is_decant), None
+    )
     tier = max_tier_for_role(user.role if user else None)
     # The badge "−15%": only when the promotion lowers a price this viewer pays.
     applies = deal is not None and any(deal_price(v, tier, deal) is not None for v in variants)

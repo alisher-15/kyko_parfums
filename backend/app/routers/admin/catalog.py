@@ -40,7 +40,7 @@ from app.schemas.admin import (
 )
 from app.schemas.catalog import BrandOut
 from app.schemas.common import Page
-from app.services import barcodes, categories, markups, price_history
+from app.services import barcodes, categories, decants, markups, price_history
 from app.services.importer import build_export
 from app.services.search import contains, product_name_match
 from app.services.stock import set_stock
@@ -226,8 +226,13 @@ def product_filters(
         conds.append(Product.new_at.is_not(None))
     if no_photo:
         # The shop shows the product's photo, else a bottle's (see the catalog): neither is set.
+        # A decant's picture (the atomizers) is not a photo of the product.
         conds.append(func.coalesce(Product.image_url, "") == "")
-        conds.append(~Product.variants.any(func.coalesce(ProductVariant.photo_url, "") != ""))
+        conds.append(
+            ~Product.variants.any(
+                (func.coalesce(ProductVariant.photo_url, "") != "") & ~ProductVariant.is_decant
+            )
+        )
     if no_barcode:
         # A volume nothing scans to yet: the barcode goes in at the next receipt.
         conds.append(Product.variants.any(~ProductVariant.barcodes.any()))
@@ -316,6 +321,8 @@ def create_product(
         markups.remember(variant)
         product.variants.append(variant)
         set_stock(db, variant, v.stock, StockReason.manual, user=admin, note="Начальный остаток")
+    # A new perfume gets its 3 / 5 / 10 ml decants at once, hidden and unpriced.
+    decants.add_missing_to_new(product, kind)
     db.add(product)
     _commit(db, "Конфликт данных: проверьте уникальность артикулов (SKU)")
     return _load_product(db, product.id)

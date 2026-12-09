@@ -36,7 +36,7 @@ from app.models import (
     User,
     volume_label,
 )
-from app.services import barcodes, categories, markups, price_history
+from app.services import barcodes, categories, decants, markups, price_history
 from app.services.importer import normalize_type
 from app.services.search import product_name_match
 from app.services.suppliers import link_line
@@ -135,7 +135,15 @@ class Draft:
 
 
 def _similar(product: Product) -> SimilarProduct:
-    variants = sorted(product.variants, key=lambda v: (v.is_decant, v.volume_ml or 0))
+    # The empty decants every perfume carries say nothing about what it has.
+    variants = sorted(
+        (
+            v
+            for v in product.variants
+            if not (v.is_decant and not v.is_active and v.retail_price == 0)
+        ),
+        key=lambda v: (v.is_decant, v.volume_ml or 0),
+    )
     return SimilarProduct(
         product_id=product.id,
         label=f"{product.brand.name} {product.name}" + (f" {product.type}" if product.type else ""),
@@ -297,6 +305,8 @@ def create(
             # sellable volume); the owner prices it and ticks «Показывать» on the product.
             is_active=price > 0,
         )
+        # A new perfume gets its decants at once, hidden and unpriced (services/decants.py).
+        decants.add_missing_to_new(product, kind)
         db.add(product)
         db.flush()
     variant = ProductVariant(
@@ -362,12 +372,19 @@ def undo(
     db.delete(variant)
     db.flush()
     if product is not None and product_created:
-        left = db.scalar(
-            select(func.count())
-            .select_from(ProductVariant)
-            .where(ProductVariant.product_id == product.id)
-        )
-        if not left:
+        # The hidden, unpriced decants a new perfume got with it go with it.
+        rest = db.scalars(
+            select(ProductVariant).where(ProductVariant.product_id == product.id)
+        ).all()
+        own = [
+            v
+            for v in rest
+            if v.is_decant and not v.is_active and v.retail_price == 0 and v.stock == 0
+        ]
+        if len(own) == len(rest):
+            for v in own:
+                db.delete(v)
+            db.flush()
             brand_id = product.brand_id
             db.delete(product)
             db.flush()

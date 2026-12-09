@@ -96,7 +96,7 @@ test("поставщики: прайс Каната — привязка стр�
   // The product card shows both suppliers' prices: Эрик has none.
   await page.goto(`/admin/products/${product.id}`);
   await expect(page.getByText(/Канат:\s*9\s000/)).toBeVisible();
-  await expect(page.getByText(/Эрик:\s*—/)).toBeVisible();
+  await expect(page.getByText(/Эрик:\s*—/).first()).toBeVisible();
 });
 
 test("поставщики: строка без товара — создаём карточку тут же, цена, привязка, отмена", async ({ page }) => {
@@ -164,7 +164,7 @@ test("поставщики: прайс Эрика находит товар по
   expect(v).toMatchObject({ cost_price: 12000, retail_price: 19200, wholesale_price: 15600, bulk_price: 14400 });
   await page.goto(`/admin/products/${product.id}`);
   await expect(page.getByText(/Эрик:\s*12\s000/)).toBeVisible();
-  await expect(page.getByText(/Канат:\s*—/)).toBeVisible();
+  await expect(page.getByText(/Канат:\s*—/).first()).toBeVisible();
 });
 
 test("поставщики: приёмка берёт цену из прайса, касса показывает себестоимость и маржу", async ({ page }) => {

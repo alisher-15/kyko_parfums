@@ -36,6 +36,7 @@ flowchart LR
     pg[("PostgreSQL 16")]
     media[("том media<br/>фото без R2")]
     backup["backup.sh<br/>cron 03:15"]
+    decants["decants-nightly.sh<br/>systemd timer 03:50"]
   end
 
   subgraph ext["Внешние сервисы"]
@@ -82,6 +83,8 @@ flowchart LR
   backup -->|"вторая шифр. копия"| r2
   backup -->|"копия не удалась"| tg
   backup -->|"пинг / fail"| hc
+  decants -->|"картинки распивов"| r2
+  decants -->|"attach --apply"| pg
 
   gh --> ci -->|"зелёный main"| deploy -->|"git pull, compose up --build"| vps
   gh --> eas -->|"сборка .apk/.aab/.ipa"| stores --> app

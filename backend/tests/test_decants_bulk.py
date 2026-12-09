@@ -47,6 +47,14 @@ def shop(client, auth, db):
         ],
     )
     bag = make("Сумка", "Аксессуары", [{"option": "S", "retail_price": 5000}])
+    # A new perfume gets hidden decants at once; the bulk command is for the catalog from before.
+    for v in db.scalars(
+        select(ProductVariant).where(
+            ProductVariant.is_decant, ProductVariant.retail_price == 0, ~ProductVariant.is_active
+        )
+    ):
+        db.delete(v)
+    db.commit()
     return {"h": h, "aventus": aventus, "irish": irish, "bag": bag}
 
 

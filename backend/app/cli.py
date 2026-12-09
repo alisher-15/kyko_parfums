@@ -6,6 +6,7 @@ python -m app.cli template ../data/catalog_template.xlsx
 python -m app.cli seed-demo
 python -m app.cli migrate
 python -m app.cli create-decants [--apply] [--product ID|words]
+python -m app.cli attach-photos manifest.json [--apply]
 python -m app.cli attach-decant-images [--apply] [--force] [--product ID|words]
 """
 
@@ -66,6 +67,24 @@ def photos_to_r2(directory: Path | None, links_only: bool) -> int:
         db.commit()
     print(f"Links moved to R2: {changed}")
     return 0
+
+
+def attach_photos(manifest: Path, apply: bool) -> int:
+    entries = bottles.load_manifest(manifest)
+    with SessionLocal() as db:
+        done = bottles.attach_missing(db, entries)
+        counts: dict[str, int] = {}
+        for pid, action, detail in done:
+            counts[action] = counts.get(action, 0) + 1
+            print(f"#{pid}: {action}  {detail}")
+        print("Total:", counts)
+        if apply:
+            db.commit()
+            print(f"Applied: {counts.get('set', 0)} products got a photo")
+        else:
+            db.rollback()
+            print("Dry run: nothing was written. Add --apply to write.")
+    return 1 if counts.get("no file") or counts.get("no product") else 0
 
 
 def _pilot(db, query: str | None) -> tuple[set[int] | None, int]:
@@ -200,6 +219,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--links-only", action="store_true", help="only move /bottles/ links to R2")
 
     p = sub.add_parser(
+        "attach-photos",
+        help="give products without a photo the bottle photo listed in a manifest (dry run)",
+    )
+    p.add_argument("manifest", type=Path, help="JSON list of {id, file} (file in bottles/)")
+    p.add_argument("--apply", action="store_true", help="write the links")
+
+    p = sub.add_parser(
         "attach-decant-images",
         help="point decant variants at the vial picture of their volume (dry run by default)",
     )
@@ -237,6 +263,8 @@ def main(argv: list[str] | None = None) -> int:
         return migrate()
     elif args.cmd == "photos-to-r2":
         return photos_to_r2(args.dir, args.links_only)
+    elif args.cmd == "attach-photos":
+        return attach_photos(args.manifest, args.apply)
     elif args.cmd == "create-decants":
         return create_decants(args.apply, args.product)
     elif args.cmd == "attach-decant-images":

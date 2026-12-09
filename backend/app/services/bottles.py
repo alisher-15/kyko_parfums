@@ -68,3 +68,36 @@ def relink(db: Session) -> int:
         )
         changed += result.rowcount
     return changed
+
+
+def load_manifest(path: Path) -> list[dict]:
+    """A list of {"id": product id, "file": name in the bottles folder}."""
+    import json
+
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def attach_missing(
+    db: Session, entries: list[dict], directory: Path | None = None
+) -> list[tuple[int, str, str]]:
+    """Give each listed product the bottle photo of its entry, only when it has no photo yet.
+
+    Returns (product id, action, detail) per entry: ``set`` (the link was written), ``has photo``
+    (a photo set by hand or an earlier run is kept), ``no product``, ``no file``. The caller
+    commits. The link is the bucket's copy when the bucket is set, else /bottles/<file>.
+    """
+    folder = directory or default_dir()
+    result: list[tuple[int, str, str]] = []
+    for entry in entries:
+        product = db.get(Product, entry["id"])
+        name = entry["file"]
+        if product is None:
+            result.append((entry["id"], "no product", name))
+        elif not (folder / name).is_file():
+            result.append((entry["id"], "no file", name))
+        elif product.image_url:
+            result.append((entry["id"], "has photo", product.image_url))
+        else:
+            product.image_url = bucket_url(LOCAL_PREFIX + name)
+            result.append((entry["id"], "set", product.image_url))
+    return result

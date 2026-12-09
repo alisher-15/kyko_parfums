@@ -88,3 +88,39 @@ def test_the_command_uploads_and_moves_the_links(bucket, catalog, db, tmp_path):
     assert bucket == [("bottles/chanel-coco.jpg", "image/jpeg")]
     db.expire_all()
     assert db.get(Product, catalog["coco"].id).image_url == f"{BUCKET}/bottles/chanel-coco.jpg"
+
+
+def test_attach_photos_fills_only_products_without_one(
+    bucket, catalog, db, tmp_path, monkeypatch, capsys
+):
+    import json
+
+    (tmp_path / "chanel-coco.jpg").write_bytes(b"jpeg")
+    (tmp_path / "dior-sauvage.jpg").write_bytes(b"jpeg")
+    monkeypatch.setattr(bottles, "default_dir", lambda: tmp_path)
+    coco, sauvage = catalog["coco"], catalog["sauvage"]
+    coco.image_url = None
+    sauvage.image_url = "https://cdn.example.com/hand.jpg"
+    db.commit()
+    manifest = tmp_path / "m.json"
+    manifest.write_text(
+        json.dumps(
+            [
+                {"id": coco.id, "file": "chanel-coco.jpg"},
+                {"id": sauvage.id, "file": "dior-sauvage.jpg"},
+            ]
+        )
+    )
+    assert main(["attach-photos", str(manifest)]) == 0  # dry run
+    assert "Dry run" in capsys.readouterr().out
+    db.expire_all()
+    assert db.get(Product, coco.id).image_url is None
+
+    assert main(["attach-photos", str(manifest), "--apply"]) == 0
+    db.expire_all()
+    assert db.get(Product, coco.id).image_url == f"{BUCKET}/bottles/chanel-coco.jpg"
+    assert db.get(Product, sauvage.id).image_url == "https://cdn.example.com/hand.jpg"
+
+    # A missing file or product is an error exit.
+    manifest.write_text(json.dumps([{"id": coco.id, "file": "nope.jpg"}]))
+    assert main(["attach-photos", str(manifest)]) == 1

@@ -1,11 +1,14 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { Image } from "expo-image";
 import { router } from "expo-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
-import { AdminScreen, Block, KV, VariantSearch, confirm } from "@/components/admin/kit";
+import { sureness } from "@/components/admin/card-suggestion";
+import { AdminScreen, Block, KV, Pill, VariantSearch, confirm } from "@/components/admin/kit";
 import { NewCardForm } from "@/components/admin/new-card-form";
 import { Button, ErrorState, Loader, Muted, Notice, Txt } from "@/components/ui";
 import type {
+  CardSuggestion,
   LinksReport,
   NewCardResult,
   PriceChangeLine,
@@ -270,6 +273,9 @@ function SupplierCard({ supplier }: { supplier: Supplier }) {
           привязана.
         </Notice>
       )}
+      {made?.photo_note && (
+        <Notice tone="warn">{`${made.photo_note}: добавьте фото в карточке.`}</Notice>
+      )}
       {made && (
         <View style={{ flexDirection: "row", gap: 8 }}>
           <Button
@@ -347,6 +353,33 @@ function ReportView({
   const [allLines, setAllLines] = useState(false);
   const [allChanges, setAllChanges] = useState(false);
   const unmatched = allLines ? report.unmatched : report.unmatched.slice(0, SHOWN);
+  // «Подобрать для всех»: one line after another (the server reads the other site politely),
+  // each answer shown under its line as it comes (the site's ReportView).
+  const [suggestions, setSuggestions] = useState<Record<string, CardSuggestion>>({});
+  const [suggesting, setSuggesting] = useState(false);
+  const stop = useRef(false);
+  const suggestAll = async () => {
+    setSuggesting(true);
+    stop.current = false;
+    for (const u of unmatched) {
+      if (stop.current) break;
+      if (suggestions[u.line]) continue;
+      try {
+        const s = await api<CardSuggestion>("/admin/cards/suggest", {
+          body: { line: u.line, barcode: u.barcode },
+        });
+        setSuggestions((all) => ({ ...all, [u.line]: s }));
+        if (!s.enabled) break;
+      } catch (e) {
+        setSuggestions((all) => ({
+          ...all,
+          [u.line]: { enabled: true, candidates: [], card: null, error: errorText(e) },
+        }));
+      }
+    }
+    setSuggesting(false);
+  };
+  const suggested = unmatched.filter((u) => suggestions[u.line]).length;
   const changes = allChanges ? report.changes : report.changes.slice(0, SHOWN);
   const facts: string[] = [];
   if (report.supplier_new) facts.push(`новая цена поставщика у ${volumes(report.supplier_new)}`);
@@ -405,9 +438,34 @@ function ReportView({
               — привяжите строку к товару или отметьте «не наш товар»
             </Text>
           </Txt>
+          {suggesting ? (
+            <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+              <Muted style={{ flex: 1, fontSize: 13 }}>
+                Подбираю фото и описание: {suggested} из {unmatched.length}…
+              </Muted>
+              <Button
+                small
+                kind="outline"
+                title="Остановить"
+                onPress={() => (stop.current = true)}
+              />
+            </View>
+          ) : (
+            <Button
+              small
+              kind="outline"
+              title={suggested ? "Подобрать для остальных" : "Подобрать фото и описание для всех"}
+              onPress={() => void suggestAll()}
+            />
+          )}
+          <Muted style={{ fontSize: 12 }}>
+            Ищет каждый аромат на Parfumo (около секунды на строку). Карточка создаётся, только
+            когда вы нажмёте «Создать товар».
+          </Muted>
           {unmatched.map((u) => (
             <UnmatchedRow
               key={`${u.row}:${u.line}`}
+              suggestion={suggestions[u.line] ?? null}
               item={u}
               onLink={onLink}
               supplierId={supplierId}
@@ -450,7 +508,9 @@ function UnmatchedRow({
   onLink,
   supplierId,
   onCreated,
+  suggestion,
 }: {
+  suggestion: CardSuggestion | null;
   item: UnmatchedLine;
   onLink: (line: string, variantId: number | null) => Promise<void>;
   supplierId: number;
@@ -477,6 +537,7 @@ function UnmatchedRow({
         {tenge(item.price)}
         {item.barcode ? ` · ${item.barcode}` : ""} · строка {item.row}
       </Muted>
+      <SuggestionLine suggestion={suggestion} />
       <View style={{ flexDirection: "row", gap: 8 }}>
         <Button
           small
@@ -521,9 +582,47 @@ function UnmatchedRow({
           onCreated={onCreated}
           onCancel={() => setCreating(false)}
           onLink={(variantId) => run(variantId)}
+          suggestion={suggestion}
         />
       )}
       {error && <Notice tone="error">{error}</Notice>}
+    </View>
+  );
+}
+
+/** What «Подобрать для всех» found for a line: the photo, the name, how sure. */
+function SuggestionLine({ suggestion }: { suggestion: CardSuggestion | null }) {
+  if (!suggestion || !suggestion.enabled) return null;
+  const card = suggestion.card;
+  if (!card || !suggestion.candidates.length) {
+    return (
+      <Muted style={{ fontSize: 12 }}>
+        {suggestion.error ?? "В базе ароматов не нашёлся: можно вставить ссылку в «Создать товар»"}
+      </Muted>
+    );
+  }
+  const sure = sureness(suggestion, card);
+  return (
+    <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+      {card.image_url && (
+        <Image
+          source={{ uri: card.image_url }}
+          contentFit="contain"
+          style={{
+            width: 40,
+            height: 40,
+            borderRadius: radius.sm,
+            borderWidth: 1,
+            borderColor: colors.line,
+            backgroundColor: colors.white,
+          }}
+        />
+      )}
+      <Txt style={{ flex: 1, fontSize: 13 }}>
+        {card.brand} {card.name}
+        {card.year ? `, ${card.year}` : ""}
+      </Txt>
+      {sure && <Pill label={sure.label} tone={sure.tone} />}
     </View>
   );
 }

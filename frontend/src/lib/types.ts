@@ -910,4 +910,42 @@ export interface NewCardResult {
   label: string;
   product_created: boolean;
   brand_created: boolean;
+  /** The suggested photo could not be taken: the card was made without it. */
+  photo_note?: string | null;
+}
+
+/** A fragrance of the database a price list line may be (POST /admin/cards/suggest). */
+export interface FragranceCandidate {
+  url: string;
+  brand: string;
+  name: string;
+  score: number;
+  confidence: "high" | "medium" | "low";
+}
+
+/** What the chosen fragrance gives a new card: its photo and the facts in the shop's words. */
+export interface SuggestedCard {
+  url: string;
+  source: "parfumo" | "fragrantica";
+  brand: string;
+  name: string;
+  type: string | null;
+  gender: Gender | null;
+  year: number | null;
+  image_url: string | null;
+  top_notes: string;
+  mid_notes: string;
+  base_notes: string;
+  group: string | null;
+  description: string;
+  accords: string[];
+  barcode_match: boolean;
+}
+
+export interface CardSuggestion {
+  /** false: the server never asks a fragrance database. */
+  enabled: boolean;
+  candidates: FragranceCandidate[];
+  card: SuggestedCard | null;
+  error: string | null;
 }

@@ -475,6 +475,20 @@
    "env": [
     "HEALTHCHECK_URL"
    ]
+  },
+  {
+   "id": "parfumo",
+   "type": "external",
+   "label": "Parfumo (+ Fragrantica photo by link)",
+   "description": "Suggested card for an unmatched price list line: photo, notes, accords, year; own template description. Sitemap list weekly, one page per owner press, 1 req/s, cached",
+   "paths": [
+    "backend/app/services/fragrance_source.py",
+    "backend/app/services/card_suggestions.py",
+    "backend/app/services/fragrance_text.py"
+   ],
+   "env": [
+    "FRAGRANCE_SOURCE_URL"
+   ]
   }
  ],
  "edges": [
@@ -752,6 +766,11 @@
    "source": "decants_timer",
    "target": "postgres",
    "relation": "attach-decant-images --apply"
+  },
+  {
+   "source": "backend",
+   "target": "parfumo",
+   "relation": "reads sitemap weekly and one fragrance page per suggestion (admin only)"
   }
  ]
 }

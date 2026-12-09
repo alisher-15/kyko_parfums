@@ -1146,3 +1146,35 @@ class PushToken(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
     )
+
+
+class FragranceRef(Base):
+    """One fragrance of a public fragrance database (Parfumo), from its sitemap: the brand and
+    name as they are in the page's address. The suggested card of a price list line is found
+    among these, so each suggestion reads one page instead of searching the other site
+    (services/fragrance_source.py). The whole list is replaced on a refresh."""
+
+    __tablename__ = "fragrance_refs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    brand_slug: Mapped[str] = mapped_column(String(255))
+    name_slug: Mapped[str] = mapped_column(String(512))
+    # Folded for matching (fragrance_source.fold): lower case, Latin letters, single spaces.
+    brand_key: Mapped[str] = mapped_column(String(255), index=True)
+    name_key: Mapped[str] = mapped_column(String(512))
+    loaded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class FragrancePage(Base):
+    """What one fragrance page said (photo, notes, accords, year...), kept so a suggestion
+    asks the other site once. Facts only, never its text."""
+
+    __tablename__ = "fragrance_pages"
+
+    url: Mapped[str] = mapped_column(String(1024), primary_key=True)
+    data: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    fetched_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )

@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     # Page with the dollar rate (app/services/rates.py). Empty = never read it: the admin types
     # the rate by hand.
     rate_source_url: str = "https://www.mig.kz/"
+    # The fragrance database a new card's photo, notes and accords are suggested from
+    # (services/fragrance_source.py, Parfumo). Empty = never ask it: no suggestions (tests, e2e).
+    fragrance_source_url: str = "https://www.parfumo.com"
 
     # Business day boundaries for "today" figures on the dashboard.
     timezone: str = "Asia/Almaty"

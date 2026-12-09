@@ -623,7 +623,31 @@ def run(kanat: Path | None, erik: Path | None, out: Path) -> None:
                     continue
                 parsed = parse_line(m.line.text, shop.brands, m.line.tester)
                 decide(shop, parsed, name, m.line, items)
+    items = merge_untyped(items)
     write(items, stats, unreadable, out)
+
+
+def merge_untyped(items: dict) -> dict:
+    """A new product's bottle without a type and its tester with one (or the other way round) are
+    one product: the type of the other is taken, so they are not made twice."""
+    types: dict[tuple, set[str]] = defaultdict(set)
+    for it in items.values():
+        if it.kind == "new" and it.type:
+            types[(fold(it.brand), fold(it.name))].add(it.type)
+    merged: dict = {}
+    for key, it in items.items():
+        if it.kind == "new" and not it.type:
+            found = types.get((fold(it.brand), fold(it.name)), set())
+            if len(found) == 1:
+                it.type = next(iter(found))
+        if it.kind == "skip":
+            merged[key] = it
+            continue
+        same = (fold(it.brand), fold(it.name), (it.type or "").lower(), it.volume, it.tester)
+        first = merged.setdefault(same, it)
+        if first is not it:
+            first.lines.extend(it.lines)
+    return merged
 
 
 # ---------- Output ----------

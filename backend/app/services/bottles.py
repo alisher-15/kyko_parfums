@@ -7,8 +7,8 @@ says /bottles/<name> is read as the bucket's copy (``bucket_url``): old exports 
 
 from pathlib import Path
 
-from sqlalchemy import func, literal, update
-from sqlalchemy.orm import Session
+from sqlalchemy import func, literal, select, update
+from sqlalchemy.orm import Session, selectinload
 
 from app.config import BASE_DIR, get_settings
 from app.models import Product, ProductVariant
@@ -68,3 +68,67 @@ def relink(db: Session) -> int:
         )
         changed += result.rowcount
     return changed
+
+
+def load_manifest(path: Path) -> list[dict]:
+    """A list of {"id": product id, "file": name in the bottles folder}."""
+    import json
+
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _fold(text: str) -> str:
+    """«Althaïr» and «ALTHAIR» alike: accents off, case off, only letters and digits."""
+    import re
+    import unicodedata
+
+    plain = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]", "", plain.casefold())
+
+
+def _find(db: Session, entry: dict) -> tuple[Product | None, str]:
+    """The entry's product: by ``id``, else the one product of ``brand`` + ``name`` (folded)."""
+    if entry.get("id") is not None:
+        return db.get(Product, entry["id"]), "no product"
+    want = (_fold(entry["brand"]), _fold(entry["name"]))
+    found = [
+        p
+        for p in db.scalars(select(Product).options(selectinload(Product.brand)))
+        if (_fold(p.brand.name), _fold(p.name)) == want
+    ]
+    if len(found) == 1:
+        return found[0], ""
+    return None, "ambiguous" if found else "no product"
+
+
+def attach_missing(
+    db: Session, entries: list[dict], directory: Path | None = None
+) -> list[tuple[str, str, str]]:
+    """Give each listed product the bottle photo of its entry, only when it has no photo yet.
+
+    An entry is {"id", "file"} or {"brand", "name", "file"} (the name as the shop has it, case
+    and accents ignored; two products by that name are skipped as ``ambiguous``). Returns
+    (product, action, detail) per entry: ``set`` (the link was written), ``has photo`` (a photo
+    set by hand or an earlier run is kept), ``no product``, ``ambiguous``, ``no file``. The caller
+    commits. The link is the bucket's copy when the bucket is set, else /bottles/<file>.
+    """
+    folder = directory or default_dir()
+    result: list[tuple[str, str, str]] = []
+    for entry in entries:
+        product, problem = _find(db, entry)
+        name = entry["file"]
+        label = (
+            f"#{entry['id']}"
+            if entry.get("id") is not None
+            else f"{entry['brand']} {entry['name']}"
+        )
+        if product is None:
+            result.append((label, problem or "no product", name))
+        elif not (folder / name).is_file():
+            result.append((label, "no file", name))
+        elif product.image_url:
+            result.append((label, "has photo", product.image_url))
+        else:
+            product.image_url = bucket_url(LOCAL_PREFIX + name)
+            result.append((label, "set", product.image_url))
+    return result

@@ -22,7 +22,8 @@ test.describe("Админка", () => {
 
   test("дашборд", async ({ page }) => {
     await expect(page).toHaveURL(/\/admin$/);
-    await expect(page.getByText("Обзор").first()).toBeVisible();
+    // The page's own title: on a computer the phone's «Меню · Обзор» button is hidden.
+    await expect(page.getByRole("heading", { level: 1, name: "Обзор" })).toBeVisible();
     const stats = await api("GET", "/admin/stats", await adminToken());
     expect(stats.products_total).toBeGreaterThan(0);
     for (const key of ["revenue_total", "pending_total", "gross_profit", "stock_value", "orders_by_status"]) {
@@ -154,7 +155,12 @@ test.describe("Админка", () => {
       page.getByRole("button", { name: "Экспорт в Excel" }).click(),
     ]);
     expect(download.suggestedFilename()).toMatch(/^catalog_\d{4}-\d{2}-\d{2}_filtered\.xlsx$/);
-    await page.getByRole("link", { name: "Импорт", exact: true }).click();
+    // The list's own «Импорт» beside the export, not the menu's.
+    await page
+      .getByRole("heading", { name: "Товары · 1" })
+      .locator("..")
+      .getByRole("link", { name: "Импорт", exact: true })
+      .click();
     await page.waitForURL("/admin/import");
     await page.setInputFiles("input[type=file]", {
       name: "catalog.xlsx",
@@ -290,13 +296,15 @@ test.describe("Админка", () => {
   });
 
   test("разделы склада и кассы открываются", async ({ page }) => {
-    for (const [path, heading] of [
-      ["/admin/receipts", "Приёмка"],
-      ["/admin/inventory", "Пересчёт"],
-      ["/admin/pos", "Касса"],
+    const menu = page.getByRole("complementary", { name: "Меню админки" }).getByRole("navigation");
+    for (const [path, item, heading] of [
+      ["/admin/receipts", "Приёмка", "Приёмка товара"],
+      ["/admin/inventory", "Пересчёт", "Пересчёт"],
+      ["/admin/pos", "Касса", "Касса"],
     ]) {
       await page.goto(path);
-      await expect(page.getByText(heading).first()).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: heading, exact: true })).toBeVisible();
+      await expect(menu.getByRole("link", { name: item, exact: true })).toHaveAttribute("aria-current", "page");
     }
   });
 });

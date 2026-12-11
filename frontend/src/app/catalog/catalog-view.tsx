@@ -2,7 +2,16 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import {
+  startTransition,
+  useEffect,
+  useMemo,
+  useOptimistic,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { FilterIcon } from "@/components/icons";
 import { ProductCard } from "@/components/ProductCard";
 import { Empty, ErrorBox, Pagination, Spinner } from "@/components/ui";
@@ -26,7 +35,11 @@ const SORTS = [
 ];
 
 export function CatalogView() {
-  const params = useSearchParams();
+  const committed = useSearchParams().toString();
+  // A ticked filter shows at once (and its products start loading); the URL catches up when the
+  // navigation completes, so a box doesn't untick itself in between.
+  const [search, setOptimisticSearch] = useOptimistic(committed);
+  const params = useMemo(() => new URLSearchParams(search), [search]);
   const router = useRouter();
   const pathname = usePathname();
   const [showFilters, setShowFilters] = useState(false);
@@ -89,10 +102,14 @@ export function CatalogView() {
   );
 
   const update = (mutate: (p: URLSearchParams) => void, resetPage = true) => {
-    const next = new URLSearchParams(params.toString());
+    const next = new URLSearchParams(search);
     mutate(next);
     if (resetPage) next.delete("page");
-    router.replace(`${pathname}?${next.toString()}`, { scroll: false });
+    const qs = next.toString();
+    startTransition(() => {
+      setOptimisticSearch(qs);
+      router.replace(`${pathname}?${qs}`, { scroll: false });
+    });
   };
 
   const toggle = (key: string, value: string) =>

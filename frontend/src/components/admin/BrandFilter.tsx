@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type MouseEvent } from "react";
 import { brandChoices, brandMatches, type BrandOption } from "@/lib/brand-options";
 import type { Brand } from "@/lib/types";
 
@@ -29,6 +29,10 @@ export function BrandFilter({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
+  // Where the pointer was when the list last opened (its first hover), so a list that opens under
+  // a resting mouse doesn't make that row active: only a real move does. Otherwise Enter right
+  // after focusing would pick the row under the cursor («Все бренды») instead of the chosen brand.
+  const restingAt = useRef<[number, number] | null>(null);
   const { shown, matching, hidden } = brandMatches(options, { query, selected: selectedId });
   // «Все бренды» heads the list until something is typed.
   const items: (BrandOption | null)[] = query.trim() ? shown : [null, ...shown];
@@ -40,9 +44,15 @@ export function BrandFilter({
     setActive(Math.max(0, items.findIndex((o) => (o ? o.id === selectedId : selectedId === null))));
   };
   const close = () => {
+    restingAt.current = null;
     setOpen(false);
     setQuery("");
     setActive(0);
+  };
+  const hover = (e: MouseEvent, i: number) => {
+    const at = restingAt.current;
+    if (!at) restingAt.current = [e.screenX, e.screenY];
+    else if (at[0] !== e.screenX || at[1] !== e.screenY) setActive(i);
   };
   const pick = (option: BrandOption | null) => {
     onChange(option ? String(option.id) : "");
@@ -121,7 +131,7 @@ export function BrandFilter({
               } ${(option ? option.id === selectedId : !value) ? "font-semibold" : ""}`}
               // Before the input's blur, which would close the list first.
               onMouseDown={(e) => e.preventDefault()}
-              onMouseEnter={() => setActive(i)}
+              onMouseMove={(e) => hover(e, i)}
               onClick={() => pick(option)}
             >
               {option ? (

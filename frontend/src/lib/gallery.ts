@@ -4,6 +4,20 @@ export interface Slide {
   key: string;
   src: string | null | undefined;
   alt: string;
+  /** A decant picture: shown larger (see DECANT_ZOOM). */
+  zoom?: boolean;
+}
+
+/**
+ * A decant picture is a square of 1800 px with about a tenth of empty margin on every side (its
+ * own light backdrop), so in the gallery's padded square the vials looked small. Such a slide
+ * drops the padding and is shown this much larger, cropping only the empty margin.
+ */
+export const DECANT_ZOOM = 1.2;
+
+/** A picture of decant volumes: the generic one (/decants/5.webp) or a product's own composite. */
+export function isDecantPicture(src: string | null | undefined): boolean {
+  return !!src && src.includes("/decants/");
 }
 
 /**
@@ -24,7 +38,12 @@ export function gallerySlides(
   if (sizes.length === 0) return null;
   const bottle = product.variants.find((v) => !v.is_decant && !v.is_tester && v.photo_url);
   const slides: Slide[] = [
-    ...sizes.map((v) => ({ key: `decant-${v.id}`, src: v.photo_url, alt: `Распив ${v.volume_ml} мл` })),
+    ...sizes.map((v) => ({
+      key: `decant-${v.id}`,
+      src: v.photo_url,
+      alt: `Распив ${v.volume_ml} мл`,
+      zoom: isDecantPicture(v.photo_url),
+    })),
     {
       key: "bottle",
       src: (variant && !variant.is_decant ? variant.photo_url : null) ?? product.image_url ?? bottle?.photo_url,

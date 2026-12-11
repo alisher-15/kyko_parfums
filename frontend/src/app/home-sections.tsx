@@ -14,7 +14,7 @@ import type { Brand, Category, Page, ProductListItem, PromotionPublic } from "@/
 import { useApi, useApiAll } from "@/lib/use-api";
 
 // The home page, top to bottom (app/page.tsx): search (phones), banners, trust, «С чего начнём?»,
-// «Хиты продаж», «Тестеры», «Выбор Kyko», «Подарок по бюджету», advice in WhatsApp, «Вы смотрели»,
+// «Хиты продаж», «Тестеры», «Распивы», «Выбор Kyko», «Подарок по бюджету», advice in WhatsApp, «Вы смотрели»,
 // the top brands in one line, and wholesale. The app's home screen has the same blocks.
 
 function Section({
@@ -285,6 +285,12 @@ const FIXED_TILES: StartTile[] = [
     query: { tester: true },
     dark: true,
   },
+  {
+    key: "decant",
+    href: "/catalog?decant=true",
+    title: "Распивы",
+    query: { decant: true },
+  },
   { key: "top", href: "/catalog?top=true", title: "Ниша и люкс", query: { top: true } },
 ];
 
@@ -349,7 +355,7 @@ function EntryTile({ tile, data, small }: { tile: StartTile; data: Page<ProductL
 }
 
 /**
- * «С чего начнём?»: for her, for him, unisex, testers, niche, then the catalog's other sections
+ * «С чего начнём?»: for her, for him, unisex, testers, decants, niche, then the catalog's other sections
  * (sets, make-up…) as they appear. Three in a row on phones, six on computers. The block appears
  * whole once every tile's count has come back (a tile with no products is left out), with as
  * many placeholders as it had tiles last time until then, so it never jumps from 6 to 2 to 6.
@@ -487,6 +493,31 @@ export function HomeTesters() {
         />
       </div>
     </section>
+  );
+}
+
+/**
+ * «Распивы»: a perfume poured into a small atomizer, to try it or take it along; the cheapest
+ * decant's price and the sizes. No block while the shop shows no decants.
+ */
+export function HomeDecants() {
+  const { data } = useApi<Page<ProductListItem>>("/products", {
+    query: { decant: true, sort: "popular", page_size: 12 },
+  });
+  if (!data || data.total === 0) return null;
+  return (
+    <Section
+      title="Распивы — попробовать аромат"
+      hint="Оригинальный парфюм в маленьком атомайзере"
+      link={<More href="/catalog?decant=true" />}
+    >
+      <ProductRail
+        label="Распивы"
+        items={data.items}
+        more="/catalog?decant=true"
+        card={(p) => <ProductCard product={p} compact decant />}
+      />
+    </Section>
   );
 }
 

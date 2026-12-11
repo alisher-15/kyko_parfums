@@ -13,7 +13,7 @@ import {
   View,
 } from "react-native";
 import { AdminScreen, Block, KV, Pill, SearchBox, VariantRow } from "@/components/admin/kit";
-import { ScanField, type ScanResult } from "@/components/admin/scan";
+import { ScanButton, ScanField, useScanCamera, type ScanResult } from "@/components/admin/scan";
 import { ProductImage, QuantityStepper } from "@/components/product";
 import { Button, Chip, Field, Muted, Notice, Txt } from "@/components/ui";
 import type { AdminOrder, AdminUser, StoreQuote, VariantSearchItem } from "@/lib/admin-types";
@@ -58,6 +58,7 @@ export default function PosScreen() {
 
 function Pos() {
   const queryClient = useQueryClient();
+  const camera = useScanCamera();
   const owner = useAuth().user?.role === "admin";
   const [lines, setLines] = useState<Line[]>([]);
   const linesRef = useRef<Line[]>([]);
@@ -272,6 +273,7 @@ function Pos() {
             onScan={findAndAdd}
             placeholder="Штрихкод или название"
             cameraTitle="Продажа в магазине"
+            camera={camera}
           />
           {results.map((r) => (
             <VariantRow
@@ -527,6 +529,7 @@ function Pos() {
           </Muted>
         </Block>
       </ScrollView>
+      <ScanButton camera={camera} />
     </KeyboardAvoidingView>
   );
 }

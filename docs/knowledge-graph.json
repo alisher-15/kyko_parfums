@@ -1,7 +1,7 @@
 {
  "name": "Kyko knowledge graph",
  "description": "Components, external systems and data flows of kyko.kz. Human-readable version: docs/ARCHITECTURE.md. No secrets: env var names only.",
- "updated": "2026-12-07",
+ "updated": "2026-12-11",
  "nodes": [
   {
    "id": "backend",
@@ -489,6 +489,15 @@
    "env": [
     "FRAGRANCE_SOURCE_URL"
    ]
+  },
+  {
+   "id": "decant_composite",
+   "type": "module",
+   "label": "decant_composite.py",
+   "description": "Draws a perfume's decant picture (the atomizers beside its bottle, Pillow) in the background after a product is created or gets a new photo, until the VPS composite replaces it; never touches a hand-set picture",
+   "paths": [
+    "backend/app/services/decant_composite.py"
+   ]
   }
  ],
  "edges": [
@@ -771,6 +780,16 @@
    "source": "backend",
    "target": "parfumo",
    "relation": "reads sitemap weekly and one fragrance page per suggestion (admin only)"
+  },
+  {
+   "source": "decant_composite",
+   "target": "r2",
+   "relation": "saves decants/<id>/auto-…webp"
+  },
+  {
+   "source": "decants_timer",
+   "target": "decant_composite",
+   "relation": "replaces its pictures with the VPS composite"
   }
  ]
 }

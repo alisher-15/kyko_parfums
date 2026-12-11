@@ -11,6 +11,7 @@ import {
   Budget,
   Choice,
   Consult,
+  Decants,
   Hits,
   Recent,
   StartGrid,
@@ -101,6 +102,7 @@ export default function HomeScreen() {
         <StartGrid />
         <Hits />
         <Testers />
+        <Decants />
         <Choice />
         <Budget />
         <Consult />

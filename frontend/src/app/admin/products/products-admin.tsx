@@ -4,8 +4,10 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { startTransition, useEffect, useOptimistic, useState } from "react";
 import { AdminHeader } from "@/components/admin/AdminHeader";
+import { CameraScanner } from "@/components/admin/CameraScanner";
+import type { ScanResult } from "@/components/admin/ScanResultCard";
 import { ErrorBox, Pagination, ProductImage, Spinner } from "@/components/ui";
-import { downloadFile } from "@/lib/api";
+import { api, downloadFile } from "@/lib/api";
 import { GENDER_LABELS, emptyDecantsNote, isEmptyDecant, money, volumeLabel } from "@/lib/format";
 import { PRODUCTS_LIST, rememberProductsList } from "@/lib/products-list";
 import { categoryOptions, fullName } from "@/lib/categories";
@@ -143,7 +145,12 @@ export function ProductsAdmin() {
         }
       />
       <div className="card mb-4 flex flex-wrap items-center gap-3 p-3">
-        <SearchForm key={search} search={search} onSearch={(q) => setFilters({ q })} />
+        <SearchForm
+          key={search}
+          search={search}
+          onSearch={(q) => setFilters({ q })}
+          onOpen={(id) => router.push(`/admin/products/${id}`)}
+        />
         <select
           className="input w-auto"
           value={brandId}
@@ -408,10 +415,43 @@ export function ProductsAdmin() {
   );
 }
 
-/** The search box: typed text is only applied on «Найти». Keyed by the applied search. */
-function SearchForm({ search, onSearch }: { search: string; onSearch: (q: string) => void }) {
+/**
+ * The search box: typed text is only applied on «Найти». Keyed by the applied search.
+ * «Камера» reads a barcode: the one product that has it opens; several are searched for; none
+ * is said on the camera screen, which stays open for the next try.
+ */
+function SearchForm({
+  search,
+  onSearch,
+  onOpen,
+}: {
+  search: string;
+  onSearch: (q: string) => void;
+  onOpen: (id: number) => void;
+}) {
   const [q, setQ] = useState(search);
+  const [camera, setCamera] = useState(false);
+
+  const findByCode = async (raw: string): Promise<ScanResult> => {
+    const code = raw.replace(/\s+/g, "");
+    let found: Page<AdminProduct>;
+    try {
+      found = await api<Page<AdminProduct>>("/admin/products", { query: { q: code, page_size: 2 } });
+    } catch (e) {
+      return { ok: false, title: e instanceof Error ? e.message : String(e) };
+    }
+    if (found.total === 0) return { ok: false, title: "Товар не найден", detail: `Штрихкод ${code}` };
+    if (found.total === 1) {
+      const p = found.items[0];
+      onOpen(p.id);
+      return { ok: true, title: `${p.brand.name} ${p.name}` };
+    }
+    onSearch(code);
+    return { ok: true, title: `Найдено товаров: ${found.total}` };
+  };
+
   return (
+    <>
     <form
       onSubmit={(e) => {
         e.preventDefault();
@@ -428,6 +468,18 @@ function SearchForm({ search, onSearch }: { search: string; onSearch: (q: string
         onChange={(e) => setQ(e.target.value)}
       />
       <button className="btn btn-outline btn-sm">Найти</button>
+      <button type="button" className="btn btn-outline btn-sm" onClick={() => setCamera(true)}>
+        Камера
+      </button>
     </form>
+    {camera && (
+      <CameraScanner
+        title="Найти товар"
+        single
+        onScan={findByCode}
+        onClose={() => setCamera(false)}
+      />
+    )}
+    </>
   );
 }

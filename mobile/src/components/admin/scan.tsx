@@ -4,6 +4,7 @@ import * as Haptics from "expo-haptics";
 import { useEffect, useRef, useState } from "react";
 import { Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useTabBarInset } from "@/components/tab-stack";
 import { Button, Muted, Txt } from "@/components/ui";
 import { colors, fonts, radius } from "@/theme";
 
@@ -56,10 +57,49 @@ function feedback(ok: boolean) {
   );
 }
 
+/** The camera of a screen whose «Сканировать» button stands at its bottom (ScanButton). */
+export interface ScanCamera {
+  open: boolean;
+  setOpen: (open: boolean) => void;
+}
+
+export function useScanCamera(initial = false): ScanCamera {
+  const [open, setOpen] = useState(initial);
+  return { open, setOpen };
+}
+
+/**
+ * The big «Сканировать» button at the bottom of a screen (the till, a receipt, a count, picking an
+ * order): in reach of the thumb wherever the list has scrolled. It opens the camera of the
+ * ScanField given the same `camera`. Put it after the screen's ScrollView.
+ */
+export function ScanButton({
+  camera,
+  title = "Сканировать",
+}: {
+  camera: ScanCamera;
+  title?: string;
+}) {
+  const tabInset = useTabBarInset();
+  return (
+    <View style={[styles.dock, { paddingBottom: 10 + tabInset }]}>
+      <Button
+        testID="scan-camera"
+        icon="scan-outline"
+        title={title}
+        accessibilityLabel="Сканировать камерой"
+        onPress={() => camera.setOpen(true)}
+        style={styles.dockButton}
+      />
+    </View>
+  );
+}
+
 /**
  * A code field for a hardware scanner (it types the code and presses Enter) or typing by hand,
  * plus the phone camera. Scans are handled one after another; the last result stays under the
- * field (and on the camera screen) with −/+ and undo.
+ * field (and on the camera screen) with −/+ and undo. With `camera` the screen opens the camera
+ * from its ScanButton at the bottom; without it a camera button stands beside the field.
  */
 export function ScanField({
   onScan,
@@ -67,6 +107,7 @@ export function ScanField({
   cameraTitle,
   single = false,
   autoOpenCamera = false,
+  camera: docked,
 }: {
   onScan: (code: string) => Promise<ScanResult>;
   placeholder?: string;
@@ -75,10 +116,13 @@ export function ScanField({
   /** The camera closes after the first successful scan. */
   single?: boolean;
   autoOpenCamera?: boolean;
+  /** The screen's camera, opened by its ScanButton (no camera button beside the field). */
+  camera?: ScanCamera;
 }) {
   const [value, setValue] = useState("");
   const [result, setResult] = useState<ScanResult | null>(null);
-  const [camera, setCamera] = useState(autoOpenCamera);
+  const own = useScanCamera(autoOpenCamera);
+  const { open: camera, setOpen: setCamera } = docked ?? own;
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const onScanRef = useRef(onScan);
   useEffect(() => {
@@ -133,15 +177,17 @@ export function ScanField({
             </Pressable>
           )}
         </View>
-        <Pressable
-          testID="scan-camera"
-          accessibilityRole="button"
-          accessibilityLabel="Сканировать камерой"
-          onPress={() => setCamera(true)}
-          style={styles.cameraButton}
-        >
-          <Ionicons name="camera-outline" size={22} color={colors.white} />
-        </Pressable>
+        {!docked && (
+          <Pressable
+            testID="scan-camera"
+            accessibilityRole="button"
+            accessibilityLabel="Сканировать камерой"
+            onPress={() => setCamera(true)}
+            style={styles.cameraButton}
+          >
+            <Ionicons name="camera-outline" size={22} color={colors.white} />
+          </Pressable>
+        )}
       </View>
       {result && <ScanResultCard result={result} onAction={(a) => a.run()} />}
       <CameraScanner
@@ -380,6 +426,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  dock: {
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    backgroundColor: colors.white,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.line,
+  },
+  dockButton: { minHeight: 56 },
   result: { borderRadius: radius.md, borderWidth: 1, padding: 12, gap: 10 },
   resultOk: { backgroundColor: colors.okSoft, borderColor: "#a7f3d0" },
   resultBad: { backgroundColor: colors.dangerSoft, borderColor: colors.dangerLine },

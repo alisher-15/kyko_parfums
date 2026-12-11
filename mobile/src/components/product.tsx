@@ -6,7 +6,7 @@ import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-na
 import { assetUrl } from "@/lib/config";
 import { useCurrency } from "@/lib/currency";
 import { useFavorites } from "@/lib/favorites";
-import { GENDER_LABELS, percentOff, variantsLine, volumeLabel } from "@/lib/format";
+import { GENDER_LABELS, decantsLine, percentOff, variantsLine, volumeLabel } from "@/lib/format";
 import { useShopping } from "@/lib/shopping";
 import type { ProductListItem } from "@/lib/types";
 import { colors, fonts, placeholderTints, radius, studioTints, type } from "@/theme";
@@ -25,6 +25,7 @@ export function ProductImage({
   iconSize = 32,
   studio = false,
   topInset = 0,
+  zoom,
 }: {
   uri: string | null | undefined;
   seed: number;
@@ -33,12 +34,15 @@ export function ProductImage({
   studio?: boolean;
   /** With `studio`: room kept free at the top (under a header); the backdrop still fills all. */
   topInset?: number;
+  /** With `studio`: a picture with wide empty margins of its own (a decant's), shown this much
+   * larger with less margin; what spills over is cut off. */
+  zoom?: number;
 }) {
   const src = assetUrl(uri);
   if (src && studio) {
     const tint = studioTints[seed % studioTints.length];
     return (
-      <View style={style}>
+      <View style={[style, zoom ? styles.clip : null]}>
         <LinearGradient
           colors={["#ffffff", tint]}
           locations={[0.05, 1]}
@@ -51,6 +55,7 @@ export function ProductImage({
             styles.studioPhoto,
             // Under the header; above the sheet (24) and the gallery's dots (about 22 more).
             topInset > 0 && { top: topInset, margin: "6%", marginBottom: 48 },
+            zoom ? { marginHorizontal: 0, transform: [{ scale: zoom }] } : null,
           ]}
           contentFit="contain"
           transition={150}
@@ -94,7 +99,8 @@ export function ProductImage({
  * A product in a grid or a sideways row. `compact`: the home page's rows, a smaller card with
  * brand, name, price and volumes only. `note`: one more badge («Купили 41 раз»). `tester`: the
  * card of the home page's «Тестеры»: the tester's price next to the bottle's, struck through.
- * `dark`: the words on a velvet band (light text).
+ * `decant`: the card of «Распивы» (the home page, the catalog's filter): the cheapest decant's
+ * price and the sizes on sale. `dark`: the words on a velvet band (light text).
  */
 export function ProductCard({
   product,
@@ -102,6 +108,7 @@ export function ProductCard({
   compact = false,
   note,
   tester = false,
+  decant = false,
   dark = false,
 }: {
   product: ProductListItem;
@@ -109,12 +116,17 @@ export function ProductCard({
   compact?: boolean;
   note?: string;
   tester?: boolean;
+  decant?: boolean;
   dark?: boolean;
 }) {
   const light = dark ? { color: colors.pearl } : null;
   const soft = dark ? { color: colors.onVelvetMuted } : null;
   const { money } = useCurrency();
   const offer = tester ? product.tester : null;
+  const pour = decant && !offer ? product.decant : null;
+  // The «от» price and the line under it: a decant's in «Распивы», else the card's own.
+  const from = pour ? pour.price : product.min_price;
+  const line = pour ? decantsLine(pour.sizes) : variantsLine(product);
   const favorites = useFavorites();
   const shopping = useShopping();
   const liked = favorites.has(product.id);
@@ -131,9 +143,11 @@ export function ProductCard({
       ? { label: percentOff(product.deal.discount_percent), tone: "gold" as const }
       : note
         ? { label: note, tone: "ink" as const }
-        : product.is_new
-          ? { label: "Выбор Kyko", tone: "ink" as const }
-          : null;
+        : pour
+          ? { label: "Распив", tone: "ink" as const }
+          : product.is_new
+            ? { label: "Выбор Kyko", tone: "ink" as const }
+            : null;
   return (
     <PressScale
       testID={`product-${product.id}`}
@@ -201,10 +215,10 @@ export function ProductCard({
               </Text>{" "}
               {money(offer.price)}
             </Txt>
-          ) : product.min_price !== null ? (
+          ) : from !== null ? (
             <Txt style={[styles.price, compact && styles.priceCompact, light]} numberOfLines={1}>
               <Text style={[styles.from, compact && { fontSize: 11 }, soft]}>от </Text>
-              {money(product.min_price)}
+              {money(from)}
             </Txt>
           ) : (
             <Muted style={{ fontSize: 13 }}>Цена по запросу</Muted>
@@ -214,9 +228,9 @@ export function ProductCard({
               тестер {volumeLabel(offer.volume_ml, false, offer.option)}
             </Muted>
           ) : (
-            (variantsLine(product) || product.type) && (
+            (line || product.type) && (
               <Muted style={[styles.meta, compact && styles.metaCompact, soft]} numberOfLines={1}>
-                {[variantsLine(product), product.type].filter(Boolean).join(" · ")}
+                {[line, product.type].filter(Boolean).join(" · ")}
               </Muted>
             )
           )}
@@ -276,6 +290,7 @@ export function QuantityStepper({
 const styles = StyleSheet.create({
   struck: { textDecorationLine: "line-through" },
   studioPhoto: { margin: "12%", mixBlendMode: "multiply" },
+  clip: { overflow: "hidden" },
 
   // No frame: the bottle in a white window, the words under it on the page.
   card: { flexShrink: 0 },

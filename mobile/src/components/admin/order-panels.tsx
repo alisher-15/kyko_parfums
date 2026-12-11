@@ -10,7 +10,7 @@ import { prefs } from "@/lib/storage";
 import type { OrderItem, PaymentMethod } from "@/lib/types";
 import { colors, fonts } from "@/theme";
 import { Block } from "./kit";
-import { ScanField, type ScanResult } from "./scan";
+import { ScanField, type ScanCamera, type ScanResult } from "./scan";
 
 const PAYMENTS: PaymentMethod[] = ["cash", "card", "transfer", "other"];
 
@@ -261,11 +261,14 @@ export function PickingPanel({
   canShip,
   onShip,
   onClose,
+  camera,
 }: {
   order: AdminOrder;
   canShip: boolean;
   onShip: () => void;
   onClose: () => void;
+  /** The order screen's camera, opened by the «Сканировать» button at its bottom. */
+  camera?: ScanCamera;
 }) {
   const key = `kyko.picking.${order.id}`;
   const [picked, setPicked] = useState<Picked>({});
@@ -354,6 +357,7 @@ export function PickingPanel({
         onScan={scan}
         placeholder="Сканируйте товары заказа"
         cameraTitle={`Сборка заказа № ${order.id}`}
+        camera={camera}
       />
       {lines.map((i) => {
         const have = picked[i.id] ?? 0;

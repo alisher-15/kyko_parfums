@@ -87,6 +87,7 @@ flowchart LR
   backup -->|"пинг / fail"| hc
   decants -->|"картинки распивов"| r2
   decants -->|"attach --apply"| pg
+  api -->|"картинка распива сразу после сохранения<br/>(decant_composite.py, до ночного рендера)"| r2
 
   gh --> ci -->|"зелёный main"| deploy -->|"git pull, compose up --build"| vps
   gh --> eas -->|"сборка .apk/.aab/.ipa"| stores --> app

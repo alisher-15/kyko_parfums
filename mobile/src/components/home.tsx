@@ -170,6 +170,7 @@ const FIXED_TILES: StartTile[] = [
     note: () => "дешевле флакона",
     accent: true,
   },
+  { key: "decant", title: "Распивы", params: { decant: "true" } },
   { key: "top", title: "Ниша и люкс", params: { top: "true" } },
 ];
 
@@ -249,7 +250,7 @@ function EntryTile({
 }
 
 /**
- * «С чего начнём?»: for her, for him, unisex, testers, niche, then the catalog's other sections
+ * «С чего начнём?»: for her, for him, unisex, testers, decants, niche, then the catalog's other sections
  * (sets, make-up…) as they appear. Three in a row, on a velvet panel of their own. As on the
  * website, the block appears whole once every tile's count has come back (a tile with no
  * products is left out), with as many placeholders as it had tiles last time until then.
@@ -356,6 +357,31 @@ export function Hits() {
             note={(p.sold ?? 0) >= 3 ? `Купили ${p.sold} раз` : undefined}
           />
         )}
+      />
+    </Section>
+  );
+}
+
+/**
+ * «Распивы»: a perfume poured into a small atomizer, to try it or take it along; the cheapest
+ * decant's price and the sizes (the website's HomeDecants). No block while the shop shows none.
+ */
+export function Decants() {
+  const { data } = useApi<Page<ProductListItem>>("/products", {
+    decant: true,
+    sort: "popular",
+    page_size: 12,
+  });
+  if (!data || data.total === 0) return null;
+  return (
+    <Section
+      title="Распивы — попробовать аромат"
+      hint="Оригинальный парфюм в маленьком атомайзере"
+      more={() => openCollection("Распивы", { decant: "true" })}
+    >
+      <Rail
+        items={data.items}
+        card={(p) => <ProductCard product={p} width={RAIL_CARD} compact decant />}
       />
     </Section>
   );

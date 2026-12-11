@@ -33,6 +33,7 @@ from app.schemas.catalog import (
     BrandBrief,
     BrandOut,
     DealOut,
+    DecantOffer,
     FilterBrand,
     FiltersOut,
     PricingRulesOut,
@@ -143,6 +144,19 @@ def _tester_offer(
     return TesterOffer(volume_ml=best[0], option=best[1], price=best[2], bottle_price=best[3])
 
 
+def _decant_offer(
+    variants: list[ProductVariant], tier: PriceTier, deal: Deal | None
+) -> DecantOffer | None:
+    """The cheapest decant at this viewer's prices. `variants` are the ones the customer sees, so
+    a decant is here only while the shop shows decants and it has a price."""
+    offers = [(_viewer_price(v, tier, deal), v.volume_ml) for v in variants if v.is_decant]
+    if not offers:
+        return None
+    price, volume = min(offers, key=lambda o: (o[0], o[1] or 0))
+    sizes = sorted({v for _, v in offers if v is not None})
+    return DecantOffer(volume_ml=volume, price=price, sizes=sizes)
+
+
 def _list_item_fields(
     product: Product,
     variants: list[ProductVariant],
@@ -181,6 +195,7 @@ def _list_item_fields(
         is_new=product.is_new,
         deal=_deal_out(deal) if applies and deal else None,
         tester=_tester_offer(variants, tier, deal),
+        decant=_decant_offer(variants, tier, deal),
     )
 
 
@@ -200,6 +215,8 @@ def list_products(
     promotion_id: int | None = None,
     # Products with a tester cheaper than its bottle («Тестеры» on the home page).
     tester: bool = False,
+    # Products with a decant on sale («Распивы» on the home page and in the filters).
+    decant: bool = False,
     # Brands in the home page's top houses (brands.is_top): «Ниша и люкс».
     top: bool = False,
     # These products only, for «Вы смотрели» (the device remembers the ids).
@@ -219,8 +236,11 @@ def list_products(
     # Active volumes, and decants only while the shop shows them (services/decants.py).
     sellable = decants.customer_visible(db)
     # The «от» price and the price filter are the bottle's and the tester's: a 5 ml decant would
-    # make every perfume look cheap.
+    # make every perfume look cheap. A product sold only in decants is priced by them («от» its
+    # cheapest decant), not «Цена по запросу».
     listed = sellable & ~ProductVariant.is_decant
+    poured = sellable & ProductVariant.is_decant
+    has_listed = exists().where(ProductVariant.product_id == Product.id, listed).correlate(Product)
 
     def priced(stmt):
         return stmt.outerjoin(disc, disc.c.product_id == ProductVariant.product_id)
@@ -229,9 +249,14 @@ def list_products(
         priced(
             select(
                 ProductVariant.product_id.label("product_id"),
-                func.min(price).label("min_price"),
-                func.sum(ProductVariant.stock).label("stock"),
-            ).where(listed)
+                func.coalesce(
+                    func.min(price).filter(~ProductVariant.is_decant), func.min(price)
+                ).label("min_price"),
+                func.coalesce(
+                    func.sum(ProductVariant.stock).filter(~ProductVariant.is_decant),
+                    func.sum(ProductVariant.stock),
+                ).label("stock"),
+            ).where(sellable)
         )
         .group_by(ProductVariant.product_id)
         .subquery()
@@ -275,15 +300,22 @@ def list_products(
                 ),
             )
         )
+    if decant:
+        conditions.append(exists().where(ProductVariant.product_id == Product.id, poured))
     if min_price is not None or max_price is not None:
-        # A volume in the range: the products are found once, not looked up per product.
-        in_range = [listed]
+        # A volume in the range: the products are found once, not looked up per product. A
+        # product sold only in decants is in it by a decant's price.
+        in_range = []
         if min_price is not None:
             in_range.append(price >= min_price)
         if max_price is not None:
             in_range.append(price <= max_price)
         conditions.append(
-            Product.id.in_(priced(select(ProductVariant.product_id).where(*in_range)))
+            Product.id.in_(priced(select(ProductVariant.product_id).where(listed, *in_range)))
+            | (
+                ~has_listed
+                & Product.id.in_(priced(select(ProductVariant.product_id).where(poured, *in_range)))
+            )
         )
 
     sold = (
@@ -363,8 +395,16 @@ def list_products(
         if ids:
             min_prices.update(
                 db.execute(
-                    priced(select(ProductVariant.product_id, func.min(price)))
-                    .where(ProductVariant.product_id.in_(ids), listed)
+                    priced(
+                        select(
+                            ProductVariant.product_id,
+                            func.coalesce(
+                                func.min(price).filter(~ProductVariant.is_decant),
+                                func.min(price),
+                            ),
+                        )
+                    )
+                    .where(ProductVariant.product_id.in_(ids), sellable)
                     .group_by(ProductVariant.product_id)
                 ).all()
             )
@@ -426,7 +466,10 @@ def get_product(
     teaser = teaser_tier(user.role if user else None, get_pricing_settings(db))
     deal = promotions.deals_for(db, [product]).get(product.id)
     public_variants = [variant_public(v, user, teaser, deal) for v in variants]
+    # The bottle's and the tester's «от» price; a product sold only in decants, its cheapest one.
     min_price = min((v.price for v in public_variants if not v.is_decant), default=None)
+    if min_price is None:
+        min_price = min((v.price for v in public_variants if v.is_decant), default=None)
     perfume = categories.kind_of(product) == categories.CategoryKind.perfume
     return ProductDetail(
         **_list_item_fields(product, variants, min_price, user, deal),

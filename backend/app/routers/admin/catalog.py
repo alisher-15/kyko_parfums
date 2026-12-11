@@ -4,7 +4,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
@@ -40,7 +40,14 @@ from app.schemas.admin import (
 )
 from app.schemas.catalog import BrandOut
 from app.schemas.common import Page
-from app.services import barcodes, categories, decants, markups, price_history
+from app.services import (
+    barcodes,
+    categories,
+    decant_composite,
+    decants,
+    markups,
+    price_history,
+)
 from app.services.importer import build_export
 from app.services.search import contains, product_name_match
 from app.services.stock import set_stock
@@ -297,7 +304,10 @@ def get_product(product_id: int, db: Session = Depends(get_db)):
 
 @router.post("/products", response_model=AdminProductOut, status_code=status.HTTP_201_CREATED)
 def create_product(
-    data: ProductIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)
+    data: ProductIn,
+    background: BackgroundTasks,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
 ):
     if db.get(Brand, data.brand_id) is None:
         raise HTTPException(422, "Бренд не найден")
@@ -325,11 +335,18 @@ def create_product(
     decants.add_missing_to_new(product, kind)
     db.add(product)
     _commit(db, "Конфликт данных: проверьте уникальность артикулов (SKU)")
+    # Its decants show its own bottle beside the atomizers, drawn after the response.
+    background.add_task(decant_composite.refresh_in_background, product.id)
     return _load_product(db, product.id)
 
 
 @router.patch("/products/{product_id}", response_model=AdminProductOut)
-def update_product(product_id: int, data: ProductUpdate, db: Session = Depends(get_db)):
+def update_product(
+    product_id: int,
+    data: ProductUpdate,
+    background: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
     product = _load_product(db, product_id)
     changes = data.model_dump(exclude_unset=True)
     if "brand_id" in changes and db.get(Brand, changes["brand_id"]) is None:
@@ -341,9 +358,12 @@ def update_product(product_id: int, data: ProductUpdate, db: Session = Depends(g
             raise HTTPException(422, "Категория не найдена")
     if "is_new" in changes:
         _mark_new(product, changes.pop("is_new"))
+    new_photo = "image_url" in changes and changes["image_url"] != product.image_url
     for k, v in changes.items():
         setattr(product, k, v)
     db.commit()
+    if new_photo:  # the decants' pictures show the bottle of the new photo
+        background.add_task(decant_composite.refresh_in_background, product_id)
     return _load_product(db, product_id)
 
 

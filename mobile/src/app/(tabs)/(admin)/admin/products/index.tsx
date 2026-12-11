@@ -4,10 +4,11 @@ import { useMemo, useState } from "react";
 import { FlatList, Pressable, RefreshControl, StyleSheet, Switch, View } from "react-native";
 import { Sheet } from "@/components/catalog";
 import { AdminScreen, Pill, SearchBox } from "@/components/admin/kit";
+import { CameraScanner, normalizeScan, type ScanResult } from "@/components/admin/scan";
 import { ProductImage } from "@/components/product";
 import { Button, Chip, EmptyState, ErrorState, Loader, Muted, Notice, Txt } from "@/components/ui";
 import type { AdminCategory, AdminProduct } from "@/lib/admin-types";
-import { errorText } from "@/lib/api";
+import { api, errorText } from "@/lib/api";
 import { fullName } from "@/lib/categories";
 import { XLSX, saveAndShare } from "@/lib/files";
 import { emptyDecantsNote, isEmptyDecant, tenge, volumeLabel } from "@/lib/format";
@@ -86,6 +87,8 @@ function Products() {
     category_id: params.category_id ?? "",
   });
   const [open, setOpen] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const [scanned, setScanned] = useState<ScanResult | null>(null);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const query = useMemo(
@@ -116,6 +119,31 @@ function Products() {
     (filters.stock_state ? 1 : 0) +
     TOGGLES.filter((t) => filters[t.key]).length;
 
+  /**
+   * A barcode read by the camera: the one product that has it opens; several stay in the list
+   * (the search shows the code); none is said on the camera screen, which stays open.
+   */
+  const findByCode = async (raw: string): Promise<ScanResult> => {
+    const code = normalizeScan(raw);
+    let found: { items: AdminProduct[]; total: number };
+    try {
+      found = await api("/admin/products", { query: { q: code, page_size: 2 } });
+    } catch (e) {
+      return { ok: false, title: errorText(e) };
+    }
+    if (found.total === 0) {
+      return { ok: false, title: "Товар не найден", detail: `Штрихкод ${code}` };
+    }
+    setScanning(false);
+    setQ(code);
+    if (found.total === 1) {
+      const p = found.items[0];
+      router.push({ pathname: "/admin/products/[id]", params: { id: p.id } });
+      return { ok: true, title: `${p.brand.name} ${p.name}` };
+    }
+    return { ok: true, title: `Найдено товаров: ${found.total}` };
+  };
+
   /** The products of the current search and filters, in the import format. */
   const exportList = async () => {
     setExporting(true);
@@ -138,12 +166,28 @@ function Products() {
   return (
     <View style={{ flex: 1 }}>
       <View style={{ padding: 16, paddingBottom: 8, gap: 8 }}>
-        <SearchBox
-          value={q}
-          onChange={setQ}
-          placeholder="Название, бренд, артикул, штрихкод"
-          testID="products-search"
-        />
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          <View style={{ flex: 1 }}>
+            <SearchBox
+              value={q}
+              onChange={setQ}
+              placeholder="Название, бренд, артикул, штрихкод"
+              testID="products-search"
+            />
+          </View>
+          <Pressable
+            testID="products-scan"
+            accessibilityRole="button"
+            accessibilityLabel="Найти товар по штрихкоду камерой"
+            onPress={() => {
+              setScanned(null);
+              setScanning(true);
+            }}
+            style={styles.scan}
+          >
+            <Ionicons name="barcode-outline" size={22} color={colors.white} />
+          </Pressable>
+        </View>
         <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
           <Button
             small
@@ -203,6 +247,21 @@ function Products() {
           )}
         />
       )}
+      <CameraScanner
+        visible={scanning}
+        title="Найти товар"
+        result={scanned}
+        onClose={() => setScanning(false)}
+        onCode={async (code) => {
+          const res = await findByCode(code);
+          setScanned(res);
+          return res;
+        }}
+        onAction={(a) => {
+          setScanning(false);
+          a.run();
+        }}
+      />
       {open && (
         <FiltersSheet
           value={filters}
@@ -425,6 +484,13 @@ function FiltersSheet({
 }
 
 const styles = StyleSheet.create({
+  scan: {
+    width: 48,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: radius.md,
+    backgroundColor: colors.ink,
+  },
   row: {
     flexDirection: "row",
     alignItems: "center",

@@ -40,6 +40,7 @@ export function CatalogView() {
       is_new: params.get("is_new") === "true" || undefined,
       on_sale: params.get("on_sale") === "true" || undefined,
       tester: params.get("tester") === "true" || undefined,
+      decant: params.get("decant") === "true" || undefined,
       top: params.get("top") === "true" || undefined,
       promotion_id: params.get("promotion_id") ?? undefined,
       category_id: params.get("category_id") ?? undefined,
@@ -109,6 +110,7 @@ export function CatalogView() {
     (query.is_new ? 1 : 0) +
     (query.on_sale ? 1 : 0) +
     (query.tester ? 1 : 0) +
+    (query.decant ? 1 : 0) +
     (query.top ? 1 : 0) +
     (query.promotion_id ? 1 : 0);
 
@@ -152,6 +154,8 @@ export function CatalogView() {
                       ? "Выбор Kyko"
                       : query.tester
                         ? "Тестеры"
+                        : query.decant
+                          ? "Распивы"
                         : query.top
                           ? "Ниша и люкс"
                       : "Каталог"}
@@ -253,7 +257,9 @@ export function CatalogView() {
           <div
             className={`grid grid-cols-2 gap-4 md:grid-cols-3 ${products.loading ? "opacity-60" : ""}`}
           >
-            {products.data?.items.map((p) => <ProductCard key={p.id} product={p} />)}
+            {products.data?.items.map((p) => (
+              <ProductCard key={p.id} product={p} decant={!!query.decant} />
+            ))}
           </div>
           {products.data && (
             <Pagination
@@ -315,6 +321,7 @@ function FilterPanel({
     is_new?: boolean;
     on_sale?: boolean;
     tester?: boolean;
+    decant?: boolean;
     top?: boolean;
   };
   toggle: (key: string, value: string) => void;
@@ -339,7 +346,7 @@ function FilterPanel({
     });
   };
 
-  const flag = (key: "is_new" | "on_sale" | "tester" | "top") =>
+  const flag = (key: "is_new" | "on_sale" | "tester" | "decant" | "top") =>
     update((p) => (p.get(key) === "true" ? p.delete(key) : p.set(key, "true")));
 
   return (
@@ -353,6 +360,9 @@ function FilterPanel({
         </Check>
         <Check checked={!!query.tester} onChange={() => flag("tester")}>
           Тестеры
+        </Check>
+        <Check checked={!!query.decant} onChange={() => flag("decant")}>
+          Распивы
         </Check>
         <Check checked={!!query.top} onChange={() => flag("top")}>
           Ниша и люкс
@@ -456,6 +466,7 @@ function FilterPanel({
                   "is_new",
                   "on_sale",
                   "tester",
+                  "decant",
                   "top",
                   "promotion_id",
                 ].forEach((k) => p.delete(k)),

@@ -23,6 +23,8 @@ from app.models import Product, ProductVariant
 
 URL_PREFIX = "/decants/"
 EXTENSION = ".webp"
+# The name services/decant_composite.py gives the pictures it draws.
+DRAWN = "/auto-"
 
 
 class DecantsUnavailable(RuntimeError):
@@ -36,7 +38,7 @@ class Plan:
     volume_ml: int
     current: str | None
     target: str | None
-    action: str  # set | unchanged | keep-custom | no-image
+    action: str  # set | unchanged | keep-custom | keep-drawn | no-image
     source: str = "generic"  # generic | composite
 
 
@@ -63,6 +65,11 @@ def load_manifest(path: Path) -> dict[int, dict[int, str]]:
         for pid, entry in raw.items()
         if entry.get("status") == "ok" and entry.get("urls")
     }
+
+
+def drawn(url: str | None) -> bool:
+    """A product's own picture drawn by the server: decants/<product id>/auto-<hash>-<ml>.webp."""
+    return bool(url) and DRAWN in url
 
 
 def _ours(url: str | None) -> bool:
@@ -96,7 +103,11 @@ def plan(
         own = (composites or {}).get(v.product_id, {}).get(v.volume_ml)
         source = "composite" if own else "generic"
         target = own or url_for(v.volume_ml)
-        if not own and not (directory / f"{v.volume_ml}{EXTENSION}").is_file():
+        if not own and drawn(v.photo_url) and not force:
+            # The server already drew this product's own picture (services/decant_composite.py)
+            # and there is no VPS composite to put instead: the generic one would be a step back.
+            action = "keep-drawn"
+        elif not own and not (directory / f"{v.volume_ml}{EXTENSION}").is_file():
             action, target = "no-image", None
         elif v.photo_url == target:
             action = "unchanged"

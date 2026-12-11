@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ProductImage } from "@/components/ui";
-import type { Slide } from "@/lib/gallery";
+import { DECANT_ZOOM, type Slide } from "@/lib/gallery";
 
 /**
  * Sideways photos with dots. `index` is the slide the page wants shown (the selected size): when
@@ -50,8 +50,15 @@ export function ProductGallery({
           className="flex h-full snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {slides.map((s, i) => (
-            <div key={s.key} className="h-full w-full shrink-0 snap-center p-6" data-slide={i}>
-              <div className="h-full w-full mix-blend-multiply">
+            <div
+              key={s.key}
+              className={`h-full w-full shrink-0 snap-center ${s.zoom ? "overflow-hidden" : "p-6"}`}
+              data-slide={i}
+            >
+              <div
+                className="h-full w-full mix-blend-multiply"
+                style={s.zoom ? { transform: `scale(${DECANT_ZOOM})` } : undefined}
+              >
                 <ProductImage
                   src={s.src}
                   alt={s.alt}

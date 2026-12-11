@@ -3,6 +3,7 @@ import {
   HomeBudget,
   HomeChoice,
   HomeConsult,
+  HomeDecants,
   HomeHits,
   HomePromotions,
   HomeRecent,
@@ -23,6 +24,7 @@ export default function Home() {
       <HomeStart />
       <HomeHits />
       <HomeTesters />
+      <HomeDecants />
       <HomeChoice />
       <HomeBudget />
       <HomeConsult />

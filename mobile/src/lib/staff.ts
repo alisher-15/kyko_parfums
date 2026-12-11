@@ -45,6 +45,7 @@ export interface AdminSection {
     | "/admin/receipts"
     | "/admin/counts"
     | "/admin/products"
+    | "/admin/products/decants"
     | "/admin/categories"
     | "/admin/promotions"
     | "/admin/home"
@@ -136,6 +137,14 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     title: "Товары",
     hint: "Цены, объёмы, фото",
     icon: "pricetag-outline",
+    area: null,
+    group: "catalog",
+  },
+  {
+    href: "/admin/products/decants",
+    title: "Цены распивов",
+    hint: "Цена за мл для распивов",
+    icon: "water-outline",
     area: null,
     group: "catalog",
   },

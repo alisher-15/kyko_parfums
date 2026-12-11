@@ -117,7 +117,8 @@ function fromItem(i: VariantSearchItem, barcodes: string[] | null): SummaryVolum
  * A cashier's or the warehouse's summary of the volume `shownId`: the scanned one (`scanned`, read
  * by `code`) or another volume of its product that the till's search found (`siblings`, any
  * product's: only this one's are kept; a fresher copy of the scanned one wins too). No cost, no
- * markups, no suppliers; the barcode is known only for the scanned volume.
+ * markups, no suppliers; the barcode is known only for the scanned volume (the code read, unless
+ * it was the SKU).
  */
 export function fromSearchItems(
   scanned: VariantSearchItem,
@@ -131,8 +132,10 @@ export function fromSearchItems(
   }
   if (!mine.has(scanned.variant_id)) mine.set(scanned.variant_id, scanned);
   const item = mine.get(shownId) ?? mine.get(scanned.variant_id)!;
+  // The lookup reads an SKU too: a code that is the volume's SKU is no barcode of it.
+  const read = code && code.toLowerCase() !== (scanned.sku ?? "").toLowerCase() ? code : "";
   const barcodes = (i: VariantSearchItem) =>
-    i.variant_id === scanned.variant_id && code ? [code] : null;
+    i.variant_id === scanned.variant_id && read ? [read] : null;
   return {
     productId: item.product_id,
     brand: item.brand_name,

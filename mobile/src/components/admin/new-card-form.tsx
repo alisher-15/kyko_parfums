@@ -32,6 +32,7 @@ export function NewCardForm({
   onCancel,
   onLink,
   suggestion,
+  fromScan = false,
 }: {
   line: string;
   barcode: string | null;
@@ -41,6 +42,8 @@ export function NewCardForm({
   onLink?: (variantId: number) => Promise<void> | void;
   /** Already asked for by «Подобрать для всех»: not asked again. */
   suggestion?: CardSuggestion | null;
+  /** Opened for a scanned code no volume carries («Скан»), not for a price list line. */
+  fromScan?: boolean;
 }) {
   const draft = useQuery({
     queryKey: ["/admin/cards/draft", line, barcode],
@@ -58,6 +61,7 @@ export function NewCardForm({
       onCancel={onCancel}
       onLink={onLink}
       preloaded={suggestion ?? null}
+      fromScan={fromScan}
     />
   );
 }
@@ -70,8 +74,10 @@ function Form({
   onCancel,
   onLink,
   preloaded,
+  fromScan,
 }: {
   preloaded: CardSuggestion | null;
+  fromScan: boolean;
   draft: CardDraft;
   line: string;
   supplierId: number | null;
@@ -186,7 +192,9 @@ function Form({
         padding: 12,
       }}
     >
-      <Txt style={{ fontFamily: fonts.sansSemi }}>Новая карточка из строки прайса</Txt>
+      <Txt style={{ fontFamily: fonts.sansSemi }}>
+        {fromScan ? "Новая карточка со штрихкодом" : "Новая карточка из строки прайса"}
+      </Txt>
       {draft.variant_id != null && (
         <Notice tone="warn">
           Такой товар уже есть: {draft.variant_label}. Второй создавать не нужно.
@@ -224,7 +232,10 @@ function Form({
           {draft.similar
             .map((s) => `• ${s.label}${s.volumes.length ? ` (${s.volumes.join(", ")})` : ""}`)
             .join("\n")}
-          {"\n"}Если это он, закройте форму и нажмите «Привязать».
+          {"\n"}
+          {fromScan
+            ? "Если это он, добавьте штрихкод в его карточке в «Товарах»."
+            : "Если это он, закройте форму и нажмите «Привязать»."}
         </Notice>
       )}
       {wanted && (

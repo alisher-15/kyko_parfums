@@ -123,6 +123,12 @@ test("a cashier taps another volume; a hidden scanned volume stays listed", () =
   assert.equal(fromSearchItems(scanned, "x", [], 5).volume.id, 1);
 });
 
+test("a scanned SKU is shown as the SKU, not as a barcode", () => {
+  const d = fromSearchItems(item(1, { sku: "KY-50" }), "ky-50", []);
+  assert.equal(d.volume.sku, "KY-50");
+  assert.equal(d.volume.barcodes, null);
+});
+
 test("on the site: shown volume and product, with a price", () => {
   const d = fromSearchItems(item(1), "", []);
   assert.equal(onSale(d, d.volume), true);

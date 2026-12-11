@@ -1,5 +1,5 @@
 import { router, useFocusEffect } from "expo-router";
-import { type ReactNode, useCallback, useState } from "react";
+import { type ReactNode, useCallback, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { NewCardForm } from "@/components/admin/new-card-form";
 import { ProductSummary } from "@/components/admin/product-summary";
@@ -16,26 +16,33 @@ import {
 } from "@/components/ui";
 import type {
   AdminProduct,
-  NewCardResult,
+  AdminVariant,
   VariantSearchItem,
   VariantSupplierPrice,
 } from "@/lib/admin-types";
-import { errorText } from "@/lib/api";
+import { api, errorText } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useApi } from "@/lib/queries";
 import { findScanned, findScannedVolume } from "@/lib/scan-summary";
 import { isStaff } from "@/lib/staff";
 import { fromAdminProduct, fromSearchItems, volumesQuery } from "@/lib/summary-model";
 
+/** `Omit` over each member of a union, so `show()` still takes one kind with its own fields. */
+type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+
 /** What the tab shows under the camera: the last scan's summary, or a new card for its code. */
-type Shown =
-  /** The owner's summary: the product card's data, the cost and the suppliers too. */
-  | { kind: "owner"; productId: number; variantId: number }
-  /** A cashier's or the warehouse's summary: the till's lookups, without the cost. */
+type Shown = (
+  | /** The owner's summary: the product card's data, the cost and the suppliers too. */
+    { kind: "owner"; productId: number; variantId: number }
+    /** A cashier's or the warehouse's summary: the till's lookups, without the cost. */
   | { kind: "staff"; item: VariantSearchItem; code: string }
   /** A code no volume carries: the owner makes its card here. */
   | { kind: "new"; code: string }
-  | null;
+) & {
+  /** Which scan showed it: each scan starts afresh (a new card form, fresh stock), even the
+   * same code again. */
+  seq: number;
+};
 
 /**
  * «Скан», the staff's tab (owner, cashier, warehouse; customers never see it): one tap opens the
@@ -61,14 +68,25 @@ function Scanner({ owner }: { owner: boolean }) {
   const inset = useTabBarInset();
   const [scanning, setScanning] = useState(false);
   const [scanned, setScanned] = useState<ScanResult | null>(null);
-  const [shown, setShown] = useState<Shown>(null);
+  const [shown, setShown] = useState<Shown | null>(null);
+  const seq = useRef(0);
+  const show = (next: DistributiveOmit<Shown, "seq">) => {
+    seq.current += 1;
+    setShown({ ...next, seq: seq.current } as Shown);
+  };
 
   const scan = useCallback(() => {
     setScanned(null);
     setScanning(true);
   }, []);
-  // One tap: the camera opens whenever the tab is opened.
-  useFocusEffect(scan);
+  // One tap: the camera opens whenever the tab is opened, and closes when another screen comes
+  // over the tab (a notification opening an order), never left running on top of it.
+  useFocusEffect(
+    useCallback(() => {
+      scan();
+      return () => setScanning(false);
+    }, [scan]),
+  );
 
   const notFound = (code: string): ScanResult =>
     owner
@@ -76,7 +94,7 @@ function Scanner({ owner }: { owner: boolean }) {
           ok: false,
           title: "Товар не найден",
           detail: `Штрихкод ${code}`,
-          action: { label: "Завести товар", run: () => setShown({ kind: "new", code }) },
+          action: { label: "Завести товар", run: () => show({ kind: "new", code }) },
         }
       : {
           ok: false,
@@ -91,7 +109,7 @@ function Scanner({ owner }: { owner: boolean }) {
         const item = await findScannedVolume(code);
         if (!item) return notFound(code);
         setScanning(false);
-        setShown({ kind: "staff", item, code });
+        show({ kind: "staff", item, code });
         return { ok: true, title: `${item.brand_name} ${item.product_name}` };
       }
       const hit = await findScanned(code);
@@ -109,7 +127,7 @@ function Scanner({ owner }: { owner: boolean }) {
       }
       setScanning(false);
       if (hit.kind === "variant") {
-        setShown({ kind: "owner", productId: hit.productId, variantId: hit.variantId });
+        show({ kind: "owner", productId: hit.productId, variantId: hit.variantId });
       } else {
         router.push({ pathname: "/admin/products/[id]", params: { id: hit.productId } });
       }
@@ -142,7 +160,7 @@ function Scanner({ owner }: { owner: boolean }) {
         />
       ) : shown.kind === "owner" ? (
         <OwnerSummary
-          key={shown.productId}
+          key={shown.seq}
           productId={shown.productId}
           variantId={shown.variantId}
           inset={inset}
@@ -151,21 +169,15 @@ function Scanner({ owner }: { owner: boolean }) {
           {again}
         </OwnerSummary>
       ) : shown.kind === "staff" ? (
-        <StaffSummary
-          key={`${shown.item.variant_id}-${shown.code}`}
-          item={shown.item}
-          code={shown.code}
-          inset={inset}
-        >
+        <StaffSummary key={shown.seq} item={shown.item} code={shown.code} inset={inset}>
           {again}
         </StaffSummary>
       ) : (
         <NewCard
+          key={shown.seq}
           code={shown.code}
           inset={inset}
-          onCreated={(made) =>
-            setShown({ kind: "owner", productId: made.product_id, variantId: made.variant_id })
-          }
+          onDone={(productId, variantId) => show({ kind: "owner", productId, variantId })}
           onCancel={() => setShown(null)}
         />
       )}
@@ -247,14 +259,24 @@ function StaffSummary({
   children: ReactNode;
 }) {
   const [shownId, setShownId] = useState(item.variant_id);
+  // The scanned volume read again on refresh: the till's search leaves hidden volumes out.
+  const scanned = useApi<VariantSearchItem>(
+    `/admin/barcodes/${encodeURIComponent(code)}`,
+    undefined,
+    { initialData: item },
+  );
   const volumes = useApi<VariantSearchItem[]>("/admin/store/variants", volumesQuery(item));
+  const fresh = scanned.data?.variant_id === item.variant_id ? scanned.data : item;
   return (
     <ProductSummary
-      data={fromSearchItems(item, code, volumes.data ?? [], shownId)}
+      data={fromSearchItems(fresh, code, volumes.data ?? [], shownId)}
       onPickVolume={setShownId}
       bottomInset={inset}
-      refreshing={volumes.isRefetching}
-      onRefresh={() => void volumes.refetch()}
+      refreshing={scanned.isRefetching || volumes.isRefetching}
+      onRefresh={() => {
+        void scanned.refetch();
+        void volumes.refetch();
+      }}
     >
       {children}
     </ProductSummary>
@@ -269,12 +291,13 @@ function StaffSummary({
 function NewCard({
   code,
   inset,
-  onCreated,
+  onDone,
   onCancel,
 }: {
   code: string;
   inset: number;
-  onCreated: (made: NewCardResult) => void;
+  /** The card made, or the code attached to a volume the shop already has: its summary. */
+  onDone: (productId: number, variantId: number) => void;
   onCancel: () => void;
 }) {
   const [text, setText] = useState("");
@@ -311,8 +334,16 @@ function NewCard({
             line={line}
             barcode={code}
             supplierId={null}
-            onCreated={onCreated}
+            fromScan
+            onCreated={(made) => onDone(made.product_id, made.variant_id)}
             onCancel={onCancel}
+            // The shop already has the volume the box names: the code becomes its barcode.
+            onLink={async (variantId) => {
+              const v = await api<AdminVariant>(`/admin/variants/${variantId}/barcodes`, {
+                body: { code },
+              });
+              onDone(v.product_id, v.id);
+            }}
           />
         )}
       </ScrollView>

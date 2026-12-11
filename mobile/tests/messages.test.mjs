@@ -1,4 +1,4 @@
-// Unit tests of the app's plain logic, run with Node's own test runner (`npm test`): Node strips
+// Unit tests of the app's plain logic, run with Node's own test runner (`node --test tests/*.test.mjs`): Node strips
 // the types of the .ts files it imports, so these files must not import React Native.
 import assert from "node:assert/strict";
 import { test } from "node:test";

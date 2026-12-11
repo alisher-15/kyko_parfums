@@ -120,8 +120,9 @@ function Products() {
     TOGGLES.filter((t) => filters[t.key]).length;
 
   /**
-   * A barcode read by the camera: the one product that has it opens; several stay in the list
-   * (the search shows the code); none is said on the camera screen, which stays open.
+   * A barcode read by the camera: the one product that has it opens (the list keeps its search);
+   * several stay in the list (the search shows the code); none is said on the camera screen,
+   * which stays open. The site's products page does the same.
    */
   const findByCode = async (raw: string): Promise<ScanResult> => {
     const code = normalizeScan(raw);
@@ -135,12 +136,12 @@ function Products() {
       return { ok: false, title: "Товар не найден", detail: `Штрихкод ${code}` };
     }
     setScanning(false);
-    setQ(code);
     if (found.total === 1) {
       const p = found.items[0];
       router.push({ pathname: "/admin/products/[id]", params: { id: p.id } });
       return { ok: true, title: `${p.brand.name} ${p.name}` };
     }
+    setQ(code);
     return { ok: true, title: `Найдено товаров: ${found.total}` };
   };
 

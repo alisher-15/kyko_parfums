@@ -479,8 +479,10 @@ def create_card(
     except HTTPException:
         db.rollback()
         raise
-    # A new perfume's decants (or an old card that just got its photo) show its bottle.
-    background.add_task(decant_composite.refresh_in_background, made.product_id)
+    # A new perfume's decants (or an old card that just got its photo) show its bottle. A volume
+    # added to a product whose photo stays draws nothing: that would redraw a VPS composite.
+    if made.product_created or made.photo_set:
+        background.add_task(decant_composite.refresh_in_background, made.product_id)
     return NewCardOut(
         product_id=made.product_id,
         variant_id=made.variant_id,

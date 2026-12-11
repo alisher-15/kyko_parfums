@@ -18,10 +18,11 @@ from functools import cache
 from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
+from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.db import SessionLocal
-from app.models import CategoryKind, Product
+from app.models import CategoryKind, Product, ProductVariant
 from app.services import creatives, decant_images, storage
 
 log = logging.getLogger(__name__)
@@ -501,8 +502,10 @@ def replaceable(url: str | None) -> bool:
 
 def refresh(db: Session, product_id: int) -> int:
     """Draw the product's decants with its own bottle and point them at the pictures. Only decants
-    whose photo is `replaceable` change; a product with no usable photo keeps what it has.
-    Returns how many decants changed; the caller commits."""
+    whose photo is `replaceable` change. A product whose photo was taken away, or is not a lone
+    bottle on white, gets the generic pictures back (no picture of its old bottle stays); a photo
+    that can't be read just now keeps what it has. Returns how many decants changed; the caller
+    commits."""
     product = db.get(Product, product_id, options=[selectinload(Product.variants)])
     if product is None or product.kind != CategoryKind.perfume:
         return 0
@@ -510,26 +513,64 @@ def refresh(db: Session, product_id: int) -> int:
     targets = [v for v in decants if replaceable(v.photo_url)]
     if not targets:
         return 0
-    photo = creatives.load_photo(product.image_url)
+    image_url = product.image_url
+    photo = creatives.load_photo(image_url)
+    if image_url and photo is None:
+        return 0  # unreadable for now (the bucket, the network): keep what it has
     if photo is None or bottle_problem(photo):
-        return 0
+        # Only a picture of a bottle goes back to the generic one; none or the generic stays.
+        generic = {
+            v.volume_ml: decant_images.url_for(v.volume_ml)
+            for v in targets
+            if v.photo_url and v.photo_url != decant_images.url_for(v.volume_ml)
+        }
+        return _write(db, product_id, image_url, targets, generic) if generic else 0
     sizes = sorted({v.volume_ml for v in decants})
     digest = hashlib.sha256(
         photo.tobytes() + VERSION.encode() + ",".join(map(str, sizes)).encode()
     ).hexdigest()[:10]
+
+    def key(ml: int) -> str:
+        return f"decants/{product_id}{decant_images.DRAWN}{digest}-{ml}.webp"
+
     urls: dict[int, str] = {}
+    for ml in sorted(
+        {v.volume_ml for v in targets if not (v.photo_url or "").endswith(key(v.volume_ml))}
+    ):
+        out = io.BytesIO()
+        render(sizes, ml, photo).save(out, "WEBP", quality=82, method=6)
+        urls[ml] = storage.save(key(ml), out.getvalue(), "image/webp")
+    if not urls:
+        return 0
+    return _write(db, product_id, image_url, targets, urls)
+
+
+def _write(
+    db: Session, product_id: int, image_url: str | None, targets: list, urls: dict[int, str]
+) -> int:
+    """Point the decants at `urls` (by volume). Drawing takes seconds: the owner may have set a
+    decant's photo by hand, or the product's photo, meanwhile, so both are read again under a lock
+    and neither is written over. The volumes are locked before the product, in id order, as the
+    importer locks every volume before it writes products; FOR NO KEY UPDATE
+    (`key_share`) is the lock an UPDATE takes, so the foreign-key checks of rows inserted for this
+    product or its volumes (an order's stock movements, a new volume) never wait on it."""
+    locked = db.scalars(
+        select(ProductVariant)
+        .where(ProductVariant.id.in_([v.id for v in targets]))
+        .order_by(ProductVariant.id)
+        .with_for_update(key_share=True)
+        .execution_options(populate_existing=True)
+    ).all()
+    current = db.scalar(
+        select(Product.image_url).where(Product.id == product_id).with_for_update(key_share=True)
+    )
+    if current != image_url:
+        return 0  # the new photo's own refresh draws it
     changed = 0
-    for v in targets:
-        key = f"decants/{product.id}{decant_images.DRAWN}{digest}-{v.volume_ml}.webp"
-        if v.photo_url and v.photo_url.endswith(key):
-            continue
-        if v.volume_ml not in urls:
-            picture = render(sizes, v.volume_ml, photo)
-            out = io.BytesIO()
-            picture.save(out, "WEBP", quality=82, method=6)
-            urls[v.volume_ml] = storage.save(key, out.getvalue(), "image/webp")
-        v.photo_url = urls[v.volume_ml]
-        changed += 1
+    for v in locked:
+        if v.volume_ml in urls and replaceable(v.photo_url) and v.photo_url != urls[v.volume_ml]:
+            v.photo_url = urls[v.volume_ml]
+            changed += 1
     return changed
 
 

@@ -279,6 +279,8 @@ class Created:
     product_created: bool
     brand_created: bool
     label: str
+    # The card gave the product its photo (a new product's, or an old one that had none).
+    photo_set: bool = False
 
 
 def create(
@@ -352,6 +354,7 @@ def create(
         decants.add_missing_to_new(product, kind)
         db.add(product)
         db.flush()
+    had_photo = bool(product.image_url)
     _fill(product, card)
     variant = ProductVariant(
         product_id=product.id,
@@ -384,6 +387,7 @@ def create(
         brand_created=brand_created,
         label=f"{variant_label}, "
         + (volume_label(variant.volume_ml, variant.is_tester, variant.option) or "вариант"),
+        photo_set=not had_photo and bool(product.image_url),
     )
 
 

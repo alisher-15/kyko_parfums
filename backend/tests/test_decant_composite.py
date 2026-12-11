@@ -10,8 +10,9 @@ import pytest
 from PIL import Image, ImageDraw
 
 from app.config import get_settings
-from app.models import Brand, UserRole
-from app.services import categories, decant_composite
+from app.db import SessionLocal
+from app.models import Brand, Product, ProductVariant, UserRole
+from app.services import categories, decant_composite, supplier_products
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "decant_images.py"
 
@@ -175,3 +176,132 @@ def test_a_product_that_is_gone_or_not_a_perfume_is_left_alone(client, auth, db,
     assert decant_composite.refresh(db, 12345) == 0  # no such product (a card taken back)
     pid, _ = create(client, auth, db, "/media/products/bottle.png", section="Аксессуары")
     assert decant_composite.refresh(db, pid) == 0
+
+
+def test_a_hand_set_photo_or_a_new_bottle_meanwhile_is_kept(client, auth, db, media, monkeypatch):
+    """Drawing takes seconds: what the owner saved meanwhile wins over the drawing."""
+    pid, h = create(client, auth, db)  # no photo yet: the generic pictures
+    product = db.get(Product, pid)
+    product.image_url = "/media/products/bottle.png"
+    db.commit()
+    three = next(v.id for v in product.variants if v.is_decant and v.volume_ml == 3)
+    own = "/media/products/my-decant.jpg"
+    draw = decant_composite.render
+
+    def owner_saves_meanwhile(*args, **kwargs):
+        with SessionLocal() as other:
+            other.get(ProductVariant, three).photo_url = own
+            other.commit()
+        return draw(*args, **kwargs)
+
+    monkeypatch.setattr(decant_composite, "render", owner_saves_meanwhile)
+    assert decant_composite.refresh(db, pid) == 2
+    db.commit()
+    photos = decant_photos(client, pid, h)
+    assert photos[3] == own and photos[5].startswith(f"/media/decants/{pid}/auto-")
+
+    def new_photo_meanwhile(*args, **kwargs):
+        with SessionLocal() as other:
+            other.get(Product, pid).image_url = "/media/products/other.png"
+            other.commit()
+        return draw(*args, **kwargs)
+
+    db.expire_all()
+    for v in db.get(Product, pid).variants:
+        if v.is_decant and v.volume_ml != 3:
+            v.photo_url = f"/decants/{v.volume_ml}.webp"
+    db.commit()
+    monkeypatch.setattr(decant_composite, "render", new_photo_meanwhile)
+    # The old bottle is not written: the new photo's own refresh draws the new one.
+    assert decant_composite.refresh(db, pid) == 0
+    db.commit()
+    assert decant_photos(client, pid, h)[5] == "/decants/5.webp"
+
+
+def test_a_supplier_card_redraws_only_a_new_product_or_a_new_photo(
+    client, auth, db, media, monkeypatch
+):
+    """A volume added to a product the site has must not redraw a VPS composite of its decants."""
+    drawn = []
+    monkeypatch.setattr(decant_composite, "refresh_in_background", drawn.append)
+    h = auth(UserRole.admin)
+    card = {"brand": "Creed", "name": "Aventus", "type": "EDP", "retail_price": 60000}
+    made = client.post("/api/admin/cards", json={**card, "volume_ml": 100}, headers=h).json()
+    assert made["product_created"] and drawn == [made["product_id"]]
+    pid = made["product_id"]
+    product = db.get(Product, pid)
+    product.image_url = "/media/products/bottle.png"
+    vps = f"https://pub.example.r2.dev/decants/{pid}/ab12cd34-5.webp"
+    next(v for v in product.variants if v.is_decant and v.volume_ml == 5).photo_url = vps
+    db.commit()
+
+    r = client.post("/api/admin/cards", json={**card, "volume_ml": 50}, headers=h)
+    assert r.status_code == 201, r.text
+    assert not r.json()["product_created"] and drawn == [pid]  # nothing new drawn
+
+    # The service says when a card gave an existing product its photo.
+    product.image_url = None
+    db.commit()
+    made = supplier_products.create(
+        db,
+        None,
+        None,
+        supplier_products.NewCard(
+            brand="Creed",
+            name="Aventus",
+            type="EDP",
+            volume_ml=30,
+            image_url="/media/products/other.png",
+        ),
+        None,
+    )
+    assert made.photo_set and not made.product_created
+    made = supplier_products.create(
+        db,
+        None,
+        None,
+        supplier_products.NewCard(
+            brand="Creed",
+            name="Aventus",
+            type="EDP",
+            volume_ml=10,
+            image_url="/media/products/bottle.png",
+        ),
+        None,
+    )
+    assert not made.photo_set  # the photo it had stays (only empty fields are filled)
+
+
+def test_a_photo_taken_away_or_unusable_brings_the_generic_pictures_back(
+    client, auth, db, media, monkeypatch
+):
+    """No decant keeps showing a bottle the product no longer has; a hand-set photo stays, and a
+    photo that can't be read just now (the bucket is down) changes nothing."""
+    pid, h = create(client, auth, db, "/media/products/bottle.png")
+    product = client.get(f"/api/admin/products/{pid}", headers=h).json()
+    three = next(v for v in product["variants"] if v["is_decant"] and v["volume_ml"] == 3)
+    own = "/media/products/my-decant.jpg"
+    client.patch(f"/api/admin/variants/{three['id']}", json={"photo_url": own}, headers=h)
+    assert decant_photos(client, pid, h)[5].startswith(f"/media/decants/{pid}/auto-")
+
+    with monkeypatch.context() as m:
+        m.setattr(decant_composite.creatives, "load_photo", lambda url: None)
+        assert decant_composite.refresh(db, pid) == 0  # the same photo, unreadable for now
+    assert decant_photos(client, pid, h)[5].startswith(f"/media/decants/{pid}/auto-")
+
+    res = client.patch(f"/api/admin/products/{pid}", json={"image_url": None}, headers=h)
+    assert res.status_code == 200, res.text
+    assert decant_photos(client, pid, h) == {3: own, 5: "/decants/5.webp", 10: "/decants/10.webp"}
+
+    # A VPS composite of the old bottle goes too when the new photo is not a lone bottle.
+    vps = f"https://pub.example.r2.dev/decants/{pid}/ab12cd34-5.webp"
+    db.expire_all()
+    next(
+        v for v in db.get(Product, pid).variants if v.is_decant and v.volume_ml == 5
+    ).photo_url = vps
+    db.commit()
+    res = client.patch(
+        f"/api/admin/products/{pid}", json={"image_url": "/media/products/dark.png"}, headers=h
+    )
+    assert res.status_code == 200, res.text
+    assert decant_photos(client, pid, h)[5] == "/decants/5.webp"

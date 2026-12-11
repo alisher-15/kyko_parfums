@@ -10,6 +10,7 @@ import { ErrorBox, Pagination, ProductImage, Spinner } from "@/components/ui";
 import { api, downloadFile } from "@/lib/api";
 import { GENDER_LABELS, emptyDecantsNote, isEmptyDecant, money, volumeLabel } from "@/lib/format";
 import { PRODUCTS_LIST, rememberProductsList } from "@/lib/products-list";
+import { normalizeScan } from "@/lib/scan-code";
 import { categoryOptions, fullName } from "@/lib/categories";
 import type { AdminCategory, AdminProduct, Brand, Page } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
@@ -433,7 +434,7 @@ function SearchForm({
   const [camera, setCamera] = useState(false);
 
   const findByCode = async (raw: string): Promise<ScanResult> => {
-    const code = raw.replace(/\s+/g, "");
+    const code = normalizeScan(raw);
     let found: Page<AdminProduct>;
     try {
       found = await api<Page<AdminProduct>>("/admin/products", { query: { q: code, page_size: 2 } });
@@ -452,34 +453,34 @@ function SearchForm({
 
   return (
     <>
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        onSearch(q.trim());
-      }}
-      className="flex flex-1 gap-2"
-    >
-      <input
-        className="input min-w-48"
-        type="search"
-        aria-label="Поиск товара"
-        placeholder="Название, бренд, артикул, штрихкод"
-        value={q}
-        onChange={(e) => setQ(e.target.value)}
-      />
-      <button className="btn btn-outline btn-sm">Найти</button>
-      <button type="button" className="btn btn-outline btn-sm" onClick={() => setCamera(true)}>
-        Камера
-      </button>
-    </form>
-    {camera && (
-      <CameraScanner
-        title="Найти товар"
-        single
-        onScan={findByCode}
-        onClose={() => setCamera(false)}
-      />
-    )}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          onSearch(q.trim());
+        }}
+        className="flex flex-1 gap-2"
+      >
+        <input
+          className="input min-w-48"
+          type="search"
+          aria-label="Поиск товара"
+          placeholder="Название, бренд, артикул, штрихкод"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+        />
+        <button className="btn btn-outline btn-sm">Найти</button>
+        <button type="button" className="btn btn-outline btn-sm" onClick={() => setCamera(true)}>
+          Камера
+        </button>
+      </form>
+      {camera && (
+        <CameraScanner
+          title="Найти товар"
+          single
+          onScan={findByCode}
+          onClose={() => setCamera(false)}
+        />
+      )}
     </>
   );
 }

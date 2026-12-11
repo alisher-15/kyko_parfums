@@ -593,11 +593,25 @@ def filters(
 
     disc = promotions.discounts()
     price = promotions.price_expr(max_tier_for_role(user.role if user else None), disc.c.discount)
-    pmin, pmax = db.execute(
-        select(func.min(price), func.max(price))
-        .join(Product, Product.id == ProductVariant.product_id)
+    # The list's rule (list_products): the bottles' and testers' prices, and a decant's only for a
+    # product sold just in decants, so the slider holds every product the price filter can find.
+    listed = ~ProductVariant.is_decant
+    per_product = (
+        select(
+            ProductVariant.product_id.label("product_id"),
+            func.coalesce(func.min(price).filter(listed), func.min(price)).label("lo"),
+            func.coalesce(func.max(price).filter(listed), func.max(price)).label("hi"),
+        )
         .outerjoin(disc, disc.c.product_id == ProductVariant.product_id)
-        .where(active, decants.customer_visible(db), ~ProductVariant.is_decant)
+        .where(decants.customer_visible(db))
+        .group_by(ProductVariant.product_id)
+        .subquery()
+    )
+    pmin, pmax = db.execute(
+        select(func.min(per_product.c.lo), func.max(per_product.c.hi))
+        .select_from(per_product)
+        .join(Product, Product.id == per_product.c.product_id)
+        .where(active)
     ).one()
 
     return FiltersOut(

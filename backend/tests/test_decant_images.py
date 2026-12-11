@@ -140,3 +140,14 @@ def test_a_picture_the_server_drew_is_kept_until_the_vps_has_one(db, product, pi
     assert plans[5].action == "set" and plans[5].target == vps[product.id][5]
     forced = decants.plan(db, directory=pictures, flag=FLAG, force=True)
     assert {p.volume_ml: p.action for p in forced}[5] == "set"
+    # --force with the VPS composite: the composite, not the generic picture.
+    forced = {
+        p.volume_ml: p
+        for p in decants.plan(db, directory=pictures, flag=FLAG, composites=vps, force=True)
+    }
+    assert forced[5].action == "set" and forced[5].target == vps[product.id][5]
+    # Once attached, the VPS composite stays: the plan says unchanged.
+    by_vol[5].photo_url = vps[product.id][5]
+    db.commit()
+    again = decants.plan(db, directory=pictures, flag=FLAG, composites=vps)
+    assert {p.volume_ml: p.action for p in again}[5] == "unchanged"

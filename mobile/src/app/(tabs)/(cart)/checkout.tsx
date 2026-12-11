@@ -3,8 +3,6 @@ import { router } from "expo-router";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 import {
   AccessibilityInfo,
-  KeyboardAvoidingView,
-  Platform,
   ScrollView,
   StyleSheet,
   View,
@@ -16,11 +14,12 @@ import {
   Card,
   EmptyState,
   Field,
+  KeyboardAvoid,
   Loader,
   Muted,
   Notice,
-  Title,
   noticeTones,
+  Title,
   Txt,
 } from "@/components/ui";
 import { orderOrigin } from "@/lib/analytics";
@@ -211,10 +210,7 @@ export default function CheckoutScreen() {
   };
 
   return (
-    <KeyboardAvoidingView
-      style={{ flex: 1 }}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-    >
+    <KeyboardAvoid>
       <ScrollView
         ref={scroll}
         contentContainerStyle={{ padding: 16, gap: 16 }}
@@ -392,7 +388,7 @@ export default function CheckoutScreen() {
           </Muted>
         )}
       </View>
-    </KeyboardAvoidingView>
+    </KeyboardAvoid>
   );
 }
 

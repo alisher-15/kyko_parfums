@@ -213,6 +213,9 @@ export default function CartScreen() {
             </Txt>
           </View>
           <TengeNote total={q?.total} />
+          <Muted style={{ fontSize: 12 }}>
+            Оплата по факту или переводом после подтверждения менеджером.
+          </Muted>
         </Card>
       </ScrollView>
 

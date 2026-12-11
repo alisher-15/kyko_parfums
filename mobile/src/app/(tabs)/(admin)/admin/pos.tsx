@@ -2,16 +2,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  TextInput,
-  View,
-} from "react-native";
+import { Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from "react-native";
 import {
   AdminScreen,
   Block,
@@ -23,7 +14,7 @@ import {
 } from "@/components/admin/kit";
 import { ScanField, useScanCamera, type ScanResult } from "@/components/admin/scan";
 import { ProductImage, QuantityStepper } from "@/components/product";
-import { Button, Chip, Field, Muted, Notice, Txt } from "@/components/ui";
+import { Button, Chip, Field, KeyboardAvoid, Muted, Notice, Txt } from "@/components/ui";
 import type { AdminOrder, AdminUser, StoreQuote, VariantSearchItem } from "@/lib/admin-types";
 import { ApiError, api, errorText, newNonce, requestKey } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -222,7 +213,7 @@ function Pos() {
           customer_phone: customer ? null : customerPhone,
           payment_method: payment,
           comment,
-          // The sum on the button: a receipt that came to another total is refused, not recorded.
+          // The sum in the pinned bar: a receipt that came to another total is refused, not recorded.
           expected_total: quote.total,
           request_key: requestKey(nonce.current, quoteKey),
         },
@@ -247,10 +238,7 @@ function Pos() {
   const uncosted = (quote?.lines.length ?? 0) - costed.length;
 
   return (
-    <KeyboardAvoidingView
-      style={{ flex: 1 }}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-    >
+    <KeyboardAvoid>
       <ScrollView
         contentContainerStyle={{ padding: 16, gap: 14 }}
         keyboardShouldPersistTaps="handled"
@@ -519,7 +507,6 @@ function Pos() {
           {!!quote?.discount_total && (
             <KV label="Скидка" value={`−${tenge(quote.discount_total)}`} color={colors.ok} />
           )}
-          <KV label="К оплате" value={tenge(quote?.total ?? 0)} strong />
           {showCost && costed.length > 0 && (
             <Muted style={{ fontSize: 12, textAlign: "right" }}>
               Себестоимость {tenge(costedCost)} · {marginText(costedTotal, costedCost)}
@@ -529,7 +516,6 @@ function Pos() {
           {quote && quote.errors.length > 0 && lines.length > 0 && (
             <Notice tone="error">{quote.errors.join("\n")}</Notice>
           )}
-          {quoteError && <Notice tone="error">Не удалось посчитать чек: {quoteError}</Notice>}
           <Muted style={{ fontSize: 12, textAlign: "center" }}>
             Остатки спишутся сразу. Фискальный чек пробейте на кассе.
           </Muted>
@@ -581,7 +567,7 @@ function Pos() {
           />
         </View>
       </View>
-    </KeyboardAvoidingView>
+    </KeyboardAvoid>
   );
 }
 
@@ -673,7 +659,7 @@ const styles = StyleSheet.create({
   totalText: { fontFamily: fonts.sansBold, fontSize: 20 },
   dock: {
     paddingHorizontal: 16,
-    paddingTop: 10,
+    paddingVertical: 10,
     gap: 8,
     backgroundColor: colors.white,
     borderTopWidth: StyleSheet.hairlineWidth,

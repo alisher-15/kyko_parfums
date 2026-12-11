@@ -125,7 +125,8 @@ export function CatalogView() {
               aria-label="Разделы"
               className="mb-1 flex flex-wrap items-center gap-1 text-sm text-muted"
             >
-              <Link href="/catalog" className="hover:text-ink">
+              {/* The trail starts at the catalog's sections, where «Каталог» in the header leads. */}
+              <Link href="/categories" className="hover:text-ink">
                 Каталог
               </Link>
               {path.slice(0, -1).map((c) => (

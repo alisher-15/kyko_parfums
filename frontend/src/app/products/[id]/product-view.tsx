@@ -59,7 +59,7 @@ export function ProductView({ id }: { id: number }) {
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
       <Breadcrumbs
         items={[
-          { href: "/catalog", label: "Каталог" },
+          { href: "/categories", label: "Каталог" },
           ...product.category_path.map((c) => ({
             href: `/catalog?category_id=${c.id}`,
             label: c.name,

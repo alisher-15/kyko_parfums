@@ -14,8 +14,9 @@ import { photo } from "@/lib/images";
 import { commitSearch, useCommitOnPause, useSuggestions } from "@/lib/search";
 
 const NAV = [
-  { href: "/catalog", label: "Каталог" },
-  { href: "/categories", label: "Категории" },
+  // «Каталог» opens the catalog's sections (Baymard: the first level first, then products);
+  // every product is a row there, «Все товары», and /catalog keeps working on its own.
+  { href: "/categories", label: "Каталог" },
   { href: "/catalog?gender=female", label: "Женские" },
   { href: "/catalog?gender=male", label: "Мужские" },
   { href: "/catalog?gender=unisex", label: "Унисекс" },

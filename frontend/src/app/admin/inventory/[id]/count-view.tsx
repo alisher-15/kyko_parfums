@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AdminHeader } from "@/components/admin/AdminHeader";
 import { ScanField, type ScanResult } from "@/components/admin/ScanField";
 import { UnknownBarcode, showUnknown } from "@/components/admin/UnknownBarcode";
@@ -11,7 +11,7 @@ import { TrashIcon } from "@/components/icons";
 import { ErrorBox, Spinner, SuccessBox } from "@/components/ui";
 import { ApiError, api } from "@/lib/api";
 import { bigDifferences, dateTime, itemLabel } from "@/lib/format";
-import type { CountLine, StockCount } from "@/lib/types";
+import type { CountLine, MissingLine, MissingScope, MissingScopes, StockCount } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 
 export function CountView({ id }: { id: number }) {
@@ -24,6 +24,14 @@ export function CountView({ id }: { id: number }) {
   const [confirmPost, setConfirmPost] = useState(false);
   const [checkedBig, setCheckedBig] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [onlyDiff, setOnlyDiff] = useState(false);
+  // The line just scanned stays in «Только расхождения» a moment even when it now matches, so
+  // the scan is seen; the next scan or a few seconds let it go.
+  const [pinned, setPinned] = useState<number | null>(null);
+  const pinTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => {
+    if (pinTimer.current) clearTimeout(pinTimer.current);
+  }, []);
   const router = useRouter();
   const count = doc ?? data;
 
@@ -71,6 +79,9 @@ export function CountView({ id }: { id: number }) {
     }
     apply(c);
     setUnknown(null);
+    if (pinTimer.current) clearTimeout(pinTimer.current);
+    setPinned(c.touched_line_id);
+    pinTimer.current = setTimeout(() => setPinned(null), PIN_MS);
     const line = c.items.find((i) => i.id === c.touched_line_id);
     if (!line) return { ok: true, title: "Посчитано" };
     const lineUrl = `${base}/lines/${line.id}`;
@@ -104,6 +115,9 @@ export function CountView({ id }: { id: number }) {
 
   const big = bigDifferences(count.items);
   const mismatches = count.items.filter((i) => i.expected !== null && i.counted !== i.expected);
+  const shown = onlyDiff
+    ? count.items.filter((i) => i.id === pinned || (i.expected !== null && i.counted !== i.expected))
+    : count.items;
 
   return (
     <div className="space-y-5">
@@ -163,6 +177,23 @@ export function CountView({ id }: { id: number }) {
         />
       )}
 
+      {draft && (
+        <MissingPanel
+          countId={count.id}
+          lines={count.items.length}
+          onAdded={(c, n) => {
+            apply(c);
+            const skipped = c.zero_skipped ?? 0;
+            setMsg({
+              ok: true,
+              text:
+                `Добавлено с нулём: ${c.zero_added ?? n} поз. Найдёте на полке — отсканируйте.` +
+                (skipped > 0 ? ` Пропущено ${skipped} поз.: они ушли в минус (должны покупателям).` : ""),
+            });
+          }}
+        />
+      )}
+
       {msg && (msg.ok ? <SuccessBox>{msg.text}</SuccessBox> : <ErrorBox>{msg.text}</ErrorBox>)}
 
       <div className="card p-4">
@@ -174,12 +205,25 @@ export function CountView({ id }: { id: number }) {
               {count.difference > 0 ? `+${count.difference}` : count.difference} шт.
             </b>
           </span>
+          {count.items.length > 0 && (
+            <label className="flex w-full items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="accent-gold"
+                checked={onlyDiff}
+                onChange={(e) => setOnlyDiff(e.target.checked)}
+              />
+              Только расхождения
+            </label>
+          )}
         </div>
         {count.items.length === 0 ? (
           <p className="py-6 text-center text-sm text-muted">Начните сканировать товар на полке.</p>
+        ) : shown.length === 0 ? (
+          <p className="py-6 text-center text-sm text-muted">Расхождений нет: всё сошлось.</p>
         ) : (
           <ul className="divide-y divide-line">
-            {count.items.map((line) => (
+            {shown.map((line) => (
               <CountRow
                 key={`${line.id}-${line.counted}`}
                 line={line}
@@ -411,5 +455,155 @@ function CountRow({
         </button>
       )}
     </li>
+  );
+}
+
+const PIN_MS = 4000;
+const MISSING_REFRESH_MS = 3000;
+
+/** A section with its parents («Женское › Тестеры»): two «Тестеры» are told apart. */
+function sectionPaths(sections: MissingScope[]): (c: MissingScope) => string {
+  const byId = new Map(sections.map((c) => [c.id, c]));
+  return (c) => {
+    const names = [c.name];
+    let parent = c.parent_id != null ? byId.get(c.parent_id) : undefined;
+    for (let depth = 0; parent && depth < 10; depth++) {
+      names.unshift(parent.name);
+      parent = parent.parent_id != null ? byId.get(parent.parent_id) : undefined;
+    }
+    return names.join(" › ");
+  };
+}
+
+/**
+ * «Что не отсканировано»: pick a brand or a section, see the volumes the shop thinks are on the
+ * shelf that the count has no line for, and add them as counted 0 (not found) in one go.
+ */
+function MissingPanel({
+  countId,
+  lines,
+  onAdded,
+}: {
+  countId: number;
+  lines: number;
+  onAdded: (c: StockCount, n: number) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [scope, setScope] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // Counted again when the count gains lines, after a pause in scanning: each read goes over
+  // the whole catalog, too much for every beep of a fast scanner.
+  const [seen, setSeen] = useState(lines);
+  useEffect(() => {
+    if (seen === lines) return;
+    const timer = setTimeout(() => setSeen(lines), MISSING_REFRESH_MS);
+    return () => clearTimeout(timer);
+  }, [lines, seen]);
+  const scopes = useApi<MissingScopes>(open ? `/admin/counts/${countId}/missing/scopes` : null, {
+    query: { lines: seen },
+  });
+
+  const [kind, id] = scope.split(":");
+  const query = kind === "brand" ? { brand_id: Number(id) } : kind === "category" ? { category_id: Number(id) } : null;
+  const found = useApi<MissingLine[]>(query ? `/admin/counts/${countId}/missing` : null, {
+    query: { ...query, lines: seen },
+  });
+  // What «Добавить их с 0» just added, until the list is read again.
+  const [added, setAdded] = useState<string | null>(null);
+  const key = JSON.stringify([scope, seen]);
+  const items = added === key ? [] : (found.data ?? null);
+
+  const addAll = async () => {
+    if (!items?.length) return;
+    if (!confirm(`Добавить ${items.length} поз. с количеством 0? Их остаток после проведения станет 0 (минус отложенное под заказы).`)) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const c = await api<StockCount>(`/admin/counts/${countId}/zero-lines`, {
+        body: { variant_ids: items.map((i) => i.variant_id) },
+      });
+      onAdded(c, items.length);
+      setSeen(c.items.length);
+      setAdded(JSON.stringify([scope, c.items.length]));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!open) {
+    return (
+      <button type="button" className="btn btn-outline btn-sm" onClick={() => setOpen(true)}>
+        Что не отсканировано
+      </button>
+    );
+  }
+  const sections = scopes.data?.categories ?? [];
+  const path = sectionPaths(sections);
+  return (
+    <div className="card space-y-3 p-4" data-testid="missing-panel">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="font-serif text-xl font-semibold">Что не отсканировано</h2>
+        <button type="button" className="ml-auto text-sm text-muted underline" onClick={() => setOpen(false)}>
+          Скрыть
+        </button>
+      </div>
+      <p className="text-xs text-muted">
+        Товары бренда или раздела, которые по системе есть на полке (остаток плюс отложенное под заказы), а в этом
+        пересчёте их нет. Минусы сюда не попадают.
+      </p>
+      {scopes.error && <ErrorBox>{scopes.error.message}</ErrorBox>}
+      <label className="block max-w-md">
+        <span className="label">Бренд или раздел</span>
+        <select className="input" value={scope} onChange={(e) => setScope(e.target.value)}>
+          <option value="">— выберите —</option>
+          {scopes.data && scopes.data.brands.length + sections.length === 0 && (
+            <option disabled>Всё, что есть по системе, уже посчитано</option>
+          )}
+          {sections.length > 0 && (
+            <optgroup label="Разделы">
+              {sections.map((c) => (
+                <option key={`c${c.id}`} value={`category:${c.id}`}>
+                  {path(c)} — {c.missing}
+                </option>
+              ))}
+            </optgroup>
+          )}
+          {scopes.data && scopes.data.brands.length > 0 && (
+            <optgroup label="Бренды">
+              {scopes.data.brands.map((b) => (
+                <option key={`b${b.id}`} value={`brand:${b.id}`}>
+                  {b.name} — {b.missing}
+                </option>
+              ))}
+            </optgroup>
+          )}
+        </select>
+      </label>
+      {error && <ErrorBox>{error}</ErrorBox>}
+      {found.error && <ErrorBox>{found.error.message}</ErrorBox>}
+      {query && !items && !found.error && <Spinner />}
+      {items && items.length === 0 && query && <p className="text-sm text-muted">Здесь всё отсканировано.</p>}
+      {items && items.length > 0 && (
+        <>
+          <ul className="max-h-80 divide-y divide-line overflow-y-auto rounded-lg border border-line">
+            {items.map((m) => (
+              <li key={m.variant_id} className="flex items-center gap-3 px-3 py-2 text-sm">
+                <span className="min-w-0 flex-1">
+                  {m.label}
+                  {m.sku && <span className="text-xs text-muted"> · {m.sku}</span>}
+                </span>
+                <span className="text-muted">в системе {m.expected} шт.</span>
+              </li>
+            ))}
+          </ul>
+          <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => void addAll()}>
+            Добавить их с 0 · {items.length} поз.
+          </button>
+        </>
+      )}
+    </div>
   );
 }

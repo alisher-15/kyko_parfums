@@ -7,7 +7,7 @@ import { RequireAuth } from "@/components/RequireAuth";
 import { ErrorBox } from "@/components/ui";
 import { useAuth } from "@/lib/auth";
 import { confirmLeave } from "@/lib/leave-guard";
-import { STAFF_ROLES, may, navGroupsFor, navItemOf, pageLabelOf, staffHome } from "@/lib/staff";
+import { STAFF_ROLES, areaOf, may, navGroupsFor, navItemOf, pageLabelOf, staffHome } from "@/lib/staff";
 
 
 export default function AdminLayout({ children }: { children: ReactNode }) {
@@ -15,7 +15,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
   const { user, logout } = useAuth();
   const role = user?.role;
-  const allowed = may(role, navItemOf(pathname).area);
+  const allowed = may(role, areaOf(pathname));
   // The overview is the owner's: the rest of the staff start on their own first page.
   useEffect(() => {
     if (role && pathname === "/admin" && !allowed) router.replace(staffHome(role));

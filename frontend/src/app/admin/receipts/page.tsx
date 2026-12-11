@@ -4,14 +4,20 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { AdminHeader } from "@/components/admin/AdminHeader";
+import { DocListBar } from "@/components/admin/DocListBar";
 import { Empty, ErrorBox, Spinner } from "@/components/ui";
 import { api } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { dateTime, money } from "@/lib/format";
 import type { Receipt, ReceiptBrief } from "@/lib/types";
-import { useApi } from "@/lib/use-api";
+import { useDocList, type DocFilter } from "@/lib/use-doc-list";
 
 export default function ReceiptsPage() {
-  const { data, error } = useApi<ReceiptBrief[]>("/admin/receipts");
+  const [status, setStatus] = useState<DocFilter>("");
+  const [search, setSearch] = useState("");
+  const list = useDocList<ReceiptBrief>("/admin/receipts", status, search);
+  const data = list.items;
+  const { user } = useAuth();
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
@@ -33,9 +39,16 @@ export default function ReceiptsPage() {
       <AdminHeader
         title="Приёмка товара"
         actions={
-          <button className="btn btn-primary btn-sm" disabled={busy} onClick={create}>
-            + Новая приёмка
-          </button>
+          <>
+            {user?.role === "admin" && (
+              <Link href="/admin/receipts/order" className="btn btn-outline btn-sm">
+                Заказ поставщику
+              </Link>
+            )}
+            <button className="btn btn-primary btn-sm" disabled={busy} onClick={create}>
+              + Новая приёмка
+            </button>
+          </>
         }
       />
       <p className="mb-4 max-w-2xl text-sm text-muted">
@@ -43,13 +56,22 @@ export default function ReceiptsPage() {
         документ. Товар добавится на склад, а себестоимость пересчитается по средней.
       </p>
       {createError && <ErrorBox>{createError}</ErrorBox>}
-      {error && <ErrorBox>{error.message}</ErrorBox>}
-      {!data && !error && <Spinner />}
-      {data && data.length === 0 && (
+      <DocListBar
+        status={status}
+        onStatus={setStatus}
+        search={search}
+        onSearch={setSearch}
+        placeholder="Поставщик или № накладной"
+      />
+      {list.error && <ErrorBox>{list.error}</ErrorBox>}
+      {!data && !list.error && <Spinner />}
+      {data && data.length === 0 && (list.filtered ? (
+        <p className="text-sm text-muted">Таких приёмок нет.</p>
+      ) : (
         <Empty title="Приёмок пока нет">
           <p className="text-sm text-muted">Создайте первую, когда придёт товар.</p>
         </Empty>
-      )}
+      ))}
       {data && data.length > 0 && (
         <ul className="space-y-2">
           {data.map((r) => (
@@ -78,6 +100,11 @@ export default function ReceiptsPage() {
             </li>
           ))}
         </ul>
+      )}
+      {list.more && (
+        <button type="button" className="btn btn-outline btn-sm mt-3" onClick={list.loadMore}>
+          Показать ещё
+        </button>
       )}
     </>
   );

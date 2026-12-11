@@ -122,8 +122,9 @@ function Today({ stats, newOrders }: { stats: Stats; newOrders: number | undefin
     },
     {
       label: `Касса сегодня · ${stats.store_sales_today}`,
-      value: tenge(stats.store_revenue_today),
-      href: { pathname: "/admin/orders", params: { channel: "store" } },
+      // The same figure and list as «Магазин сегодня» on the overview.
+      value: tenge(stats.store_sales_net_today ?? stats.store_revenue_today),
+      href: { pathname: "/admin/orders", params: { channel: "store", period: "today" } },
       accent: false,
     },
     {

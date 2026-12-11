@@ -1,20 +1,19 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { AdminHeader } from "@/components/admin/AdminHeader";
 import { ErrorBox, Field, Pagination, Spinner, SuccessBox } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { STAFF_ROLES } from "@/lib/staff";
+import { customerChat, phoneDigits } from "@/lib/order-messages";
+import { STAFF_ROLES, hireNote, isPriceSwitch, roleChoices } from "@/lib/staff";
 import { ROLE_LABELS, dateTime } from "@/lib/format";
 import type { AdminUser, Page, UserRole } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 
 const PAGE_SIZE = 50;
 const ROLES = Object.keys(ROLE_LABELS) as UserRole[];
-// A customer's role is one of these: staff roles are given when a staff member is created, so a
-// slip in a customer's row can't hand them the admin panel.
-const CUSTOMER_ROLES: UserRole[] = ["retail", "wholesale", "bulk_wholesale"];
 
 export function UsersAdmin({
   initialRole,
@@ -181,6 +180,21 @@ export function UsersAdmin({
                   <td className="text-xs">
                     <div>{u.company_name}</div>
                     <div className="text-muted">{u.phone}</div>
+                    {phoneDigits(u.phone) && (
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        <a
+                          href={customerChat(phoneDigits(u.phone)!)}
+                          target="_blank"
+                          rel="noopener"
+                          className="btn btn-sm bg-[#0f7b3f] text-white"
+                        >
+                          WhatsApp
+                        </a>
+                        <a href={`tel:+${phoneDigits(u.phone)}`} className="btn btn-outline btn-sm">
+                          Позвонить
+                        </a>
+                      </div>
+                    )}
                   </td>
                   <td>
                     <select
@@ -190,15 +204,29 @@ export function UsersAdmin({
                       disabled={u.id === me?.id}
                       onChange={(e) => {
                         const next = e.target.value as UserRole;
+                        // The same questions as the app's (mobile users.tsx).
                         if (
                           STAFF_ROLES.includes(next) &&
-                          !confirm(`Дать ${u.email} роль «${ROLE_LABELS[next]}»? Откроется доступ к админке.`)
+                          !confirm(
+                            `Дать роль «${ROLE_LABELS[next]}»? ` +
+                              (next === "admin"
+                                ? `${u.email} получит полный доступ к админке: цены, себестоимость, поставщики, пользователи.`
+                                : `${u.email} получит доступ к админке.`) +
+                              hireNote(u.role, u.wholesale_requested),
+                          )
+                        )
+                          return;
+                        if (
+                          isPriceSwitch(u.role, next) &&
+                          !confirm(
+                            `Сделать «${ROLE_LABELS[next]}»? ${u.email} будет видеть цены «${ROLE_LABELS[next]}» вместо «${ROLE_LABELS[u.role]}».`,
+                          )
                         )
                           return;
                         void patch(u, { role: next }, `${u.email}: роль «${ROLE_LABELS[next]}»`);
                       }}
                     >
-                      {(STAFF_ROLES.includes(u.role) ? ROLES : CUSTOMER_ROLES).map((r) => (
+                      {roleChoices(u.role, ROLES).map((r) => (
                         <option key={r} value={r}>
                           {ROLE_LABELS[r]}
                         </option>
@@ -230,7 +258,20 @@ export function UsersAdmin({
                       </div>
                     )}
                   </td>
-                  <td>{u.orders_count}</td>
+                  <td>
+                    {u.orders_count > 0 ? (
+                      <Link
+                        href={`/admin/orders?user_id=${u.id}`}
+                        className="underline"
+                        title="Заказы покупателя"
+                        aria-label={`Заказы покупателя ${u.email}`}
+                      >
+                        {u.orders_count}
+                      </Link>
+                    ) : (
+                      0
+                    )}
+                  </td>
                   <td className="text-xs">{dateTime(u.created_at)}</td>
                   <td>
                     <button

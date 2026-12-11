@@ -80,6 +80,7 @@ const PRICE_LABELS: Record<string, string> = {
 const STOCK_LABELS: Record<string, string> = {
   few: "Мало (1–5 шт.)",
   out: "Нет в наличии",
+  in: "В наличии",
   minus: "Нужно заказать (в минусе)",
 };
 
@@ -338,6 +339,7 @@ export function ProductsAdmin() {
             <option value="">Остаток: любой</option>
             <option value="few">Мало (1–5 шт.)</option>
             <option value="out">Нет в наличии</option>
+            <option value="in">В наличии</option>
             <option value="minus">Нужно заказать (в минусе)</option>
           </select>
           <select

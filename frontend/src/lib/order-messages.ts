@@ -1,4 +1,5 @@
-import { money } from "./format";
+import { PAYMENT_LABELS, itemLabel, money } from "./format";
+import type { PaymentMethod } from "./types";
 
 /**
  * Writing to an order's customer from the admin panel: WhatsApp with a ready message, or a call.
@@ -12,9 +13,9 @@ export function phoneDigits(phone: string | null | undefined): string | null {
   return digits.length >= 11 && digits.length <= 15 ? digits : null;
 }
 
-/** A chat with the customer, the message typed in. */
-export function customerChat(digits: string, text: string): string {
-  return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
+/** A chat with the customer, the message typed in (none: an empty chat). */
+export function customerChat(digits: string, text?: string): string {
+  return text ? `https://wa.me/${digits}?text=${encodeURIComponent(text)}` : `https://wa.me/${digits}`;
 }
 
 export interface OrderForMessage {
@@ -45,4 +46,40 @@ export function orderMessages(o: OrderForMessage): { label: string; text: string
     },
     { label: "Свой текст", text: `${hello} Это Kyko, по вашему заказу № ${o.id}.` },
   ];
+}
+
+export interface ReceiptForMessage {
+  id: number;
+  contact_name: string | null;
+  total_amount: number;
+  payment_method: PaymentMethod | null;
+  items: {
+    brand_name: string;
+    product_name: string;
+    volume_ml: number | null;
+    is_tester?: boolean;
+    option?: string;
+    is_decant?: boolean;
+    quantity: number;
+    price_applied: number;
+  }[];
+}
+
+/** A store sale's receipt to send the buyer in WhatsApp (not a fiscal receipt: that is the till's). */
+export function receiptMessage(o: ReceiptForMessage): string {
+  const name = o.contact_name?.trim().split(/\s+/)[0];
+  const lines = o.items
+    .filter((i) => i.quantity > 0)
+    .map(
+      (i) =>
+        `• ${i.brand_name} ${itemLabel(i.product_name, i.volume_ml, i.is_tester, i.option, i.is_decant)}` +
+        ` × ${i.quantity} — ${money(i.price_applied * i.quantity)}`,
+    );
+  const paid = o.payment_method ? ` (${PAYMENT_LABELS[o.payment_method]})` : "";
+  return [
+    `${name ? `Здравствуйте, ${name}!` : "Здравствуйте!"} Спасибо за покупку в Kyko. Ваш чек № ${o.id}:`,
+    ...lines,
+    `Итого: ${money(o.total_amount)}${paid}.`,
+    "Будем рады видеть вас снова!",
+  ].join("\n");
 }

@@ -3,8 +3,9 @@
 import { useState, type FormEvent } from "react";
 import { ErrorBox, Field, SuccessBox } from "@/components/ui";
 import { api } from "@/lib/api";
+import { categoryOptions } from "@/lib/categories";
 import { dayMonth, isEmptyDecant, money, percentOff, volumeLabel } from "@/lib/format";
-import type { AdminProduct, Brand, BrandBrief, Page, Promotion } from "@/lib/types";
+import type { AdminCategory, AdminProduct, Brand, BrandBrief, Page, Promotion } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 import { CreativeMaker } from "./CreativeMaker";
 import { ImageUpload } from "./ImageUpload";
@@ -22,16 +23,18 @@ type FormState = {
   is_active: boolean;
   scope: Scope;
   brands: BrandBrief[];
+  categories: { id: number; name: string }[];
   products: ProductChoice[];
 };
 
-// One of three: a promotion on both brands and products would cover the whole brand,
+// One of four: a promotion on both brands and products would cover the whole brand,
 // which is rarely what is meant ("Bvlgari Tygar" showing all of Bvlgari).
-type Scope = "all" | "brands" | "products";
+type Scope = "all" | "brands" | "sections" | "products";
 
 function scopeOf(p?: Promotion): Scope {
   if (p?.all_products) return "all";
   if (p?.brands.length && !p.products.length) return "brands";
+  if (p?.categories?.length && !p.products.length) return "sections";
   return "products";
 }
 
@@ -47,6 +50,7 @@ function toForm(p?: Promotion): FormState {
     is_active: p?.is_active ?? true,
     scope: scopeOf(p),
     brands: p?.brands ?? [],
+    categories: p?.categories ?? [],
     products: p?.products ?? [],
   };
 }
@@ -85,6 +89,9 @@ export function PromotionForm({
       is_active: form.is_active,
       all_products: form.scope === "all",
       brand_ids: form.scope === "brands" ? form.brands.map((b) => b.id) : [],
+      // Sections stay with brands or products too (a promotion may hold both, e.g. after an
+      // older app changed its scope): only «Весь каталог» or unticking them takes them off.
+      category_ids: form.scope === "all" ? [] : form.categories.map((c) => c.id),
       product_ids: form.scope === "products" ? form.products.map((p) => p.id) : [],
     };
     try {
@@ -190,6 +197,7 @@ export function PromotionForm({
               [
                 ["all", "Весь каталог"],
                 ["brands", "Бренды целиком"],
+                ["sections", "Разделы каталога"],
                 ["products", "Отдельные товары"],
               ] as [Scope, string][]
             ).map(([value, label]) => (
@@ -216,6 +224,14 @@ export function PromotionForm({
           <BrandPicker
             selected={form.brands}
             onChange={(brands) => setForm({ ...form, brands })}
+          />
+        )}
+        {(form.scope === "sections" ||
+          (form.scope !== "all" && form.categories.length > 0)) && (
+          <SectionPicker
+            also={form.scope !== "sections"}
+            selected={form.categories}
+            onChange={(categories) => setForm({ ...form, categories })}
           />
         )}
         {form.scope === "products" && (
@@ -303,6 +319,56 @@ function BrandPicker({
             {b.name}
           </label>
         ))}
+      </div>
+    </div>
+  );
+}
+
+/** Catalog sections: each covers everything under it («Парфюмерия» — all its groups). */
+function SectionPicker({
+  selected,
+  onChange,
+  also = false,
+}: {
+  selected: { id: number; name: string }[];
+  onChange: (sections: { id: number; name: string }[]) => void;
+  /** The promotion also covers these sections besides its brands or products. */
+  also?: boolean;
+}) {
+  const tree = useApi<AdminCategory[]>("/admin/categories");
+  const ids = new Set(selected.map((c) => c.id));
+  const toggle = (c: { id: number; name: string }) =>
+    onChange(ids.has(c.id) ? selected.filter((x) => x.id !== c.id) : [...selected, c]);
+  return (
+    <div className="rounded-xl border border-line p-3">
+      <div className="mb-1 text-sm font-semibold">
+        {also ? "Акция также действует на разделы" : "Разделы"}
+        {selected.length ? ` · ${selected.length}` : ""}
+      </div>
+      {also && (
+        <p className="mb-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-800">
+          Сейчас: {selected.map((c) => c.name).join(", ")}. Снимите отметку, если скидка на эти
+          разделы не нужна, — иначе они останутся в акции.
+        </p>
+      )}
+      <p className="mb-2 text-xs text-muted">Раздел включает все свои подразделы и товары в них.</p>
+      <div className="max-h-64 overflow-y-auto pr-1">
+        {tree.data &&
+          categoryOptions(tree.data).map((c) => (
+            <label
+              key={c.id}
+              className="flex cursor-pointer items-center gap-2 py-1 text-sm"
+              style={{ paddingLeft: `${c.depth * 1.25}rem` }}
+            >
+              <input
+                type="checkbox"
+                className="accent-gold"
+                checked={ids.has(c.id)}
+                onChange={() => toggle({ id: c.id, name: c.label.trim() })}
+              />
+              {c.label.trim()}
+            </label>
+          ))}
       </div>
     </div>
   );

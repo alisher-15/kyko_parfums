@@ -1,12 +1,12 @@
-import type { OrderChannel, OrderStatus } from "@/lib/types";
+import { Suspense } from "react";
+import { Spinner } from "@/components/ui";
 import { OrdersAdmin } from "./orders-admin";
 
-export default async function AdminOrdersPage(props: PageProps<"/admin/orders">) {
-  const sp = await props.searchParams;
+// The filters, search and page live in the URL and are read on the client (see OrdersAdmin).
+export default function AdminOrdersPage() {
   return (
-    <OrdersAdmin
-      initialStatus={typeof sp.status === "string" ? (sp.status as OrderStatus) : ""}
-      initialChannel={typeof sp.channel === "string" ? (sp.channel as OrderChannel) : ""}
-    />
+    <Suspense fallback={<Spinner />}>
+      <OrdersAdmin />
+    </Suspense>
   );
 }

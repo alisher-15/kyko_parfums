@@ -311,7 +311,13 @@ def create(
                 "привяжите строку к нему",
             )
 
-    brand = db.scalar(select(Brand).where(func.lower(Brand.name) == _fold(brand_name)))
+    # Held until the commit, so a merge of this brand waits for the card (or has already moved
+    # its products: then the brand is made again, never a foreign-key error).
+    brand = db.scalar(
+        select(Brand)
+        .where(func.lower(Brand.name) == _fold(brand_name))
+        .with_for_update(key_share=True)
+    )
     brand_created = brand is None
     if brand is None:
         brand = Brand(name=brand_name)

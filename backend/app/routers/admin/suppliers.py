@@ -30,9 +30,11 @@ from app.models import (
     SupplierPriceList,
     User,
 )
+from app.schemas.admin import UploadOut
 from app.schemas.suppliers import (
     CardDraftIn,
     CardDraftOut,
+    CardPhotoIn,
     CardSourceIn,
     CardSuggestIn,
     CardSuggestionOut,
@@ -388,6 +390,13 @@ def card_draft(data: CardDraftIn, db: Session = Depends(get_db)):
     )
 
 
+@router.get("/cards/suggest", response_model=CardSuggestionOut)
+def suggestions_enabled():
+    """Whether this server suggests cards at all (FRAGRANCE_SOURCE_URL), without a search: the
+    product card shows «Фото и описание из базы ароматов» only then."""
+    return CardSuggestionOut(enabled=fragrance_source.enabled())
+
+
 @router.post("/cards/suggest", response_model=CardSuggestionOut)
 def suggest_card(data: CardSuggestIn, background: BackgroundTasks, db: Session = Depends(get_db)):
     """The fragrances a line may be (from the fragrance database's list, kept in the shop) and
@@ -434,6 +443,21 @@ def _take_photo(url: str) -> tuple[str | None, str | None]:
     except Exception:  # the bucket
         log.exception("Saving a suggested photo failed")
         return None, "Фото не сохранилось в хранилище"
+
+
+@router.post("/cards/photo", response_model=UploadOut)
+def take_card_photo(data: CardPhotoIn):
+    """A suggestion's photo for a product the shop already has («Фото и описание из базы
+    ароматов» in the product card): downloaded and made a shop photo like an upload; the card
+    then saves it as its photo with PATCH. Off with the suggestions (FRAGRANCE_SOURCE_URL)."""
+    if not fragrance_source.enabled():
+        raise HTTPException(409, "Подсказки из базы ароматов выключены на этом сервере")
+    if not fragrance_source.allowed(data.image_url):
+        raise HTTPException(422, "Фото можно взять только из подсказки")
+    url, note = _take_photo(data.image_url)
+    if url is None:
+        raise HTTPException(422, note or "Фото не скачалось")
+    return UploadOut(url=url, normalized=True)
 
 
 @router.post("/cards", response_model=NewCardOut, status_code=status.HTTP_201_CREATED)

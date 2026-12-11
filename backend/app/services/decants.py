@@ -44,6 +44,49 @@ def visible_variants(db: Session, variants) -> list:
     return [v for v in variants if v.is_active and v.retail_price > 0 and (not v.is_decant or show)]
 
 
+# Why a product is not on sale on the site (the admin list's badge, `not_sold_reason`).
+HIDDEN = "скрыт"
+NO_PRICE = "нет цены"
+ZERO_PRICE = "цена 0"
+ALL_HIDDEN = "все объёмы скрыты"
+DECANTS_OFF = "распивы выключены"
+
+
+def not_sold_reason(product: Product, show: bool) -> str | None:
+    """Why customers can't buy the product, or None when they can: shown, with a volume customers
+    see at a price above 0 (the products list's `not_sold` filter, `on_sale`). `show` is the
+    shop's «Показывать распивы». A perfume whose only volumes are the empty decants every new
+    card gets is «нет цены»; a volume shown at 0 ₸ is «цена 0»."""
+    if not product.is_active:
+        return HIDDEN
+    variants = product.variants
+    if any(v.is_active and v.retail_price > 0 and (not v.is_decant or show) for v in variants):
+        return None
+    if any(v.is_active and not v.is_decant and not v.retail_price for v in variants):
+        return ZERO_PRICE
+    filled = [v for v in variants if v.retail_price > 0]
+    if not filled:
+        return NO_PRICE
+    if not show and any(v.is_decant and v.is_active for v in filled):
+        return DECANTS_OFF
+    return ALL_HIDDEN
+
+
+def on_sale(db: Session) -> ColumnElement[bool]:
+    """Products customers can buy: shown, with a volume they see at a price above 0."""
+    return Product.is_active & Product.variants.any(
+        customer_visible(db) & (ProductVariant.retail_price > 0)
+    )
+
+
+def not_on_sale(db: Session) -> ColumnElement[bool]:
+    """«Не продаётся на сайте»: products switched on for the site that customers still can't buy
+    (hidden ones are «Скрытые», a filter of their own)."""
+    return Product.is_active & ~Product.variants.any(
+        customer_visible(db) & (ProductVariant.retail_price > 0)
+    )
+
+
 def find_products(db: Session, query: str) -> list[Product]:
     """Products named by a pilot filter: an id, or words of «бренд название» (every word must
     be in it, case ignored). The caller checks that exactly one came back."""

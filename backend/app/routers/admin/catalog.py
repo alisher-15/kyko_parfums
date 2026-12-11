@@ -5,7 +5,8 @@ from enum import StrEnum
 from typing import Any, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
-from sqlalchemy import and_, false, func, or_, select
+from sqlalchemy import and_, delete, false, func, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
 
@@ -16,6 +17,7 @@ from app.models import (
     Brand,
     Category,
     CategoryKind,
+    Gender,
     PriceChange,
     Product,
     ProductVariant,
@@ -23,17 +25,28 @@ from app.models import (
     StockReason,
     User,
     VariantBarcode,
+    promotion_brands,
     volume_label,
 )
 from app.schemas.admin import (
     AdminProductOut,
     AdminVariantOut,
     BrandIn,
+    BrandMergeIn,
     BrandUpdate,
+    DecantBulkIn,
+    DecantBulkOut,
+    DecantBulkPrice,
+    DecantBulkRow,
+    DecantPricesIn,
+    DecantPricesOut,
     FieldValue,
     FieldValuesOut,
     PriceChangeOut,
     ProductIn,
+    ProductsBulkAction,
+    ProductsBulkIn,
+    ProductsBulkOut,
     ProductUpdate,
     StockMovementOut,
     VariantIn,
@@ -46,11 +59,12 @@ from app.services import (
     barcodes,
     categories,
     decant_composite,
+    decant_prices,
     decants,
     markups,
     price_history,
 )
-from app.services.importer import build_export
+from app.services.importer import build_export, product_key
 from app.services.search import contains, product_name_match
 from app.services.stock import set_stock, variant_history
 
@@ -131,7 +145,91 @@ def delete_brand(brand_id: int, db: Session = Depends(get_db)):
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+@router.post("/brands/{brand_id}/merge", response_model=BrandOut)
+def merge_brand(brand_id: int, data: BrandMergeIn, db: Session = Depends(get_db)):
+    """«Объединить с…»: the brand's products and promotions go to `into_id`, which keeps its own
+    logo, description and «Топ» (taking this brand's where its own is empty), and this brand is
+    deleted. Refused while both have a product of the same name and type (the importer would no
+    longer know which is which): the answer lists them."""
+    if brand_id == data.into_id:
+        raise HTTPException(422, "Нельзя объединить бренд с самим собой")
+    # Both rows locked in id order: two merges the other way round can't deadlock.
+    found = {
+        b.id: b
+        for b in db.scalars(
+            select(Brand)
+            .where(Brand.id.in_((brand_id, data.into_id)))
+            .order_by(Brand.id)
+            .with_for_update()
+        )
+    }
+    source, target = found.get(brand_id), found.get(data.into_id)
+    if source is None or target is None:
+        raise HTTPException(404, "Бренд не найден")
+    theirs = {
+        product_key("", n, t)[1:]
+        for n, t in db.execute(
+            select(Product.name, Product.type).where(Product.brand_id == target.id)
+        )
+    }
+    clashes = [
+        f"{n}{f' {t}' if t else ''}"
+        for n, t in db.execute(
+            select(Product.name, Product.type)
+            .where(Product.brand_id == source.id)
+            .order_by(Product.name)
+        )
+        if product_key("", n, t)[1:] in theirs
+    ]
+    if clashes:
+        more = f" и ещё {len(clashes) - 10}" if len(clashes) > 10 else ""
+        shown = ", ".join(clashes[:10]) + more
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"У «{target.name}» уже есть такие товары: {shown}. Объедините или переименуйте их, "
+            "потом объединяйте бренды",
+        )
+    db.execute(update(Product).where(Product.brand_id == source.id).values(brand_id=target.id))
+    promotion_ids = db.scalars(
+        select(promotion_brands.c.promotion_id).where(promotion_brands.c.brand_id == source.id)
+    ).all()
+    if promotion_ids:
+        db.execute(
+            insert(promotion_brands)
+            .values([{"promotion_id": p, "brand_id": target.id} for p in promotion_ids])
+            .on_conflict_do_nothing()
+        )
+        db.execute(delete(promotion_brands).where(promotion_brands.c.brand_id == source.id))
+    if not target.logo_url:
+        target.logo_url = source.logo_url
+    if not (target.description or "").strip():
+        target.description = source.description
+    target.is_top = target.is_top or source.is_top
+    db.delete(source)
+    db.commit()
+    count = db.scalar(select(func.count(Product.id)).where(Product.brand_id == target.id)) or 0
+    return BrandOut.of(target, count)
+
+
 # ---------- Products ----------
+
+
+def _with_reasons(db: Session, products):
+    """Each product's `not_sold_reason` (null when customers can buy it)."""
+    show = decants.shown(db)
+    for p in products:
+        p.not_sold_reason = decants.not_sold_reason(p, show)
+    return products
+
+
+def _brand_held(db: Session, brand_id: int) -> bool:
+    """Whether the brand exists, holding it (FOR KEY SHARE) until the commit: a merge of it
+    (FOR UPDATE, then delete) waits for this product's write, or this one finds it gone (422),
+    never a foreign-key error."""
+    return (
+        db.scalar(select(Brand.id).where(Brand.id == brand_id).with_for_update(key_share=True))
+        is not None
+    )
 
 
 def _load_product(db: Session, product_id: int) -> Product:
@@ -147,7 +245,7 @@ def _load_product(db: Session, product_id: int) -> Product:
     )
     if product is None:
         raise HTTPException(404, "Товар не найден")
-    return product
+    return _with_reasons(db, [product])[0]
 
 
 class PriceCheck(StrEnum):
@@ -211,6 +309,11 @@ def product_filters(
     no_cost: bool = False,
     # A node of the catalog tree with everything under it; 0: products not placed yet.
     category_id: int | None = None,
+    # Switched on for the site, yet customers can't buy it: no volume they see at a price.
+    not_sold: bool = False,
+    gender: Gender | None = None,
+    # The concentration as typed: EDP, EDT… (case ignored).
+    type_: str | None = Query(default=None, alias="type", max_length=32),
     db: Session = Depends(get_db),
 ) -> ProductFilters:
     """The filters of the products list, shared by the list and its Excel export."""
@@ -276,7 +379,53 @@ def product_filters(
                 active & (ProductVariant.stock > 0) & ProductVariant.cost_price.is_(None)
             )
         )
+    if not_sold:
+        conds.append(decants.not_on_sale(db))
+    if gender is not None:
+        conds.append(Product.gender == gender)
+    if type_ and type_.strip():
+        conds.append(func.lower(Product.type) == type_.strip().lower())
     return ProductFilters(conds=conds, no_barcode=no_barcode)
+
+
+ProductSort = Literal["new", "updated", "stock_asc", "stock_desc", "price_asc", "price_desc"]
+
+
+def _order(sort: ProductSort | None) -> list[Any]:
+    """The list's order; without `sort` (older apps) by brand and name."""
+    by_name = [Brand.name, Product.name, Product.id]
+    if sort == "new":
+        return [Product.created_at.desc(), Product.id.desc()]
+    if sort == "updated":
+        # The card or any of its volumes (a price, the stock, «На сайте», a new tester).
+        latest = (
+            select(func.max(ProductVariant.updated_at))
+            .where(ProductVariant.product_id == Product.id)
+            .scalar_subquery()
+        )
+        changed = func.greatest(Product.updated_at, func.coalesce(latest, Product.updated_at))
+        return [changed.desc(), Product.id.desc()]
+    if sort in ("stock_asc", "stock_desc"):
+        stock = (
+            select(func.coalesce(func.sum(ProductVariant.stock), 0))
+            .where(ProductVariant.product_id == Product.id)
+            .scalar_subquery()
+        )
+        return [stock.asc() if sort == "stock_asc" else stock.desc(), *by_name]
+    if sort in ("price_asc", "price_desc"):
+        # The cheapest priced bottle (or tester); products with none come last either way.
+        price = (
+            select(func.min(ProductVariant.retail_price))
+            .where(
+                ProductVariant.product_id == Product.id,
+                ~ProductVariant.is_decant,
+                ProductVariant.retail_price > 0,
+            )
+            .scalar_subquery()
+        )
+        key = price.asc() if sort == "price_asc" else price.desc()
+        return [key.nulls_last(), *by_name]
+    return by_name
 
 
 @router.get("/products", response_model=Page[AdminProductOut])
@@ -284,6 +433,7 @@ def list_products(
     filters: ProductFilters = Depends(product_filters),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=200),
+    sort: ProductSort | None = None,
     db: Session = Depends(get_db),
 ):
     base = select(Product).join(Brand, Brand.id == Product.brand_id).where(*filters.conds)
@@ -294,11 +444,151 @@ def list_products(
             joinedload(Product.catalog_category),
             selectinload(Product.variants).selectinload(ProductVariant.barcodes),
         )
-        .order_by(Brand.name, Product.name, Product.id)
+        .order_by(*_order(sort))
         .offset((page - 1) * page_size)
         .limit(page_size)
     ).all()
-    return Page(items=items, total=total, page=page, page_size=page_size)
+    return Page(items=_with_reasons(db, items), total=total, page=page, page_size=page_size)
+
+
+@router.post("/products/bulk", response_model=ProductsBulkOut)
+def bulk_products(data: ProductsBulkIn, db: Session = Depends(get_db)):
+    """One change to the chosen products, in one transaction: show or hide them, move them to a
+    section, set «Для кого» or «Выбор Kyko». Showing is the same as ticking «Показывать на
+    сайте» in each card; the answer counts those customers still can't buy."""
+    ids = sorted(set(data.ids))
+    db.execute(select(Product.id).where(Product.id.in_(ids)).order_by(Product.id).with_for_update())
+    products = (
+        db.scalars(
+            select(Product)
+            .where(Product.id.in_(ids))
+            .options(selectinload(Product.variants))
+            .order_by(Product.id)
+        )
+        .unique()
+        .all()
+    )
+    missing = set(ids) - {p.id for p in products}
+    if missing:
+        raise HTTPException(404, f"Товары не найдены: {', '.join(map(str, sorted(missing)))}")
+    action, value = data.action, data.value
+    if action == ProductsBulkAction.category:
+        if isinstance(value, bool) or not str(value or "").isdigit():
+            raise HTTPException(422, "Выберите раздел")
+        if db.get(Category, int(value)) is None:
+            raise HTTPException(422, "Раздел не найден")
+        value = int(value)
+    elif action == ProductsBulkAction.gender:
+        if value is not None:
+            try:
+                value = Gender(value)
+            except ValueError as e:
+                raise HTTPException(422, "Неизвестный пол") from e
+    elif action == ProductsBulkAction.is_new and not isinstance(value, bool):
+        raise HTTPException(422, "Укажите, включить или выключить «Выбор Kyko»")
+    updated = 0
+    for p in products:
+        if action in (ProductsBulkAction.show, ProductsBulkAction.hide):
+            new = action == ProductsBulkAction.show
+            updated += p.is_active != new
+            p.is_active = new
+        elif action == ProductsBulkAction.category:
+            updated += p.category_id != value
+            p.category_id = value
+        elif action == ProductsBulkAction.gender:
+            updated += p.gender != value
+            p.gender = value
+        else:
+            updated += p.is_new != value
+            _mark_new(p, value)
+    not_sold = 0
+    if action == ProductsBulkAction.show:
+        show = decants.shown(db)
+        not_sold = sum(decants.not_sold_reason(p, show) is not None for p in products)
+    db.commit()
+    return ProductsBulkOut(updated=updated, not_sold=not_sold)
+
+
+def _bulk_row(plan: decant_prices.Plan) -> DecantBulkRow:
+    p = plan.product
+    return DecantBulkRow(
+        product_id=p.id,
+        brand=p.brand.name,
+        name=p.name,
+        bottle_ml=plan.bottle.volume_ml if plan.bottle else None,
+        bottle_price=plan.bottle.retail_price if plan.bottle else None,
+        per_ml=plan.per_ml,
+        decants=[
+            DecantBulkPrice(
+                variant_id=v.id,
+                volume_ml=v.volume_ml,
+                current=v.retail_price,
+                price=plan.prices.get(v.id),
+                is_active=v.is_active,
+            )
+            for v in decant_prices.decants_of(p)
+        ],
+        problem=plan.problem,
+    )
+
+
+@router.post("/products/decant-prices", response_model=DecantBulkOut)
+def bulk_decant_prices(
+    data: DecantBulkIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)
+):
+    """«Цены распивов» for many perfumes: each product's decants priced from its largest priced
+    bottle (retail ÷ ml × multiplier, rounded up). Checks by default (`dry_run`); with
+    `dry_run=false` sets the chosen products' prices (and ticks them «На сайте» with `show`) in
+    one transaction. Products without a priced bottle are listed and left alone."""
+    stmt = (
+        select(Product)
+        .join(Brand, Brand.id == Product.brand_id)
+        .where(Product.variants.any(ProductVariant.is_decant))
+        .options(
+            joinedload(Product.brand),
+            joinedload(Product.catalog_category),
+            selectinload(Product.variants),
+        )
+        .order_by(Brand.name, Product.name, Product.id)
+    )
+    if data.product_ids is not None:
+        stmt = stmt.where(Product.id.in_(data.product_ids))
+    else:
+        if data.brand_id is not None:
+            stmt = stmt.where(Product.brand_id == data.brand_id)
+        if data.category_id == 0:
+            stmt = stmt.where(Product.category_id.is_(None))
+        elif data.category_id is not None:
+            subtree = categories.load_tree(db).subtree_ids(data.category_id)
+            stmt = stmt.where(Product.category_id.in_(subtree))
+        if data.only_empty:
+            stmt = stmt.where(
+                ~Product.variants.any(ProductVariant.is_decant & (ProductVariant.retail_price > 0))
+            )
+    if not data.dry_run:
+        # The decants of the chosen products, locked before they are read for the plan.
+        db.execute(
+            select(ProductVariant.id)
+            .where(ProductVariant.product_id.in_(stmt.with_only_columns(Product.id).order_by(None)))
+            .order_by(ProductVariant.id)
+            .with_for_update()
+        )
+    products = db.scalars(stmt).unique().all()
+    plans = [decant_prices.plan_by_multiplier(p, data.multiplier) for p in products]
+    ready = [plan for plan in plans if plan.problem is None]
+    changed = 0
+    if not data.dry_run:
+        price_history.label(db, "Цены распивов", admin)
+        for plan in ready:
+            changed += decant_prices.apply(plan.product, plan.prices, data.show)
+        db.commit()
+    return DecantBulkOut(
+        dry_run=data.dry_run,
+        rows=[_bulk_row(plan) for plan in plans],
+        ready=len(ready),
+        changed=changed,
+        show_decants=decants.shown(db),
+    )
 
 
 @router.get("/products/export")
@@ -345,7 +635,7 @@ def create_product(
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
-    if db.get(Brand, data.brand_id) is None:
+    if not _brand_held(db, data.brand_id):
         raise HTTPException(422, "Бренд не найден")
     if data.category_id is None:
         # Apps from before the catalog tree send no category: their products are perfumes.
@@ -385,7 +675,7 @@ def update_product(
 ):
     product = _load_product(db, product_id)
     changes = data.model_dump(exclude_unset=True)
-    if "brand_id" in changes and db.get(Brand, changes["brand_id"]) is None:
+    if "brand_id" in changes and not _brand_held(db, changes["brand_id"]):
         raise HTTPException(422, "Бренд не найден")
     if "category_id" in changes:
         if changes["category_id"] is None:
@@ -702,6 +992,62 @@ def price_history_of(
         )
         for c, v, email in rows
     ]
+
+
+@router.post("/products/{product_id}/decant-prices", response_model=DecantPricesOut)
+def set_decant_prices(
+    product_id: int,
+    data: DecantPricesIn,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    """«Цены распивов» of one product: its decants' retail prices from «₸ за мл», from a multiplier
+    of the largest priced bottle's price per ml, or given by size; with `show` they are ticked «На
+    сайте» too. One transaction, labelled «Цены распивов» in the price history."""
+    db.execute(
+        select(ProductVariant.id)
+        .where(ProductVariant.product_id == product_id)
+        .order_by(ProductVariant.id)
+        .with_for_update()
+    )
+    product = _load_product(db, product_id)
+    decant_list = decant_prices.decants_of(product)
+    if not decant_list:
+        raise HTTPException(422, "У товара нет распивов")
+    if data.prices is not None:
+        sizes = {v.volume_ml for v in decant_list}
+        unknown = sorted(set(data.prices) - sizes)
+        if unknown:
+            raise HTTPException(
+                422, f"У товара нет распива {', '.join(f'{ml} мл' for ml in unknown)}"
+            )
+        if any(price <= 0 for price in data.prices.values()):
+            raise HTTPException(422, "Цена распива должна быть больше нуля")
+        # Every decant of that size (two options of one ml are allowed) gets the price.
+        prices = {v.id: data.prices[v.volume_ml] for v in decant_list if v.volume_ml in data.prices}
+    else:
+        per_ml = data.per_ml
+        if per_ml is None:
+            bottle = decant_prices.bottle_of(product)
+            if bottle is None:
+                raise HTTPException(
+                    422,
+                    "У товара нет флакона с ценой на сайте: укажите цену за мл или цены распивов",
+                )
+            per_ml = decant_prices.per_ml_of(bottle, data.multiplier)
+        prices = {v.id: decant_prices.price_for(per_ml, v.volume_ml) for v in decant_list}
+        bad = next((p for p in map(decant_prices.bad_price, prices.values()) if p), None)
+        if bad:
+            raise HTTPException(422, f"Не сохранено: {bad}")
+    conflict = decant_prices.conflict(decant_list, prices)
+    if conflict:
+        raise HTTPException(422, f"Не сохранено: {conflict}")
+    price_history.label(db, "Цены распивов", admin)
+    changed = decant_prices.apply(product, prices, data.show)
+    db.commit()
+    return DecantPricesOut(
+        product=_load_product(db, product_id), changed=changed, show_decants=decants.shown(db)
+    )
 
 
 @router.get("/products/{product_id}/stock-movements", response_model=list[StockMovementOut])

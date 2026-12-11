@@ -300,6 +300,8 @@ def stats(db: Session = Depends(get_db)):
             )
         )
         or 0,
+        products_not_sold=db.scalar(select(func.count(Product.id)).where(decants.not_on_sale(db)))
+        or 0,
         variants_out=db.scalar(
             select(func.count(ProductVariant.id)).where(
                 ProductVariant.is_active, ProductVariant.stock == 0

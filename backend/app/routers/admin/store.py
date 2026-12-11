@@ -117,6 +117,18 @@ def search_variants(
     return items
 
 
+@router.get("/variants/{variant_id}", response_model=VariantSearchItem)
+def get_variant(
+    variant_id: int, db: Session = Depends(get_db), user: User = Depends(require_staff)
+):
+    """One volume as the till shows it, for a link that opens the till with it («В чек»)."""
+    v = db.get(ProductVariant, variant_id)
+    if v is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Объём не найден")
+    item = variant_item(v)
+    return item if user.role == UserRole.admin else item.model_copy(update={"cost_price": None})
+
+
 @dataclass
 class _Line:
     variant: ProductVariant

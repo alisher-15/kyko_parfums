@@ -184,6 +184,11 @@ export function CardSuggestionPanel({
           onChange={(v) => set({ useFacts: v })}
         />
       )}
+      {card && choice.useFacts && !card.top_notes && !card.mid_notes && !card.base_notes && (
+        <Muted style={{ fontSize: 12 }}>
+          На странице аромата нет пирамиды нот: впишите ноты сами или оставьте поля пустыми.
+        </Muted>
+      )}
       {card && choice.useFacts && (
         <>
           <Field

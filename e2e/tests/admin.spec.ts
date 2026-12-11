@@ -91,7 +91,11 @@ test.describe("Админка", () => {
 
     // No photo was added: the filter «Без фото» finds it, and loses it once a photo is set.
     await page.goto("/admin/products");
+    // The rarer filters are folded under «Ещё фильтры».
+    await expect(page.getByLabel("Без фото")).toBeHidden();
+    await page.locator("summary", { hasText: "Ещё фильтры" }).click();
     await page.getByLabel("Без фото").check();
+    await expect(page.locator("summary", { hasText: "Ещё фильтры · 1" })).toBeVisible();
     await page.getByPlaceholder("Название, бренд, артикул, штрихкод").fill(name);
     await page.getByRole("button", { name: "Найти" }).click();
     await expect(page.getByRole("heading", { name: "Товары · 1" })).toBeVisible();
@@ -139,6 +143,7 @@ test.describe("Админка", () => {
     await page.goto("/admin/products");
     await page.getByPlaceholder("Название, бренд, артикул, штрихкод").fill(name);
     await page.getByRole("button", { name: "Найти" }).click();
+    await page.locator("summary", { hasText: "Ещё фильтры" }).click();
     await page.getByLabel("Без штрихкода").check();
     await expect(page).toHaveURL(/no_barcode=true/);
     await expect(page.getByRole("heading", { name: "Товары · 1" })).toBeVisible();
@@ -258,6 +263,12 @@ test.describe("Админка", () => {
     await expect(page.getByText("По сумме заказа")).toBeHidden();
     await page.getByText("Дополнительно: пороги оптовых цен").click();
     await expect(page.getByText("По сумме заказа")).toBeVisible();
+    // Saving the settings keeps a dollar rate typed but not saved yet.
+    const rate = page.getByRole("form", { name: "Курс доллара" }).getByPlaceholder("например, 505");
+    await rate.fill("777");
+    await page.getByRole("button", { name: "Сохранить", exact: true }).first().click();
+    await expect(page.getByText("Настройки сохранены — новые правила уже действуют на сайте.")).toHaveCount(1);
+    await expect(rate).toHaveValue("777");
     const { updated_at: _, ...settings } = await api("GET", "/admin/settings/pricing", admin);
     try {
       await api("PUT", "/admin/settings/pricing", admin, { ...settings, max_store_discount_percent: 15 });

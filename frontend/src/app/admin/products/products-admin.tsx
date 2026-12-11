@@ -58,6 +58,13 @@ export function ProductsAdmin() {
   const stockState = params.get("stock_state") ?? (params.get("backordered") === "true" ? "minus" : "");
   const noCost = params.get("no_cost") === "true";
   const page = Math.max(1, Math.floor(Number(params.get("page"))) || 1);
+  // «Ещё фильтры»: how many of the folded ones are set; a set one opens the fold (a link from the
+  // overview, the list come back to), and it stays open after it is cleared.
+  const moreSet = [active, priceCheck, stockState, noCost, noVariants, onlyNew, noPhoto, noBarcode].filter(
+    Boolean,
+  ).length;
+  const [moreOpen, setMoreOpen] = useState(moreSet > 0);
+  if (moreSet > 0 && !moreOpen) setMoreOpen(true);
 
   useEffect(() => {
     rememberProductsList(committed ? `${PRODUCTS_LIST}?${committed}` : PRODUCTS_LIST);
@@ -100,7 +107,8 @@ export function ProductsAdmin() {
     }
   };
 
-  const brands = useApi<Brand[]>("/admin/brands");
+  // Counted within the chosen section (its subtree), so a cosmetics section offers its own brands.
+  const brands = useApi<Brand[]>("/admin/brands", { query: { category_id: categoryId } });
   const tree = useApi<AdminCategory[]>("/admin/categories");
   const sectionOf = (p: AdminProduct) =>
     p.category_id && tree.data ? fullName(tree.data, p.category_id) : null;
@@ -153,7 +161,6 @@ export function ProductsAdmin() {
           onSearch={(q) => setFilters({ q })}
           onOpen={(href) => router.push(href)}
         />
-        <BrandFilter brands={brands.data} value={brandId} onChange={(id) => setFilters({ brand_id: id })} />
         <select
           className="input w-auto"
           value={categoryId}
@@ -161,92 +168,105 @@ export function ProductsAdmin() {
           aria-label="Раздел"
         >
           <option value="">Все разделы</option>
+          <option value="0">Без раздела</option>
           {tree.data &&
             sectionChoices(tree.data, { selected: Number(categoryId) || null }).options.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.label}
               </option>
             ))}
-          <option value="0">Без раздела</option>
         </select>
-        <select
-          className="input w-auto"
-          value={active}
-          onChange={(e) => setFilters({ is_active: e.target.value })}
-          aria-label="На сайте"
+        <BrandFilter brands={brands.data} value={brandId} onChange={(id) => setFilters({ brand_id: id })} />
+        {/* The rarer filters, folded; open while one of them is set. */}
+        <details
+          className="w-full"
+          open={moreOpen}
+          onToggle={(e) => setMoreOpen(e.currentTarget.open)}
         >
-          <option value="">На сайте и скрытые</option>
-          <option value="true">На сайте</option>
-          <option value="false">Скрытые</option>
-        </select>
-        <select
-          className="input w-auto"
-          value={priceCheck}
-          onChange={(e) => setFilters({ price_check: e.target.value })}
-          aria-label="Проверка цен"
-          title="Наценка сравнивается с той, что объём запомнил, когда цены ставили вручную; ±5 пунктов не в счёт"
-        >
-          <option value="">Цены: все</option>
-          <option value="below_cost">Цена ниже себестоимости</option>
-          <option value="markup_down">Наценка упала</option>
-          <option value="markup_up">Наценка выросла</option>
-        </select>
-        <select
-          className="input w-auto"
-          value={stockState}
-          onChange={(e) => setFilters({ stock_state: e.target.value, backordered: "" })}
-          aria-label="Остаток"
-        >
-          <option value="">Остаток: любой</option>
-          <option value="few">Мало (1–5 шт.)</option>
-          <option value="out">Нет в наличии</option>
-          <option value="minus">Нужно заказать (в минусе)</option>
-        </select>
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            className="accent-gold"
-            checked={noCost}
-            onChange={(e) => setFilters({ no_cost: e.target.checked })}
-          />
-          Без себестоимости
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            className="accent-gold"
-            checked={noVariants}
-            onChange={(e) => setFilters({ no_variants: e.target.checked })}
-          />
-          Без цен/объёмов
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            className="accent-gold"
-            checked={onlyNew}
-            onChange={(e) => setFilters({ is_new: e.target.checked })}
-          />
-          Выбор Kyko
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            className="accent-gold"
-            checked={noPhoto}
-            onChange={(e) => setFilters({ no_photo: e.target.checked })}
-          />
-          Без фото
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            className="accent-gold"
-            checked={noBarcode}
-            onChange={(e) => setFilters({ no_barcode: e.target.checked })}
-          />
-          Без штрихкода
-        </label>
+          <summary className="cursor-pointer text-sm text-muted select-none hover:text-ink">
+            Ещё фильтры{moreSet > 0 ? ` · ${moreSet}` : ""}
+          </summary>
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <select
+              className="input w-auto"
+              value={active}
+              onChange={(e) => setFilters({ is_active: e.target.value })}
+              aria-label="На сайте"
+            >
+              <option value="">На сайте и скрытые</option>
+              <option value="true">На сайте</option>
+              <option value="false">Скрытые</option>
+            </select>
+            <select
+              className="input w-auto"
+              value={priceCheck}
+              onChange={(e) => setFilters({ price_check: e.target.value })}
+              aria-label="Проверка цен"
+              title="Наценка сравнивается с той, что объём запомнил, когда цены ставили вручную; ±5 пунктов не в счёт"
+            >
+              <option value="">Цены: все</option>
+              <option value="below_cost">Цена ниже себестоимости</option>
+              <option value="markup_down">Наценка упала</option>
+              <option value="markup_up">Наценка выросла</option>
+            </select>
+            <select
+              className="input w-auto"
+              value={stockState}
+              onChange={(e) => setFilters({ stock_state: e.target.value, backordered: "" })}
+              aria-label="Остаток"
+            >
+              <option value="">Остаток: любой</option>
+              <option value="few">Мало (1–5 шт.)</option>
+              <option value="out">Нет в наличии</option>
+              <option value="minus">Нужно заказать (в минусе)</option>
+            </select>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="accent-gold"
+                checked={noCost}
+                onChange={(e) => setFilters({ no_cost: e.target.checked })}
+              />
+              Без себестоимости
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="accent-gold"
+                checked={noVariants}
+                onChange={(e) => setFilters({ no_variants: e.target.checked })}
+              />
+              Без цен/объёмов
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="accent-gold"
+                checked={onlyNew}
+                onChange={(e) => setFilters({ is_new: e.target.checked })}
+              />
+              Выбор Kyko
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="accent-gold"
+                checked={noPhoto}
+                onChange={(e) => setFilters({ no_photo: e.target.checked })}
+              />
+              Без фото
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                className="accent-gold"
+                checked={noBarcode}
+                onChange={(e) => setFilters({ no_barcode: e.target.checked })}
+              />
+              Без штрихкода
+            </label>
+          </div>
+        </details>
       </div>
 
       {exportError && <ErrorBox>{exportError}</ErrorBox>}

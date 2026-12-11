@@ -1,8 +1,8 @@
 // The admin products list's «Бренд» filter (components/admin/BrandFilter.tsx); the app's
 // mobile/src/lib/brand-options.ts and chip-picker.ts are the same logic.
 
-/** Brands listed before «Ещё N — уточните поиск». */
-export const BRANDS_SHOWN = 12;
+/** Brands listed before «Ещё N — уточните поиск» (as many as the app's chips). */
+export const BRANDS_SHOWN = 10;
 
 interface BrandCount {
   id: number;
@@ -52,6 +52,9 @@ export function brandMatches(
   const matching = needle ? options.filter((o) => o.name.toLowerCase().includes(needle)) : options;
   const first = matching.slice(0, limit);
   const chosen = selected === null ? undefined : options.find((o) => o.id === selected);
-  const shown = chosen && !first.includes(chosen) ? [chosen, ...first] : first;
-  return { shown, matching: matching.length, hidden: Math.max(matching.length - limit, 0) };
+  const pulled = chosen !== undefined && !first.includes(chosen);
+  const shown = pulled ? [chosen, ...first] : first;
+  // A chosen brand pulled in front from beyond the limit is shown, so not among the hidden.
+  const beyond = pulled && matching.includes(chosen) ? 1 : 0;
+  return { shown, matching: matching.length, hidden: Math.max(matching.length - limit - beyond, 0) };
 }

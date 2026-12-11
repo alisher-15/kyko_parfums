@@ -6,7 +6,7 @@ import { AdminHeader } from "@/components/admin/AdminHeader";
 import { ImageUpload } from "@/components/admin/ImageUpload";
 import { ErrorBox, Spinner } from "@/components/ui";
 import { api } from "@/lib/api";
-import { KIND_LABELS, childrenOf, pathOf, sectionChoices } from "@/lib/categories";
+import { KIND_LABELS, childrenOf, moveQuestion, pathOf, sectionChoices } from "@/lib/categories";
 import { plural } from "@/lib/format";
 import type { AdminCategory, CategoryKind } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
@@ -28,8 +28,15 @@ export default function AdminCategoriesPage() {
   const [name, setName] = useState("");
   const [kind, setKind] = useState<CategoryKind>("cosmetics");
   const [hideEmpty, setHideEmpty] = useState(false);
-  // Sections are folded: their groups open on «▸». `null`: as each section decides.
-  const [allOpen, setAllOpen] = useState<boolean | null>(null);
+  // Sections are folded: their groups open on «▸». The open ones; «Развернуть все» opens every
+  // section, and a section folded afterwards folds alone.
+  const [openIds, setOpenIds] = useState<ReadonlySet<number>>(new Set());
+  const toggle = (id: number) =>
+    setOpenIds((now) => {
+      const next = new Set(now);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
 
   const run: Run = async (fn) => {
     setMsg(null);
@@ -104,10 +111,10 @@ export default function AdminCategoriesPage() {
           />
           Скрыть пустые
         </label>
-        <button type="button" className="btn btn-outline btn-sm" onClick={() => setAllOpen(true)}>
+        <button type="button" className="btn btn-outline btn-sm" onClick={() => setOpenIds(new Set(childrenOf(data, null).map((c) => c.id)))}>
           Развернуть все
         </button>
-        <button type="button" className="btn btn-outline btn-sm" onClick={() => setAllOpen(false)}>
+        <button type="button" className="btn btn-outline btn-sm" onClick={() => setOpenIds(new Set())}>
           Свернуть все
         </button>
       </div>
@@ -122,8 +129,8 @@ export default function AdminCategoriesPage() {
                 all={data}
                 run={run}
                 hideEmpty={hideEmpty}
-                allOpen={allOpen}
-                onToggle={() => setAllOpen(null)}
+                open={openIds.has(section.id)}
+                onToggle={() => toggle(section.id)}
               />
             </div>
           ))}
@@ -137,22 +144,21 @@ function Node({
   all,
   run,
   hideEmpty,
-  allOpen,
+  open: sectionOpen,
   onToggle,
 }: {
   node: AdminCategory;
   all: AdminCategory[];
   run: Run;
   hideEmpty: boolean;
-  /** «Развернуть все» / «Свернуть все»; null: each section as the owner left it. */
-  allOpen: boolean | null;
+  /** A section's groups are shown (the page keeps which). */
+  open: boolean;
   onToggle: () => void;
 }) {
   const [mode, setMode] = useState<"view" | "edit" | "add" | "move">("view");
-  const [ownOpen, setOwnOpen] = useState(false);
   const depth = pathOf(all, node.id).length;
   // Only a section folds: its groups are few and shown whole once it is open.
-  const open = depth > 1 || (allOpen ?? ownOpen);
+  const open = depth > 1 || sectionOpen;
   const allChildren = childrenOf(all, node.id);
   const children = allChildren.filter((c) => !hideEmpty || c.product_count > 0);
   const siblings = childrenOf(all, node.parent_id);
@@ -180,14 +186,11 @@ function Node({
         {depth === 1 && (
           <button
             type="button"
-            className="w-6 shrink-0 text-muted hover:text-ink disabled:opacity-30"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-white hover:text-ink disabled:opacity-30"
             disabled={allChildren.length === 0}
             aria-expanded={allChildren.length ? open : undefined}
             aria-label={`${node.name}: ${open ? "свернуть" : "развернуть"} группы`}
-            onClick={() => {
-              setOwnOpen(!open);
-              onToggle();
-            }}
+            onClick={onToggle}
           >
             {open ? "▾" : "▸"}
           </button>
@@ -267,10 +270,7 @@ function Node({
           onDone={(added) => {
             setMode("view");
             // The new group is shown: its section opens.
-            if (added) {
-              setOwnOpen(true);
-              onToggle();
-            }
+            if (added && depth === 1 && !sectionOpen) onToggle();
           }}
           depth={depth}
         />
@@ -290,7 +290,7 @@ function Node({
             all={all}
             run={run}
             hideEmpty={hideEmpty}
-            allOpen={allOpen}
+            open
             onToggle={onToggle}
           />
         ))}
@@ -465,8 +465,7 @@ function MoveProducts({
     e.preventDefault();
     const to = targets.find((c) => String(c.id) === target);
     if (!to) return;
-    const what = `${count} ${plural(count, "товар", "товара", "товаров")}`;
-    if (!confirm(`Перенести ${what} из «${node.name}» в «${to.label}»?`)) return;
+    if (!confirm(moveQuestion(all, { from: node.id, to: to.id, count }))) return;
     const body = { target_id: Number(target) };
     if (await run(() => api(`/admin/categories/${node.id}/move-products`, { body }))) onDone();
   };

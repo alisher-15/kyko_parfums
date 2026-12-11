@@ -6,30 +6,52 @@ import { RateCard } from "@/components/admin/RateCard";
 import { TelegramCard } from "@/components/admin/TelegramCard";
 import { ErrorBox, Field, Spinner, SuccessBox } from "@/components/ui";
 import { api } from "@/lib/api";
-import { CURRENCY, dateTime } from "@/lib/format";
+import { CURRENCY, dateTime, money } from "@/lib/format";
 import type { PricingMode, PricingSettings } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 
 export default function PricingSettingsPage() {
   const { data, error, reload } = useApi<PricingSettings>("/admin/settings/pricing");
-  // Lives here: the form is re-created with fresh data after saving.
-  const [saved, setSaved] = useState(false);
   if (error) return <ErrorBox>{error.message}</ErrorBox>;
   if (!data) return <Spinner />;
   return (
     <div className="max-w-3xl space-y-8">
       <AdminHeader title="Настройки" />
-      <SettingsBody
-        key={data.updated_at}
-        initial={data}
-        saved={saved}
-        onSaved={() => {
-          setSaved(true);
-          reload();
-        }}
-      />
+      {/* Not keyed by updated_at: a remount after «Сохранить» would also wipe what is typed but
+          not saved yet in the dollar rate and Telegram cards inside. */}
+      <SettingsBody initial={data} onSaved={reload} />
     </div>
   );
+}
+
+type SettingsForm = ReturnType<typeof formOf>;
+
+function formOf(s: PricingSettings) {
+  return {
+    mode: s.mode,
+    wholesale_min_order_amount: String(s.wholesale_min_order_amount),
+    bulk_min_order_amount: String(s.bulk_min_order_amount),
+    wholesale_min_item_qty: String(s.wholesale_min_item_qty),
+    bulk_min_item_qty: String(s.bulk_min_item_qty),
+    max_store_discount_percent: String(s.max_store_discount_percent),
+    show_next_tier: s.show_next_tier,
+    show_decants: s.show_decants ?? true,
+    next_tier_terms: s.next_tier_terms ?? "",
+  };
+}
+
+/** The line under «Дополнительно» about the thresholds as they are saved now. */
+function thresholdsNow(s: PricingSettings) {
+  if (s.mode === "order_total") {
+    if (!s.wholesale_min_order_amount && !s.bulk_min_order_amount) {
+      return "Сейчас оба порога — 0: оптовая цена зависит только от роли.";
+    }
+    return `Сейчас: опт — заказ от ${money(s.wholesale_min_order_amount)}, крупный опт — от ${money(s.bulk_min_order_amount)}.`;
+  }
+  if (s.wholesale_min_item_qty <= 1 && s.bulk_min_item_qty <= 1) {
+    return "Сейчас оба порога — 1 шт.: оптовая цена зависит только от роли.";
+  }
+  return `Сейчас: опт — от ${s.wholesale_min_item_qty} шт. одной позиции, крупный опт — от ${s.bulk_min_item_qty} шт.`;
 }
 
 /**
@@ -40,34 +62,34 @@ export default function PricingSettingsPage() {
  */
 function SettingsBody({
   initial,
-  saved,
   onSaved,
 }: {
   initial: PricingSettings;
-  saved: boolean;
   onSaved: () => void;
 }) {
-  const [form, setForm] = useState({
-    mode: initial.mode,
-    wholesale_min_order_amount: String(initial.wholesale_min_order_amount),
-    bulk_min_order_amount: String(initial.bulk_min_order_amount),
-    wholesale_min_item_qty: String(initial.wholesale_min_item_qty),
-    bulk_min_item_qty: String(initial.bulk_min_item_qty),
-    max_store_discount_percent: String(initial.max_store_discount_percent),
-    show_next_tier: initial.show_next_tier,
-    show_decants: initial.show_decants ?? true,
-    next_tier_terms: initial.next_tier_terms ?? "",
-  });
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [form, setForm] = useState<SettingsForm>(() => formOf(initial));
+  // Which of the two forms was saved last, to show its message under it alone.
+  const [savedIn, setSavedIn] = useState<"main" | "thresholds" | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string; where: "main" | "thresholds" } | null>(null);
 
   const set = (key: keyof typeof form) => (e: { target: { value: string } }) =>
     setForm({ ...form, [key]: e.target.value });
 
-  const submit = async (e: FormEvent) => {
+  const submit = (where: "main" | "thresholds") => async (e: FormEvent) => {
     e.preventDefault();
     setMsg(null);
+    setSavedIn(null);
+    if (
+      (initial.show_decants ?? true) &&
+      !form.show_decants &&
+      !window.confirm(
+        "Скрыть все распивы у покупателей? На сайте и в приложении их перестанут видеть; в админке и на кассе они останутся.",
+      )
+    ) {
+      return;
+    }
     try {
-      await api("/admin/settings/pricing", {
+      const fresh = await api<PricingSettings>("/admin/settings/pricing", {
         method: "PUT",
         body: {
           mode: form.mode,
@@ -81,16 +103,19 @@ function SettingsBody({
           next_tier_terms: form.next_tier_terms.trim() || null,
         },
       });
+      // The form shows what was saved (numbers as the server keeps them).
+      setForm(formOf(fresh));
+      setSavedIn(where);
       onSaved();
     } catch (err) {
-      setMsg({ ok: false, text: err instanceof Error ? err.message : String(err) });
+      setMsg({ ok: false, text: err instanceof Error ? err.message : String(err), where });
     }
   };
 
-  const status = (
+  const status = (where: "main" | "thresholds") => (
     <>
-      {msg && (msg.ok ? <SuccessBox>{msg.text}</SuccessBox> : <ErrorBox>{msg.text}</ErrorBox>)}
-      {saved && !msg && (
+      {msg?.where === where && (msg.ok ? <SuccessBox>{msg.text}</SuccessBox> : <ErrorBox>{msg.text}</ErrorBox>)}
+      {savedIn === where && !msg && (
         <SuccessBox>Настройки сохранены — новые правила уже действуют на сайте.</SuccessBox>
       )}
       <div className="flex items-center gap-4">
@@ -103,12 +128,11 @@ function SettingsBody({
   );
 
   const thresholds = (
-    <form onSubmit={submit} className="space-y-6">
+    <form onSubmit={submit("thresholds")} className="space-y-6">
       <p className="text-sm text-muted">
         У каждого объёма три цены: розница, опт и крупный опт. Роль пользователя определяет лучшую
         доступную ему цену, а порог — когда она применяется. Если порог не достигнут, заказ
-        считается по рознице, а в корзине покупатель видит, сколько не хватает. Сейчас оба порога
-        — 0: оптовая цена зависит только от роли.
+        считается по рознице, а в корзине покупатель видит, сколько не хватает.
       </p>
 
       <div className="grid gap-3 sm:grid-cols-2">
@@ -169,13 +193,13 @@ function SettingsBody({
           </>
         )}
       </div>
-      {status}
+      {status("thresholds")}
     </form>
   );
 
   return (
     <>
-      <form onSubmit={submit} className="space-y-6">
+      <form onSubmit={submit("main")} className="space-y-6">
         <div className="card space-y-3 p-5">
           <div className="font-semibold">Распивы</div>
           <p className="text-sm text-muted">
@@ -237,12 +261,15 @@ function SettingsBody({
           </Field>
         </div>
 
-        {status}
+        {status("main")}
       </form>
       <RateCard />
       <TelegramCard />
       <details className="card p-5">
-        <summary className="cursor-pointer font-semibold">Дополнительно: пороги оптовых цен</summary>
+        <summary className="cursor-pointer font-semibold">
+          Дополнительно: пороги оптовых цен
+          <span className="block text-sm font-normal text-muted">{thresholdsNow(initial)}</span>
+        </summary>
         <div className="mt-4">{thresholds}</div>
       </details>
     </>

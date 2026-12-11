@@ -1,6 +1,7 @@
 "use client";
 
 import type { AdminCategory, Category, CategoryKind } from "./types";
+import { plural } from "./format";
 import { useApi } from "./use-api";
 
 // The catalog tree: sections («Парфюмерия», «Наборы», «Макияж», …) and their groups («Губы»). The
@@ -100,4 +101,24 @@ export function sectionChoices(
 export function showAllLabel(empty: number): string {
   const one = empty % 10 === 1 && empty % 100 !== 11;
   return `Показать все разделы (${empty} ${one ? "пустой" : "пустых"})`;
+}
+
+/**
+ * The question before «Перенести все товары в…»: the target by its path, without the count, and
+ * a warning when the products change kind (perfume fields hide in cosmetics, and so on). The
+ * app's `moveQuestion` (mobile/src/lib/section-options.ts) asks the same.
+ */
+export function moveQuestion(
+  all: Pick<AdminCategory, "id" | "parent_id" | "name" | "kind">[],
+  { from, to, count }: { from: number; to: number; count: number },
+): string {
+  const what = `${count} ${plural(count, "товар", "товара", "товаров")}`;
+  const kindOf = (id: number) => pathOf(all, id)[0]?.kind;
+  const before = kindOf(from);
+  const after = kindOf(to);
+  const change =
+    before && after && before !== after
+      ? ` Они станут «${KIND_LABELS[after]}»: поля, которых у этого вида нет, скроются (данные сохранятся).`
+      : "";
+  return `Перенести ${what} из «${fullName(all, from)}» в «${fullName(all, to)}»?${change}`;
 }

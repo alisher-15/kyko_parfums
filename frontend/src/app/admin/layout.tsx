@@ -6,6 +6,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { RequireAuth } from "@/components/RequireAuth";
 import { ErrorBox } from "@/components/ui";
 import { useAuth } from "@/lib/auth";
+import { confirmLeave } from "@/lib/leave-guard";
 import { STAFF_ROLES, may, navGroupsFor, navItemOf, pageLabelOf, staffHome } from "@/lib/staff";
 
 
@@ -43,7 +44,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
               <Link href="/" className="hover:text-white">
                 ← На сайт
               </Link>
-              <button onClick={() => logout()} className="hover:text-white">
+              <button onClick={() => confirmLeave() && logout()} className="hover:text-white">
                 Выйти
               </button>
             </div>
@@ -95,7 +96,7 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
             <Link href="/" className="block py-1 hover:text-white">
               ← На сайт
             </Link>
-            <button onClick={() => logout()} className="py-1 hover:text-white">
+            <button onClick={() => confirmLeave() && logout()} className="py-1 hover:text-white">
               Выйти
             </button>
           </div>

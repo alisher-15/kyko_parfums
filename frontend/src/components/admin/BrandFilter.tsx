@@ -7,7 +7,7 @@ import type { Brand } from "@/lib/types";
 /**
  * «Бренд» in the products list's filters: hundreds of brands from the price lists, so a search
  * field rather than a long list. It offers only the brands that have products, with their counts
- * («Chanel · 42»), the most products first, the first dozen matches; the chosen brand shows in the
+ * («Chanel · 42»), the most products first, the first ten matches; the chosen brand shows in the
  * field with a × that clears it. The app's filter sheet (ChipPicker) does the same.
  */
 export function BrandFilter({
@@ -33,6 +33,12 @@ export function BrandFilter({
   // «Все бренды» heads the list until something is typed.
   const items: (BrandOption | null)[] = query.trim() ? shown : [null, ...shown];
 
+  // On opening, the chosen brand is the active row, so Enter right away keeps it.
+  const openList = () => {
+    if (open) return;
+    setOpen(true);
+    setActive(Math.max(0, items.findIndex((o) => (o ? o.id === selectedId : selectedId === null))));
+  };
   const close = () => {
     setOpen(false);
     setQuery("");
@@ -48,7 +54,7 @@ export function BrandFilter({
     <div className="relative w-full sm:w-64">
       <input
         ref={input}
-        className={`input ${value ? "pr-9" : ""}`}
+        className={`input ${value ? "pr-10" : ""}`}
         role="combobox"
         aria-label="Бренд"
         aria-expanded={open}
@@ -58,8 +64,8 @@ export function BrandFilter({
         autoComplete="off"
         placeholder={selected ? selected.label : "Все бренды"}
         value={open ? query : (selected?.label ?? "")}
-        onFocus={() => setOpen(true)}
-        onClick={() => setOpen(true)}
+        onFocus={openList}
+        onClick={openList}
         onBlur={close}
         onChange={(e) => {
           setQuery(e.target.value);
@@ -69,7 +75,7 @@ export function BrandFilter({
         onKeyDown={(e) => {
           if (e.key === "ArrowDown") {
             e.preventDefault();
-            setOpen(true);
+            openList();
             setActive((i) => Math.min(i + 1, items.length - 1));
           } else if (e.key === "ArrowUp") {
             e.preventDefault();
@@ -87,7 +93,7 @@ export function BrandFilter({
         <button
           type="button"
           className={
-            "absolute top-1/2 right-2 -translate-y-1/2 rounded px-1.5 text-lg leading-none text-muted hover:text-ink"
+            "absolute top-1/2 right-1 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded text-lg leading-none text-muted hover:text-ink"
           }
           aria-label="Сбросить бренд"
           title="Все бренды"

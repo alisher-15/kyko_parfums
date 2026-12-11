@@ -128,7 +128,8 @@ test.describe("Разделы каталога", () => {
 
     // A new product starts as a perfume; a cosmetics section hides the perfume fields.
     await page.goto("/admin/products/new");
-    const section = page.getByLabel("Раздел");
+    // Exact: «Показать все разделы» beside it has «раздел» in its label too.
+    const section = page.getByRole("combobox", { name: "Раздел", exact: true });
     await expect(section.locator("option:checked")).toHaveText(/^Парфюмерия( · \d+)?$/);
     await expect(page.getByLabel("Группа ароматов")).toBeVisible();
     // Only the sections with products are offered, with their counts; the empty ones on request.

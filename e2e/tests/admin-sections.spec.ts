@@ -48,6 +48,8 @@ test.describe("Админка: меню по группам, разделы, г�
     const group = all.find((c) => c.name === `Группа ${tag}`)!;
     all = await api("POST", "/admin/categories", admin, { name: `Новый ${tag}` });
     const to = all.find((c) => c.name === `Новый ${tag}`)!;
+    all = await api("POST", "/admin/categories", admin, { name: `Вторая ${tag}`, parent_id: to.id });
+    const second = all.find((c) => c.name === `Вторая ${tag}`)!;
     const brand = await api("POST", "/admin/brands", admin, { name: `E2E Move ${tag}` });
     const made = [];
     for (const [name, category_id] of [
@@ -72,13 +74,25 @@ test.describe("Админка: меню по группам, разделы, г�
       await expect(page.getByText(`Группа ${tag}`, { exact: true })).toHaveCount(0);
       await page.getByRole("button", { name: `Старый ${tag}: развернуть группы` }).click();
       await expect(page.getByText(`Группа ${tag}`, { exact: true })).toBeVisible();
+      // «Развернуть все», then one section folded: the others stay open.
+      await page.getByRole("button", { name: "Развернуть все" }).click();
+      await expect(page.getByText(`Вторая ${tag}`, { exact: true })).toBeVisible();
+      await page.getByRole("button", { name: `Старый ${tag}: свернуть группы` }).click();
+      await expect(page.getByText(`Группа ${tag}`, { exact: true })).toHaveCount(0);
+      await expect(page.getByText(`Вторая ${tag}`, { exact: true })).toBeVisible();
+      await page.getByRole("button", { name: `Старый ${tag}: развернуть группы` }).click();
 
       await row.getByRole("button", { name: "Перенести все товары в…" }).click();
       const target = page.getByLabel(/Перенести 2 товара \(с группами\) в/);
       // A node inside the section is never offered.
       await expect(target.locator("option", { hasText: `Группа ${tag}` })).toHaveCount(0);
       await target.selectOption(String(to.id));
-      page.once("dialog", (d) => d.accept());
+      // The question names the section by its path, without the count; same kind, no warning.
+      let question = "";
+      page.once("dialog", (d) => {
+        question = d.message();
+        void d.accept();
+      });
       await page.getByRole("button", { name: "Перенести", exact: true }).click();
       await expect
         .poll(async () => {
@@ -86,12 +100,13 @@ test.describe("Админка: меню по группам, разделы, г�
           return now.find((c) => c.id === to.id)?.product_count;
         })
         .toBe(2);
+      expect(question).toBe(`Перенести 2 товара из «Старый ${tag}» в «Новый ${tag}»?`);
       for (const p of made) {
         expect((await api("GET", `/admin/products/${p.id}`, admin)).category_id).toBe(to.id);
       }
     } finally {
       for (const p of made) await api("DELETE", `/admin/products/${p.id}`, admin).catch(() => {});
-      for (const id of [group.id, from.id, to.id]) await api("DELETE", `/admin/categories/${id}`, admin).catch(() => {});
+      for (const id of [group.id, from.id, second.id, to.id]) await api("DELETE", `/admin/categories/${id}`, admin).catch(() => {});
     }
   });
 
@@ -102,12 +117,18 @@ test.describe("Админка: меню по группам, разделы, г�
     const empty = await api("POST", "/admin/brands", admin, { name: `E2E Пустой ${tag}` });
     const all: Node[] = await api("POST", "/admin/categories", admin, { name: `Пустой раздел ${tag}` });
     const emptySection = all.find((c) => c.name === `Пустой раздел ${tag}`)!;
+    const placed: Node[] = await api("POST", "/admin/categories", admin, { name: `Свой раздел ${tag}` });
+    const ownSection = placed.find((c) => c.name === `Свой раздел ${tag}`)!;
     const made = [];
-    for (const name of [`Первый ${tag}`, `Второй ${tag}`]) {
+    for (const [name, category_id] of [
+      [`Первый ${tag}`, ownSection.id],
+      [`Второй ${tag}`, undefined],
+    ] as const) {
       made.push(
         await api("POST", "/admin/products", admin, {
           brand_id: full.id,
           name,
+          category_id,
           is_active: false,
           variants: [{ volume_ml: 50, stock: 0, retail_price: 5000 }],
         }),
@@ -132,13 +153,25 @@ test.describe("Админка: меню по группам, разделы, г�
       await expect(brand).toHaveValue(`E2E Полный ${tag} · 2`);
       await expect(page.getByText(`Первый ${tag}`, { exact: true }).filter({ visible: true }).first()).toBeVisible();
 
+      // Enter right after focusing keeps the chosen brand.
+      await brand.focus();
+      await brand.press("Enter");
+      await expect(page).toHaveURL(new RegExp(`brand_id=${full.id}`));
+
       await page.getByRole("button", { name: "Сбросить бренд" }).click();
       await expect(page).not.toHaveURL(/brand_id=/);
       await expect(brand).toHaveValue("");
+
+      // Within a section the brand counts only its products.
+      await section.selectOption(String(ownSection.id));
+      await expect(page).toHaveURL(new RegExp(`category_id=${ownSection.id}`));
+      await brand.fill(tag);
+      await expect(list.getByRole("option", { name: `E2E Полный ${tag} · 1` })).toBeVisible();
+      await brand.press("Escape");
     } finally {
       for (const p of made) await api("DELETE", `/admin/products/${p.id}`, admin).catch(() => {});
       for (const id of [full.id, empty.id]) await api("DELETE", `/admin/brands/${id}`, admin).catch(() => {});
-      await api("DELETE", `/admin/categories/${emptySection.id}`, admin).catch(() => {});
+      for (const id of [emptySection.id, ownSection.id]) await api("DELETE", `/admin/categories/${id}`, admin).catch(() => {});
     }
   });
 
@@ -166,6 +199,17 @@ test.describe("Админка: меню по группам, разделы, г�
     // Declined: the page stays with the change.
     page.once("dialog", (d) => d.dismiss());
     await page.getByRole("link", { name: "Акции →" }).click();
+    await expect(page).toHaveURL(/\/admin\/home$/);
+    await expect(page.getByText("Изменения ещё не сохранены")).toBeVisible();
+
+    // The browser's Back asks too; declined, the page stays with the change.
+    let asked = false;
+    page.once("dialog", (d) => {
+      asked = true;
+      void d.dismiss();
+    });
+    await page.evaluate(() => window.history.back());
+    await expect.poll(() => asked).toBe(true);
     await expect(page).toHaveURL(/\/admin\/home$/);
     await expect(page.getByText("Изменения ещё не сохранены")).toBeVisible();
 

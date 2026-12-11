@@ -33,7 +33,7 @@ export function SectionSelect({
   return (
     <div>
       <Field label="Раздел" hint={hint}>
-        <select className="input" required={required} value={value} onChange={(e) => onChange(e.target.value)}>
+        <select className="input" aria-label="Раздел" required={required} value={value} onChange={(e) => onChange(e.target.value)}>
           <option value="">{placeholder}</option>
           {options.map((c) => (
             <option key={c.id} value={c.id}>

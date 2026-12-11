@@ -36,6 +36,11 @@ function payload(rows: AdminHomeBlock[]) {
   };
 }
 
+/** Whether two lists of rows would be saved the same. */
+function sameBody(a: AdminHomeBlock[], b: AdminHomeBlock[]) {
+  return JSON.stringify(payload(a)) === JSON.stringify(payload(b));
+}
+
 /**
  * «Главная страница»: the order of the home page's blocks, which are shown, their headings and
  * hints, the days they run and who sees them. The site and the app read it from GET /api/home;
@@ -45,10 +50,14 @@ export default function AdminHomePage() {
   const { data, error } = useApi<AdminHomeBlock[]>("/admin/home-blocks");
   // The owner's edits until they are saved; the saved rows otherwise.
   const [draft, setDraft] = useState<AdminHomeBlock[] | null>(null);
+  // The rows as last saved (or reset); the loaded rows until then.
+  const [saved, setSaved] = useState<AdminHomeBlock[] | null>(null);
   const [busy, setBusy] = useState(false);
-  const [dirty, setDirty] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const rows = draft ?? data;
+  const base = saved ?? data;
+  // Unsaved means what would be sent differs from what is saved: an edit undone by hand is not one.
+  const dirty = draft !== null && base !== undefined && !sameBody(draft, base);
   // Unsaved changes: the browser asks before a reload, and a link of the site asks too.
   useLeaveGuard(dirty);
 
@@ -57,12 +66,10 @@ export default function AdminHomePage() {
 
   const edit = (key: string, change: Partial<AdminHomeBlock>) => {
     setMsg(null);
-    setDirty(true);
     setDraft(rows.map((b) => (b.key === key ? { ...b, ...change } : b)));
   };
   const move = (index: number, by: -1 | 1) => {
     setMsg(null);
-    setDirty(true);
     const next = rows.slice();
     [next[index], next[index + by]] = [next[index + by], next[index]];
     setDraft(next);
@@ -72,8 +79,9 @@ export default function AdminHomePage() {
     setBusy(true);
     setMsg(null);
     try {
-      setDraft(await request());
-      setDirty(false);
+      const rows = await request();
+      setDraft(rows);
+      setSaved(rows);
       setMsg({ ok: true, text: done });
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : String(err) });

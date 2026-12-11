@@ -70,7 +70,7 @@ test.describe("Админка: заказы и отчёты", () => {
     await panel.getByRole("button", { name: "+ Добавить товар" }).click();
     await panel.getByPlaceholder("Название, бренд, артикул или штрихкод").fill("coco");
     await panel.getByRole("button", { name: /Coco Mademoiselle, 100 мл/ }).first().click();
-    await expect(panel.getByText("новая")).toBeVisible();
+    await expect(panel.getByText("новая", { exact: true })).toBeVisible();
     // The server's preview prices the new line before saving.
     await expect(panel.getByText(/^по \d/)).toBeVisible();
     await panel.getByRole("button", { name: "Сохранить изменения" }).click();

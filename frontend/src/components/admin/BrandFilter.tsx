@@ -50,9 +50,11 @@ export function BrandFilter({
     setActive(0);
   };
   const hover = (e: MouseEvent, i: number) => {
+    // The last pointer position: a move event with the pointer where it was (sent when the list
+    // re-renders under a resting mouse) never takes the active row from the keyboard.
     const at = restingAt.current;
-    if (!at) restingAt.current = [e.screenX, e.screenY];
-    else if (at[0] !== e.screenX || at[1] !== e.screenY) setActive(i);
+    restingAt.current = [e.screenX, e.screenY];
+    if (at && (at[0] !== e.screenX || at[1] !== e.screenY)) setActive(i);
   };
   const pick = (option: BrandOption | null) => {
     onChange(option ? String(option.id) : "");

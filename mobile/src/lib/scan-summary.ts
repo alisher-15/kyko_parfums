@@ -1,6 +1,6 @@
-import type { AdminProduct, AdminVariant, VariantSearchItem } from "./admin-types";
+import type { AdminProduct, VariantSearchItem } from "./admin-types";
 import { api, ApiError } from "./api";
-import { isEmptyDecant, volumeLabel } from "./format";
+import { volumeLabel } from "./format";
 
 // Same rules as frontend/src/lib/scan-summary.ts.
 
@@ -51,7 +51,16 @@ export function markupText(markup: number | null): string {
   return markup < 0 ? `−${Math.abs(markup)}%` : `+${markup}%`;
 }
 
-/** The volumes of the product besides the scanned one, empty decants left out. */
-export function otherVariants(product: AdminProduct, variant: AdminVariant): AdminVariant[] {
-  return product.variants.filter((v) => v.id !== variant.id && !isEmptyDecant(v));
+/**
+ * A code scanned by a cashier or the warehouse («Скан» tab): the volume that carries it, as the
+ * till looks it up (the cost blanked by the API), or null when no volume has it. The products
+ * search and the product card are the owner's, so a code no volume carries is simply not found.
+ */
+export async function findScannedVolume(code: string): Promise<VariantSearchItem | null> {
+  try {
+    return await api<VariantSearchItem>(`/admin/barcodes/${encodeURIComponent(code)}`);
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) return null;
+    throw e;
+  }
 }

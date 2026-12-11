@@ -38,7 +38,7 @@ BATCH = 100
 # The title of every notification: who it is from.
 TITLE = "Kyko"
 
-# What the customer reads when the shop moves an online order on (the emails say the same).
+# What the customer reads when the shop moves an online order on (the emails say much the same).
 STATUS_NEWS = {
     OrderStatus.processing: ("принят в работу", "Мы его собираем."),
     OrderStatus.shipped: ("отправлен", "Он уже в доставке."),

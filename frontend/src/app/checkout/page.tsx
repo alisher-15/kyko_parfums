@@ -11,7 +11,7 @@ import { ApiError, api, newNonce, requestKey, sessionWasEnded } from "@/lib/api"
 import { useAuth } from "@/lib/auth";
 import { useCart } from "@/lib/cart";
 import { TengeNote, useCurrency } from "@/lib/currency";
-import { formatPhone, itemLabel } from "@/lib/format";
+import { formatPhone, isFullPhone, itemLabel } from "@/lib/format";
 import { rememberGuestOrder } from "@/lib/guest-orders";
 import type { Order, User } from "@/lib/types";
 import { useQuote } from "@/lib/use-quote";
@@ -108,11 +108,20 @@ function Checkout({ user }: { user: User | null }) {
     );
   }
 
+  // The manager calls back on this number: the whole of it (+7 and ten digits), or the one saved
+  // in the profile as it is (an older format, a foreign number).
+  const phoneOk =
+    isFullPhone(form.contact_phone) || (!!user?.phone?.trim() && form.contact_phone.trim() === user.phone.trim());
+
   const set = (key: keyof typeof form) => (e: { target: { value: string } }) =>
     setForm({ ...form, [key]: e.target.value });
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (!phoneOk) {
+      setError("Укажите телефон полностью: +7 и 10 цифр");
+      return;
+    }
     setError(null);
     setSubmitting(true);
     nonce.current ??= newNonce();
@@ -177,11 +186,15 @@ function Checkout({ user }: { user: User | null }) {
             <Field label="Имя и фамилия">
               <input className="input" required value={form.contact_name} onChange={set("contact_name")} />
             </Field>
-            <Field label="Телефон">
+            <Field
+              label="Телефон"
+              hint={form.contact_phone.trim() && !phoneOk ? "Номер полностью: +7 и 10 цифр" : undefined}
+            >
               <input
                 className="input"
                 required
                 type="tel"
+                aria-invalid={!!form.contact_phone.trim() && !phoneOk}
                 value={form.contact_phone}
                 onChange={(e) => set("contact_phone")({ target: { value: formatPhone(e.target.value) } })}
                 placeholder="+7 ___ ___ __ __"

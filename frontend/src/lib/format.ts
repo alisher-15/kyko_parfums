@@ -186,6 +186,12 @@ export const STOCK_REASON_LABELS: Record<StockReason, string> = {
  * code is always +7: a leading 8 («8 701…») or a pasted 11-digit number becomes +7, and «701…»
  * typed without it gets it. Emptied by deleting back past «+7».
  */
+/** A Kazakhstan phone written in full: +7 and ten digits (8 and ten digits counts too). */
+export function isFullPhone(value: string): boolean {
+  const digits = value.replace(/\D/g, "");
+  return digits.length === 11 && (digits[0] === "7" || digits[0] === "8");
+}
+
 export function formatPhone(input: string): string {
   const digits = input.replace(/\D/g, "");
   if (!digits) return "";

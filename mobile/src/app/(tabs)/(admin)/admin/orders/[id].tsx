@@ -32,6 +32,14 @@ const NEXT: Record<OrderStatus, OrderStatus[]> = {
   delivered: [],
   cancelled: [],
 };
+// The order of the statuses on an order's way, to word a move back or past a step.
+const WAY: OrderStatus[] = ["new", "processing", "shipped", "delivered"];
+// The usual next step of an open order: the one main button. The other moves are under «Ещё».
+const FORWARD: Partial<Record<OrderStatus, OrderStatus>> = {
+  new: "processing",
+  processing: "shipped",
+  shipped: "delivered",
+};
 
 export default function AdminOrderScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -46,7 +54,9 @@ function OrderAdmin({ id }: { id: number }) {
   const queryClient = useQueryClient();
   const order = useApi<AdminOrder>(`/admin/orders/${id}`);
   const [note, setNote] = useState<string | null>(null);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  // Where the result shows: under the status buttons, or by «Отмена и возврат» at the bottom.
+  const [msg, setMsg] = useState<{ ok: boolean; text: string; bottom?: boolean } | null>(null);
+  const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(false);
   const [panel, setPanel] = useState<"edit" | "return" | "pick" | null>(null);
   const camera = useScanCamera();
@@ -63,14 +73,14 @@ function OrderAdmin({ id }: { id: number }) {
     void queryClient.invalidateQueries({ queryKey: ["/admin/orders"] });
     void queryClient.invalidateQueries({ queryKey: ["/admin/stats"] });
   };
-  const patch = async (body: Record<string, unknown>, okText: string) => {
+  const patch = async (body: Record<string, unknown>, okText: string, bottom = false) => {
     setBusy(true);
     setMsg(null);
     try {
       refresh(await api<AdminOrder>(`/admin/orders/${id}`, { method: "PATCH", body }));
-      setMsg({ ok: true, text: okText });
+      setMsg({ ok: true, text: okText, bottom });
     } catch (err) {
-      setMsg({ ok: false, text: errorText(err) });
+      setMsg({ ok: false, text: errorText(err), bottom });
     } finally {
       setBusy(false);
     }
@@ -82,19 +92,33 @@ function OrderAdmin({ id }: { id: number }) {
     ) {
       return;
     }
-    await patch({ status: s }, s === "cancelled" ? "Заказ отменён" : `Статус: ${STATUS_LABELS[s]}`);
+    await patch(
+      { status: s },
+      s === "cancelled" ? "Заказ отменён" : `Статус: ${STATUS_LABELS[s]}`,
+      s === "cancelled",
+    );
   };
-  const panelDone = (text: string) => (updated: AdminOrder) => {
-    setPanel(null);
-    refresh(updated);
-    setMsg({ ok: true, text });
-  };
+  const panelDone =
+    (text: string, bottom = false) =>
+    (updated: AdminOrder) => {
+      setPanel(null);
+      refresh(updated);
+      setMsg({ ok: true, text, bottom });
+    };
 
   const isStore = o.channel === "store";
   const open = o.status === "new" || o.status === "processing";
   const canPick = !isStore && open;
   const canReturn = o.status === "delivered" && !o.fully_returned;
   const backordered = open && o.items.some((i) => (i.backordered ?? 0) > 0 && i.quantity > 0);
+  const forward = FORWARD[o.status];
+  const canCancel = NEXT[o.status].includes("cancelled");
+  // The rarer moves: back a step, or past one (new → shipped).
+  const otherMoves = NEXT[o.status].filter((s) => s !== forward && s !== "cancelled");
+  const notice = (bottom: boolean) =>
+    msg && !!msg.bottom === bottom ? (
+      <Notice tone={msg.ok ? "success" : "error"}>{msg.text}</Notice>
+    ) : null;
 
   return (
     <View style={{ flex: 1 }}>
@@ -122,61 +146,82 @@ function OrderAdmin({ id }: { id: number }) {
           {tenge(o.net_total)}
         </Txt>
 
+        {/* Orders usually start with reaching the customer: WhatsApp and a call by the sum. */}
+        <ReachCustomer order={o} />
+
         <Block title={isStore && o.status === "delivered" ? "Товар выдан" : "Статус"}>
-          {NEXT[o.status].length === 0 ? (
-            <Muted>Заказ в финальном статусе.</Muted>
-          ) : (
+          {forward || canPick ? (
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-              {NEXT[o.status].map((s) => (
+              {forward && (
+                <Button
+                  title={`Дальше: «${STATUS_LABELS[forward]}»`}
+                  disabled={busy}
+                  testID={`status-${forward}`}
+                  onPress={() => void changeStatus(forward)}
+                  style={{ flexGrow: 1 }}
+                />
+              )}
+              {canPick && (
+                <Button
+                  kind="outline"
+                  icon="scan-outline"
+                  title="Собрать заказ"
+                  onPress={() => setPanel("pick")}
+                  style={{ flexGrow: 1 }}
+                />
+              )}
+            </View>
+          ) : (
+            NEXT[o.status].length === 0 && <Muted>Заказ в финальном статусе.</Muted>
+          )}
+          <Button
+            small
+            kind="ghost"
+            icon={more ? "chevron-up" : "chevron-down"}
+            title={more ? "Скрыть" : "Ещё"}
+            testID="order-more"
+            onPress={() => setMore(!more)}
+            style={{ alignSelf: "flex-start", paddingHorizontal: 0 }}
+          />
+          {more && (
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+              {otherMoves.map((s) => (
                 <Button
                   key={s}
                   small
-                  kind={s === "cancelled" ? "danger" : "outline"}
-                  title={STATUS_LABELS[s]}
+                  kind="outline"
+                  title={`${WAY.indexOf(s) < WAY.indexOf(o.status) ? "Вернуть в" : "Сразу в"} «${STATUS_LABELS[s]}»`}
                   disabled={busy}
                   testID={`status-${s}`}
                   onPress={() => void changeStatus(s)}
                 />
               ))}
+              {open && (
+                <Button
+                  small
+                  kind="outline"
+                  title="Изменить состав"
+                  onPress={() => setPanel("edit")}
+                />
+              )}
+              <Button
+                small
+                kind="outline"
+                icon="share-outline"
+                title="Накладная Excel"
+                onPress={() =>
+                  void saveAndShare(
+                    `/admin/orders/${o.id}/invoice.xlsx`,
+                    `nakladnaya_${o.id}.xlsx`,
+                    XLSX,
+                  ).catch((err: unknown) => setMsg({ ok: false, text: errorText(err) }))
+                }
+              />
             </View>
           )}
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-            {canPick && (
-              <Button
-                small
-                icon="scan-outline"
-                title="Собрать заказ"
-                onPress={() => setPanel("pick")}
-              />
-            )}
-            {open && (
-              <Button small kind="gold" title="Изменить состав" onPress={() => setPanel("edit")} />
-            )}
-            {canReturn && (
-              <Button
-                small
-                kind="danger"
-                title="Оформить возврат"
-                onPress={() => setPanel("return")}
-              />
-            )}
-            <Button
-              small
-              kind="outline"
-              icon="share-outline"
-              title="Накладная Excel"
-              onPress={() =>
-                void saveAndShare(
-                  `/admin/orders/${o.id}/invoice.xlsx`,
-                  `nakladnaya_${o.id}.xlsx`,
-                  XLSX,
-                ).catch((err: unknown) => setMsg({ ok: false, text: errorText(err) }))
-              }
-            />
-          </View>
         </Block>
 
-        {msg && <Notice tone={msg.ok ? "success" : "error"}>{msg.text}</Notice>}
+        {notice(false)}
 
         {panel === "pick" && (
           <PickingPanel
@@ -197,18 +242,11 @@ function OrderAdmin({ id }: { id: number }) {
             onClose={() => setPanel(null)}
           />
         )}
-        {panel === "return" && (
-          <ReturnPanel
-            order={o}
-            onDone={panelDone("Возврат оформлен")}
-            onClose={() => setPanel(null)}
-          />
-        )}
 
         {backordered && (
           <Notice tone="warn">
             Часть товара под заказ: при оформлении её не было на складе. Закажите у поставщика и
-            проведите приёмку, или уберите недостающее через «Изменить состав».
+            проведите приёмку, или уберите недостающее: «Ещё» → «Изменить состав».
           </Notice>
         )}
 
@@ -282,7 +320,6 @@ function OrderAdmin({ id }: { id: number }) {
               {o.contact_name && <Txt style={{ fontFamily: fonts.sansSemi }}>{o.contact_name}</Txt>}
               {o.contact_phone && <Txt>{o.contact_phone}</Txt>}
               {o.contact_email && <Txt>{o.contact_email}</Txt>}
-              <ReachCustomer order={o} />
             </>
           ) : (
             <Muted>Анонимный покупатель</Muted>
@@ -354,6 +391,42 @@ function OrderAdmin({ id }: { id: number }) {
             style={{ alignSelf: "flex-start" }}
           />
         </Block>
+
+        {/* What can't be taken back stands apart, at the bottom, in red, and asks first. */}
+        {(canCancel || canReturn || msg?.bottom) && (
+          <Block title="Отмена и возврат">
+            {notice(true)}
+            {(canCancel || canReturn) && (
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                {canCancel && (
+                  <Button
+                    small
+                    kind="danger"
+                    title="Отменить заказ"
+                    disabled={busy}
+                    testID="status-cancelled"
+                    onPress={() => void changeStatus("cancelled")}
+                  />
+                )}
+                {canReturn && panel !== "return" && (
+                  <Button
+                    small
+                    kind="danger"
+                    title="Оформить возврат"
+                    onPress={() => setPanel("return")}
+                  />
+                )}
+              </View>
+            )}
+          </Block>
+        )}
+        {panel === "return" && (
+          <ReturnPanel
+            order={o}
+            onDone={panelDone("Возврат оформлен", true)}
+            onClose={() => setPanel(null)}
+          />
+        )}
       </ScrollView>
       {panel === "pick" && <ScanButton camera={camera} />}
     </View>

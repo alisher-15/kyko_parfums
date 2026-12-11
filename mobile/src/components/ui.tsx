@@ -324,7 +324,7 @@ export function Notice({
   );
 }
 
-const noticeTones: Record<NoticeTone, { bg: string; fg: string; border: string }> = {
+export const noticeTones: Record<NoticeTone, { bg: string; fg: string; border: string }> = {
   error: { bg: colors.dangerSoft, fg: colors.danger, border: colors.dangerLine },
   success: { bg: colors.okSoft, fg: colors.ok, border: "#a7f3d0" },
   warn: { bg: colors.warnSoft, fg: "#78350f", border: colors.warnLine },
@@ -379,12 +379,15 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
 export function Field({
   label,
   hint,
+  invalid = false,
   style,
   inputStyle,
   ...input
 }: TextInputProps & {
   label: string;
   hint?: string;
+  /** The field needs fixing: a red frame, and the hint in red. */
+  invalid?: boolean;
   style?: StyleProp<ViewStyle>;
   inputStyle?: StyleProp<TextStyle>;
 }) {
@@ -394,10 +397,18 @@ export function Field({
       <TextInput
         placeholderTextColor={colors.muted}
         accessibilityLabel={label}
+        accessibilityHint={invalid ? hint : undefined}
         {...input}
-        style={[styles.input, input.multiline && styles.inputMultiline, inputStyle]}
+        style={[
+          styles.input,
+          input.multiline && styles.inputMultiline,
+          invalid && { borderColor: colors.danger },
+          inputStyle,
+        ]}
       />
-      {hint && <Muted style={{ fontSize: 12 }}>{hint}</Muted>}
+      {hint && (
+        <Muted style={[{ fontSize: 12 }, invalid && { color: colors.danger }]}>{hint}</Muted>
+      )}
     </View>
   );
 }

@@ -65,7 +65,7 @@ function Overview() {
     >
       <View style={{ flexDirection: "row", gap: 10 }}>
         <Button
-          title="Продажа"
+          title="Касса"
           icon="cart-outline"
           style={{ flex: 1 }}
           onPress={() => router.push("/admin/pos")}

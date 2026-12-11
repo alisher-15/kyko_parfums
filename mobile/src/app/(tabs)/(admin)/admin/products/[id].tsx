@@ -289,7 +289,10 @@ function EditProduct({ id }: { id: number }) {
           <Notice tone="warn">Не продаётся на сайте: {p.not_sold_reason}.</Notice>
         )}
         <ProductForm
-          key={`${p.updated_at}-${formVersion}`}
+          // Keyed by the product only: a key on updated_at rebuilt the volumes inside the form
+          // after every save or «Показать на сайте» and dropped their unsaved prices.
+          key={p.id}
+          resetKey={formVersion}
           product={p}
           register={edits.register}
           onDirtyChange={setFormDirty}
@@ -314,8 +317,9 @@ function EditProduct({ id }: { id: number }) {
                   "Записать",
                 ))
               }
-              onApplied={() => {
-                void refresh();
+              onApplied={async () => {
+                // The form takes the written fields once the product is read again.
+                await refresh();
                 setFormVersion((n) => n + 1);
               }}
             />
@@ -433,8 +437,11 @@ function ProductForm({
   register,
   middle,
   suggestion,
+  resetKey,
 }: {
   product?: AdminProduct;
+  /** A change takes the fields from `product` again (after «Фото и описание из базы ароматов»). */
+  resetKey?: number;
   /** A new product's fields filled in beforehand («Создать похожий»). */
   initial?: Partial<FormState>;
   onSaved: (p: AdminProduct) => void;
@@ -459,6 +466,21 @@ function ProductForm({
   const [kept, setKept] = useState<FormState>(start);
   const [first, setFirst] = useState<FirstVolume>(NO_VOLUME);
   const [notesOpen, setNotesOpen] = useState(!product);
+  // Fields written elsewhere, taken while rendering (React's «adjust state on a prop change»):
+  // a suggestion applied (resetKey) takes the product as read again; «Показать на сайте» above
+  // the form takes the new visibility unless the switch here was edited.
+  const [seenReset, setSeenReset] = useState(resetKey);
+  const [seenActive, setSeenActive] = useState(product?.is_active);
+  if (product && seenReset !== resetKey) {
+    setSeenReset(resetKey);
+    setSeenActive(product.is_active);
+    setForm(toForm(product));
+    setKept(toForm(product));
+  } else if (product && seenActive !== product.is_active) {
+    setSeenActive(product.is_active);
+    setKept({ ...kept, is_active: product.is_active });
+    if (form.is_active === kept.is_active) setForm({ ...form, is_active: product.is_active });
+  }
   // A new product starts in the first perfume section, as the shop is mostly perfumes.
   const defaultSection = tree.data?.find((c) => c.parent_id === null && c.kind === "perfume");
   const categoryId = form.category_id ?? (!product && defaultSection ? defaultSection.id : null);

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Fragment, useEffect, useSyncExternalStore, type ReactNode } from "react";
-import { PRODUCT_RAIL_ITEM, RAIL_ITEM, Rail } from "@/components/Carousel";
+import { PRODUCT_RAIL_CELL, PRODUCT_RAIL_ITEM, RAIL_ITEM, Rail } from "@/components/Carousel";
 import { SearchIcon, TelegramIcon, WhatsAppIcon } from "@/components/icons";
 import { ProductCard } from "@/components/ProductCard";
 import { categoryHref, childrenOf } from "@/lib/categories";
@@ -98,7 +98,7 @@ function ProductRail({
   return (
     <Rail label={label}>
       {items.map((p) => (
-        <div key={p.id} className={`${PRODUCT_RAIL_ITEM} grid`}>
+        <div key={p.id} className={PRODUCT_RAIL_CELL}>
           {card(p)}
         </div>
       ))}
@@ -671,7 +671,7 @@ export function HomeRecent({ title, hint }: BlockText = {}) {
     <Section title={title || "Вы смотрели"} hint={hint || undefined}>
       <Rail label="Вы смотрели">
         {items.map((p) => (
-          <div key={p.id} className={`${PRODUCT_RAIL_ITEM} grid`}>
+          <div key={p.id} className={PRODUCT_RAIL_CELL}>
             <ProductCard product={p} compact />
           </div>
         ))}

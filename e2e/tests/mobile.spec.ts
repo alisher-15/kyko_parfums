@@ -1,5 +1,5 @@
 import { devices } from "@playwright/test";
-import { api, expect, horizontalOverflow, loginAsAdmin, test } from "./support";
+import { adminToken, api, expect, horizontalOverflow, loginAsAdmin, test } from "./support";
 
 const phone = { ...devices["iPhone 13"] };
 
@@ -34,6 +34,52 @@ test.describe("Телефон", () => {
     expect(await overflowing(m, ["/", "/catalog", `/products/${coco.id}`, "/cart", "/brands", "/contacts", "/login", "/register"])).toEqual(
       [],
     );
+  });
+
+  test("ленты главной: карточки одной ширины, фото одной высоты, длинный бренд не раздвигает карточку", async ({
+    openPage,
+  }) => {
+    const admin = await adminToken();
+    const tag = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
+    // A brand and a name with no room for them on a phone card, in «Выбор Kyko».
+    const brand = await api("POST", "/admin/brands", admin, { name: `Marc-Antoine Barrois Paris ${tag}` });
+    const product = await api("POST", "/admin/products", admin, {
+      brand_id: brand.id,
+      name: `Ganymedeextraitdeparfumintense${tag}`,
+      is_active: true,
+      is_new: true,
+      variants: [{ volume_ml: 100, stock: 5, retail_price: 90000 }],
+    });
+    try {
+      const m = await openPage(phone);
+      await m.goto("/");
+      const rail = m.getByRole("region", { name: "Выбор Kyko" });
+      await expect(rail.locator(`a[href='/products/${product.id}']`)).toBeVisible();
+      const boxes = await rail.locator(":scope > div").evaluateAll((items) =>
+        items.map((item) => {
+          const card = item.querySelector("a")!;
+          const photo = card.firstElementChild!;
+          return {
+            item: Math.round(item.getBoundingClientRect().width),
+            card: Math.round(card.getBoundingClientRect().width),
+            photo: Math.round(photo.getBoundingClientRect().height),
+            left: item.getBoundingClientRect().left,
+            right: card.getBoundingClientRect().right,
+          };
+        }),
+      );
+      expect(boxes.length).toBeGreaterThan(1);
+      for (const b of boxes) {
+        expect(b.card, "карточка шире своего места в ленте").toBe(b.item);
+        expect(b.card).toBe(boxes[0].card);
+        expect(b.photo).toBe(boxes[0].photo);
+      }
+      // An even gap (gap-4): each card ends 16px before the next one starts.
+      for (let i = 1; i < boxes.length; i++) expect(boxes[i].left - boxes[i - 1].right).toBeCloseTo(16, 0);
+      expect(await horizontalOverflow(m)).toBe(0);
+    } finally {
+      await api("PATCH", `/admin/products/${product.id}`, admin, { is_new: false });
+    }
   });
 
   test("админка без горизонтального скролла и увеличения на полях", async ({ openPage }) => {

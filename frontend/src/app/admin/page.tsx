@@ -79,6 +79,9 @@ export default function AdminDashboard() {
         <Tile label="Нет в наличии · объёмов" value={data.variants_out} href="/admin/products?stock_state=out" />
         <Tile label="Товаров" value={data.products_total} href="/admin/products" />
         <Tile label="Без цен / объёмов" value={data.products_without_variants} href="/admin/products?no_variants=true" />
+        {data.products_not_sold !== undefined && (
+          <Tile label="Не продаётся на сайте" value={data.products_not_sold} href="/admin/products?not_sold=true" />
+        )}
         <Tile label="Брендов" value={data.brands_total} href="/admin/brands" />
       </div>
 

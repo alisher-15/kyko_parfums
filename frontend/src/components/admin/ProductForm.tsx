@@ -1,17 +1,18 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { ErrorBox, Field, SuccessBox } from "@/components/ui";
 import { api } from "@/lib/api";
-import { GENDER_LABELS } from "@/lib/format";
-import type { AdminCategory, AdminProduct, Brand, FieldValues, Gender } from "@/lib/types";
+import { CURRENCY, GENDER_LABELS } from "@/lib/format";
+import type { AdminCategory, AdminProduct, AdminVariant, Brand, FieldValues, Gender } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
+import { BrandPicker } from "./BrandPicker";
 import { ImageUpload } from "./ImageUpload";
 import { SectionSelect } from "./SectionSelect";
 
 const TYPES = ["EDP", "EDT", "Parfum", "Extrait", "EDC"];
 
-type FormState = {
+export type FormState = {
   brand_id: string;
   category_id: string;
   name: string;
@@ -29,7 +30,7 @@ type FormState = {
   is_new: boolean;
 };
 
-function toForm(p?: AdminProduct): FormState {
+export function toForm(p?: AdminProduct): FormState {
   return {
     brand_id: p ? String(p.brand_id) : "",
     category_id: p?.category_id ? String(p.category_id) : "",
@@ -50,33 +51,110 @@ function toForm(p?: AdminProduct): FormState {
   };
 }
 
+/** «Создать похожий»: a new product's form with another's brand, section, type, gender, group,
+ * longevity, notes and description; the name, photo and volumes are its own. */
+export function likeForm(p: AdminProduct): Partial<FormState> {
+  const f = toForm(p);
+  return {
+    brand_id: f.brand_id,
+    category_id: f.category_id,
+    type: f.type,
+    gender: f.gender,
+    category: f.category,
+    longevity: f.longevity,
+    top_notes: f.top_notes,
+    mid_notes: f.mid_notes,
+    base_notes: f.base_notes,
+    description: f.description,
+  };
+}
+
+/** The first volume of a new product, saved with it in one step. */
+type FirstVolume = {
+  volume_ml: string;
+  option: string;
+  is_tester: boolean;
+  retail_price: string;
+  wholesale_price: string;
+  bulk_price: string;
+  barcode: string;
+};
+
+const NO_VOLUME: FirstVolume = {
+  volume_ml: "",
+  option: "",
+  is_tester: false,
+  retail_price: "",
+  wholesale_price: "",
+  bulk_price: "",
+  barcode: "",
+};
+
+const num = (s: string) => (s.trim() === "" ? null : Number(s.replace(/\s/g, "").replace(",", ".")));
+
 export function ProductForm({
   product,
+  initial,
   onSaved,
+  onDirtyChange,
 }: {
   product?: AdminProduct;
+  /** A new product's fields filled in beforehand («Создать похожий»). */
+  initial?: Partial<FormState>;
   onSaved: (p: AdminProduct) => void;
+  /** The form has edits not saved yet (the page's leave guard). */
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const brands = useApi<Brand[]>("/admin/brands");
   const tree = useApi<AdminCategory[]>("/admin/categories");
   // The groups and longevities other products have: one spelling instead of three.
   const values = useApi<FieldValues>("/admin/products/field-values");
-  const [form, setForm] = useState<FormState>(() => toForm(product));
+  const [start] = useState<FormState>(() => ({ ...toForm(product), ...(product ? {} : initial) }));
+  const [form, setForm] = useState<FormState>(start);
+  const [saved, setSaved] = useState<FormState>(start);
+  const [first, setFirst] = useState<FirstVolume>(NO_VOLUME);
   // Shown or hidden from outside the form (the edit page's «Показать на сайте»): take it over, so
-  // the next «Сохранить изменения» doesn't hide the product again. Other unsaved edits stay.
+  // the next «Сохранить изменения» doesn't hide the product again. Other unsaved edits stay, and
+  // the change doesn't count as an unsaved one.
   const [seenActive, setSeenActive] = useState(product?.is_active);
   if (product && product.is_active !== seenActive) {
     setSeenActive(product.is_active);
     setForm({ ...form, is_active: product.is_active });
+    setSaved({ ...saved, is_active: product.is_active });
   }
+  const dirty = JSON.stringify(form) !== JSON.stringify(saved) || (!product && JSON.stringify(first) !== JSON.stringify(NO_VOLUME));
+  useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
   // A new product starts in the first perfume section, as the shop is mostly perfumes.
   const defaultSection = tree.data?.find((c) => c.parent_id === null && c.kind === "perfume");
   const categoryId = form.category_id || (!product && defaultSection ? String(defaultSection.id) : "");
   // Perfume fields (concentration, olfactory group, longevity, notes) only for perfumes.
   const kind = tree.data?.find((c) => String(c.id) === categoryId)?.kind ?? "perfume";
   const perfume = kind === "perfume";
+  const fields = {
+    volume: kind !== "accessories",
+    option: kind !== "perfume",
+    tester: kind !== "accessories",
+  };
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const firstPriced = (num(first.retail_price) ?? 0) > 0;
+  // Something typed in «Первый объём» (a volume, a barcode, a price) is never dropped silently: with
+  // no valid retail price the form says so instead of creating the product without it.
+  const firstTyped = (["volume_ml", "option", "retail_price", "wholesale_price", "bulk_price", "barcode"] as const).some(
+    (k) => first[k].trim() !== "",
+  );
+  const firstProblem =
+    product || !firstTyped
+      ? null
+      : !firstPriced
+        ? "Первый объём: укажите розничную цену больше 0 или очистите его поля"
+        : kind === "perfume" && !num(first.volume_ml)
+          ? "Первый объём: укажите объём в мл"
+          : null;
+  // «Показывать на сайте» is the owner's own tick: a price typed here never publishes the product.
+  const setFirstField = (key: keyof FirstVolume) => (e: { target: { value: string } }) =>
+    setFirst({ ...first, [key]: e.target.value });
 
   const set =
     (key: keyof FormState) =>
@@ -85,6 +163,14 @@ export function ProductForm({
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (!form.brand_id) {
+      setMsg({ ok: false, text: "Выберите бренд из списка или создайте новый" });
+      return;
+    }
+    if (firstProblem) {
+      setMsg({ ok: false, text: firstProblem });
+      return;
+    }
     setBusy(true);
     setMsg(null);
     const nullIfEmpty = (s: string) => (s.trim() ? s.trim() : null);
@@ -105,14 +191,47 @@ export function ProductForm({
       is_active: form.is_active,
       is_new: form.is_new,
     };
+    // The first volume goes with a new product when it has a retail price.
+    const volume =
+      !product && firstPriced
+        ? {
+            volume_ml: fields.volume ? num(first.volume_ml) : null,
+            option: fields.option ? first.option.trim() : "",
+            is_tester: fields.tester && first.is_tester,
+            retail_price: num(first.retail_price),
+            wholesale_price: num(first.wholesale_price),
+            bulk_price: num(first.bulk_price),
+            stock: 0,
+            is_active: true,
+          }
+        : null;
     try {
-      const saved = product
+      const result = product
         ? await api<AdminProduct>(`/admin/products/${product.id}`, { method: "PATCH", body })
-        : await api<AdminProduct>("/admin/products", { body });
+        : await api<AdminProduct>("/admin/products", { body: volume ? { ...body, variants: [volume] } : body });
+      // The barcode of the first volume goes on after the product is made.
+      const code = first.barcode.trim();
+      if (volume && code) {
+        const made = result.variants.find(
+          (v: AdminVariant) =>
+            !v.is_decant &&
+            v.is_tester === volume.is_tester &&
+            v.volume_ml === volume.volume_ml &&
+            (v.option ?? "") === volume.option,
+        );
+        try {
+          if (!made) throw new Error("объём не найден");
+          await api(`/admin/variants/${made.id}/barcodes`, { body: { code } });
+        } catch (err) {
+          alert(`Товар создан, но штрихкод ${code} не добавлен: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
       // The form shows what the server keeps (trimmed, normalized).
-      setForm(toForm(saved));
+      setForm(toForm(result));
+      setSaved(toForm(result));
+      setFirst(NO_VOLUME);
       setMsg({ ok: true, text: "Сохранено" });
-      onSaved(saved);
+      onSaved(result);
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -133,14 +252,12 @@ export function ProductForm({
       <div className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Бренд">
-            <select className="input" required value={form.brand_id} onChange={set("brand_id")}>
-              <option value="">— выберите —</option>
-              {brands.data?.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name}
-                </option>
-              ))}
-            </select>
+            <BrandPicker
+              brands={brands.data ?? []}
+              value={form.brand_id}
+              onChange={(id) => setForm({ ...form, brand_id: id })}
+              onCreated={() => brands.reload()}
+            />
           </Field>
           <Field label="Название">
             <input className="input" required value={form.name} onChange={set("name")} />
@@ -220,6 +337,62 @@ export function ProductForm({
         >
           <input className="input" value={form.search_names} onChange={set("search_names")} />
         </Field>
+        {!product && (
+          <fieldset className="rounded-xl border border-line p-3">
+            <legend className="px-1 text-sm font-semibold">
+              Первый объём <span className="font-normal text-muted">— можно сразу, можно потом</span>
+            </legend>
+            <div className="grid gap-3 sm:grid-cols-3">
+              {fields.volume && (
+                <Field label="Объём, мл">
+                  <input className="input" inputMode="numeric" value={first.volume_ml} onChange={setFirstField("volume_ml")} />
+                </Field>
+              )}
+              {fields.option && (
+                <Field label="Вариант">
+                  <input
+                    className="input"
+                    placeholder={kind === "accessories" ? "Чёрная, большая…" : "Оттенок, 10 г…"}
+                    value={first.option}
+                    onChange={setFirstField("option")}
+                  />
+                </Field>
+              )}
+              <Field label={`Розница, ${CURRENCY}`}>
+                <input className="input" inputMode="decimal" value={first.retail_price} onChange={setFirstField("retail_price")} />
+              </Field>
+              <Field label={`Опт, ${CURRENCY}`}>
+                <input className="input" inputMode="decimal" value={first.wholesale_price} onChange={setFirstField("wholesale_price")} />
+              </Field>
+              <Field label={`Кр. опт, ${CURRENCY}`}>
+                <input className="input" inputMode="decimal" value={first.bulk_price} onChange={setFirstField("bulk_price")} />
+              </Field>
+              <Field label="Штрихкод первого объёма">
+                <input className="input" inputMode="numeric" value={first.barcode} onChange={setFirstField("barcode")} />
+              </Field>
+            </div>
+            {fields.tester && (
+              <label className="mt-2 flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="accent-gold"
+                  checked={first.is_tester}
+                  onChange={(e) => setFirst({ ...first, is_tester: e.target.checked })}
+                />
+                Это тестер
+              </label>
+            )}
+            <p className="mt-2 text-xs text-muted">
+              Можно оставить пустым и добавить объём в карточке после сохранения. Объём с ценой создаётся показанным,
+              а сам товар — как отмечено ниже.
+            </p>
+            {firstProblem && (
+              <p className="mt-1 text-xs font-semibold text-amber-800" role="status">
+                {firstProblem}
+              </p>
+            )}
+          </fieldset>
+        )}
         <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"
@@ -245,7 +418,10 @@ export function ProductForm({
         </label>
         {msg && (msg.ok ? <SuccessBox>{msg.text}</SuccessBox> : <ErrorBox>{msg.text}</ErrorBox>)}
         {/* Until the brands and sections are loaded their lists have no choice: the form would not send. */}
-        <button className="btn btn-primary" disabled={busy || !brands.data || !tree.data}>
+        <button
+          className="btn btn-primary"
+          disabled={busy || !brands.data || !tree.data}
+        >
           {product ? "Сохранить изменения" : "Создать товар"}
         </button>
       </div>

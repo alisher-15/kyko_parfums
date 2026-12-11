@@ -246,6 +246,27 @@ export default function PosPage() {
     };
   };
 
+  // «В чек» on a scan's summary opens the till as /admin/pos?variant=ID: that volume goes to the
+  // receipt once, and the address loses the parameter so a reload doesn't add it again.
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current) return;
+    opened.current = true;
+    const params = new URLSearchParams(window.location.search);
+    const id = Number(params.get("variant"));
+    if (!Number.isInteger(id) || id <= 0) return;
+    window.history.replaceState(null, "", window.location.pathname);
+    api<VariantSearchItem>(`/admin/store/variants/${id}`)
+      .then((item) => {
+        const name = `${item.brand_name} ${itemLabel(item.product_name, item.volume_ml, item.is_tester, item.option, item.is_decant)}`;
+        if (!item.is_active) setError(`Объём скрыт, его нельзя продать: ${name}`);
+        else if (item.stock <= 0) setError(`Нет на складе: ${name}`);
+        else add(item);
+      })
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on opening the till
+  }, []);
+
   const reset = () => {
     nonce.current = null;
     commit([]);

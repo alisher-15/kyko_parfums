@@ -1,12 +1,24 @@
 "use client";
 
-import { useState } from "react";
-import { ErrorBox } from "@/components/ui";
+import { useEffect, useRef, useState } from "react";
+import { ErrorBox, SuccessBox } from "@/components/ui";
 import { api } from "@/lib/api";
+import {
+  bottleFor,
+  decantPrice,
+  loadTesterDiscount,
+  parseNumber,
+  saveMultiplier,
+  useStoredMultiplier,
+  saveTesterDiscount,
+  suggestedPerMl,
+  testerPrice,
+} from "@/lib/decant-prices";
 import { CURRENCY, dayMonth, money, volumeLabel } from "@/lib/format";
 import type {
   AdminVariant,
   CategoryKind,
+  DecantPricesResult,
   PricingSettings,
   Supplier,
   VariantSupplierPrice,
@@ -82,15 +94,22 @@ function toBody(r: Row) {
 }
 
 /**
- * A saved volume sends its stock only when the owner changed it, with the stock the form was
- * opened with: an order placed meanwhile keeps its deduction (the server answers 409 instead of
- * overwriting it), and a volume in the minus (owed to customers) can be repriced.
+ * A saved volume sends only the fields the owner changed (against `base`, what the server had
+ * when the row was last in step with it), so a price set meanwhile by «Цены распивов» or a price
+ * list is never written back from a stale row. Its stock goes only when the owner changed it,
+ * with the stock the form was opened with: an order placed meanwhile keeps its deduction (the
+ * server answers 409 instead of overwriting it), and a volume in the minus can be repriced.
  */
-function editBody(r: Row, openedStock: number, stockNote: string) {
+function editBody(r: Row, base: Row, openedStock: number, stockNote: string) {
   const { stock, ...rest } = toBody(r);
-  if (stock === openedStock) return rest;
+  const { stock: _baseStock, ...old } = toBody(base); // eslint-disable-line @typescript-eslint/no-unused-vars
+  const body: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(rest)) {
+    if (JSON.stringify(value) !== JSON.stringify(old[key as keyof typeof old])) body[key] = value;
+  }
+  if (stock === openedStock) return body;
   return {
-    ...rest,
+    ...body,
     stock,
     stock_expected: openedStock,
     stock_note: stockNote || null,
@@ -202,14 +221,50 @@ export function VariantsEditor({
   kind = "perfume",
   variants,
   onChanged,
+  onDirtyChange,
 }: {
   productId: number;
   kind?: CategoryKind;
   variants: AdminVariant[];
   onChanged: () => void;
+  /** How many saved volumes have unsaved edits (the page's leave guard). */
+  onDirtyChange?: (count: number) => void;
 }) {
   const fields = fieldsOf(kind);
   const [error, setError] = useState<string | null>(null);
+  // «Сохранить всё»: each edited row hands its save here (null when it has nothing to save).
+  const savers = useRef(new Map<number, () => Promise<void>>());
+  const [dirtyIds, setDirtyIds] = useState<number[]>([]);
+  const [savingAll, setSavingAll] = useState(false);
+  const markDirty = (id: number, save: (() => Promise<void>) | null) => {
+    if (save) savers.current.set(id, save);
+    else savers.current.delete(id);
+    const ids = [...savers.current.keys()].sort((a, b) => a - b);
+    setDirtyIds((old) => (old.join(",") === ids.join(",") ? old : ids));
+  };
+  useEffect(() => onDirtyChange?.(dirtyIds.length), [dirtyIds.length, onDirtyChange]);
+  const saveAll = async () => {
+    setSavingAll(true);
+    setError(null);
+    const failed: string[] = [];
+    for (const v of variants) {
+      const save = savers.current.get(v.id);
+      if (!save) continue;
+      try {
+        await save();
+      } catch (err) {
+        const what = volumeLabel(v.volume_ml, v.is_tester, v.option, v.is_decant) || "вариант";
+        failed.push(`${what}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    setSavingAll(false);
+    if (failed.length) setError(`Не сохранено — ${failed.join("; ")}`);
+    onChanged();
+  };
+  const testerOf = (v: AdminVariant) =>
+    variants.some(
+      (t) => t.is_tester && t.volume_ml === v.volume_ml && (t.option ?? "") === (v.option ?? ""),
+    );
   const { data: suppliers } = useApi<Supplier[]>("/admin/suppliers");
   const { data: pricing } = useApi<PricingSettings>(
     variants.some((v) => v.is_decant) ? "/admin/settings/pricing" : null,
@@ -226,6 +281,16 @@ export function VariantsEditor({
         <span className="text-xs text-muted">
           Пустая оптовая / крупнооптовая цена = берётся цена уровнем выше
         </span>
+        {dirtyIds.length > 0 && (
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            disabled={savingAll}
+            onClick={() => void saveAll()}
+          >
+            {savingAll ? "Сохраняем…" : `Сохранить всё (${dirtyIds.length})`}
+          </button>
+        )}
       </div>
       {error && (
         <div className="mb-3">
@@ -255,6 +320,18 @@ export function VariantsEditor({
             initial={toRow(v)}
             seed={v.id}
             decantsShown={pricing?.show_decants}
+            register={(save) => markDirty(v.id, save)}
+            patch={(row, base, stockNote, openedStock) =>
+              api<AdminVariant>(`/admin/variants/${v.id}`, {
+                method: "PATCH",
+                body: editBody(row, base, Number(openedStock || 0), stockNote),
+              })
+            }
+            tester={
+              fields.tester && !v.is_tester && !v.is_decant && v.volume_ml && !testerOf(v) ? (
+                <AddTester productId={productId} bottle={v} onCreated={onChanged} />
+              ) : undefined
+            }
             extra={
               <>
                 <SupplierCosts
@@ -264,12 +341,13 @@ export function VariantsEditor({
                 <BarcodeList variantId={v.id} barcodes={v.barcodes} onChanged={onChanged} />
               </>
             }
-            onSave={async (row, stockNote, openedStock) => {
-              await api(`/admin/variants/${v.id}`, {
+            onSave={async (row, base, stockNote, openedStock) => {
+              const saved = await api<AdminVariant>(`/admin/variants/${v.id}`, {
                 method: "PATCH",
-                body: editBody(row, Number(openedStock || 0), stockNote),
+                body: editBody(row, base, Number(openedStock || 0), stockNote),
               });
               onChanged();
+              return saved;
             }}
             onDelete={async () => {
               const what = volumeLabel(v.volume_ml, v.is_tester, v.option, v.is_decant);
@@ -293,6 +371,222 @@ export function VariantsEditor({
           onError={setError}
         />
       </div>
+      {fields.decant && variants.some((v) => v.is_decant && v.volume_ml) && (
+        <DecantPrices productId={productId} variants={variants} onSaved={onChanged} />
+      )}
+    </div>
+  );
+}
+
+/**
+ * «Цены распивов»: «₸ за мл» (suggested from the largest priced bottle × the multiplier the owner
+ * used last on this device), the price of each decant size, and one «Сохранить и показать» that
+ * sets them and ticks them «На сайте» (POST /admin/products/{id}/decant-prices).
+ */
+function DecantPrices({
+  productId,
+  variants,
+  onSaved,
+}: {
+  productId: number;
+  variants: AdminVariant[];
+  onSaved: () => void;
+}) {
+  const decants = variants
+    .filter((v) => v.is_decant && v.volume_ml)
+    .sort((a, b) => (a.volume_ml ?? 0) - (b.volume_ml ?? 0));
+  const bottle = bottleFor(variants);
+  const storedMultiplier = useStoredMultiplier();
+  const [typedMultiplier, setMultiplier] = useState<string | null>(null);
+  const multiplier = typedMultiplier ?? storedMultiplier;
+  const [perMl, setPerMl] = useState("");
+  const [typed, setTyped] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const suggestion = suggestedPerMl(bottle, parseNumber(multiplier));
+  // Until the owner types «₸ за мл», it follows the suggestion.
+  const shownPerMl = typed ? perMl : suggestion === null ? "" : String(suggestion);
+  const per = parseNumber(shownPerMl);
+  const prices = per > 0 ? decants.map((v) => [v.volume_ml as number, decantPrice(per, v.volume_ml as number)] as const) : [];
+
+  const save = async () => {
+    setBusy(true);
+    setMsg(null);
+    try {
+      const m = parseNumber(multiplier);
+      if (m > 0) saveMultiplier(m);
+      const r = await api<DecantPricesResult>(`/admin/products/${productId}/decant-prices`, {
+        body: { prices: Object.fromEntries(prices), show: true },
+      });
+      setMsg({
+        ok: true,
+        text: r.show_decants
+          ? "Цены распивов сохранены, распивы на сайте"
+          : "Цены сохранены, но распивы выключены в «Настройках»: покупатели их не видят",
+      });
+      setTyped(false);
+      onSaved();
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-4 rounded-xl border border-line bg-cream/40 p-3" role="region" aria-label="Цены распивов">
+      <div className="mb-2 font-semibold">Цены распивов</div>
+      <div className="flex flex-wrap items-end gap-3 text-sm">
+        <label className="space-y-1">
+          <span className="block text-xs text-muted">{CURRENCY} за мл</span>
+          <input
+            className="input w-28"
+            inputMode="decimal"
+            aria-label="Цена за мл"
+            value={shownPerMl}
+            onChange={(e) => {
+              setPerMl(e.target.value);
+              setTyped(true);
+            }}
+          />
+        </label>
+        <label className="space-y-1">
+          <span className="block text-xs text-muted">Множитель</span>
+          <input
+            className="input w-20"
+            inputMode="decimal"
+            aria-label="Множитель цены распива"
+            value={multiplier}
+            onChange={(e) => {
+              setMultiplier(e.target.value);
+              setTyped(false);
+            }}
+          />
+        </label>
+        <div className="flex flex-wrap gap-3 pb-2">
+          {prices.map(([ml, price]) => (
+            <span key={ml}>
+              {ml} мл: <b>{money(price)}</b>
+            </span>
+          ))}
+        </div>
+        <button
+          type="button"
+          className="btn btn-gold btn-sm"
+          disabled={busy || prices.length === 0}
+          onClick={() => void save()}
+        >
+          Сохранить и показать
+        </button>
+      </div>
+      <p className="mt-2 text-xs text-muted">
+        {bottle
+          ? `Подсказка: ${bottle.volume_ml} мл за ${money(bottle.retail_price)} = ${money(
+              bottle.retail_price / (bottle.volume_ml ?? 1),
+            )} за мл × множитель. Цены округляются вверх: до 10 ${CURRENCY}, от 5 000 ${CURRENCY} — до 100 ${CURRENCY}.`
+          : "У товара нет флакона с ценой на сайте: впишите цену за мл сами."}
+      </p>
+      {msg && <div className="mt-2">{msg.ok ? <SuccessBox>{msg.text}</SuccessBox> : <ErrorBox>{msg.text}</ErrorBox>}</div>}
+    </div>
+  );
+}
+
+/**
+ * «+ Тестер» on a bottle's row: the tester of the same volume with the bottle's three prices less
+ * a discount (10 % by default, remembered on this device). No cost: a tester has its own line in
+ * the supplier's price list, and the next one sets it (a bottle's cost copied would make the real,
+ * lower one look suspicious). Hidden from customers until the owner ticks «На сайте».
+ */
+function AddTester({
+  productId,
+  bottle,
+  onCreated,
+}: {
+  productId: number;
+  bottle: AdminVariant;
+  onCreated: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [discount, setDiscount] = useState("10");
+  const [shown, setShown] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const pct = parseNumber(discount);
+  const ok = pct >= 0 && pct < 100;
+  const retail = ok ? testerPrice(bottle.retail_price, pct) : null;
+  const wholesale = ok ? testerPrice(bottle.wholesale_price, pct) : null;
+  const bulk = ok ? testerPrice(bottle.bulk_price, pct) : null;
+
+  if (!open)
+    return (
+      <button
+        type="button"
+        className="btn btn-outline btn-sm"
+        onClick={() => {
+          setDiscount(String(loadTesterDiscount()));
+          setOpen(true);
+        }}
+      >
+        + Тестер
+      </button>
+    );
+
+  const create = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      saveTesterDiscount(pct);
+      await api(`/admin/products/${productId}/variants`, {
+        body: {
+          volume_ml: bottle.volume_ml,
+          option: bottle.option ?? "",
+          is_tester: true,
+          retail_price: retail,
+          wholesale_price: wholesale,
+          bulk_price: bulk,
+          stock: 0,
+          is_active: shown,
+        },
+      });
+      setOpen(false);
+      onCreated();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="flex w-full flex-wrap items-end gap-3 rounded-lg border border-line bg-white p-2 text-sm" role="group" aria-label="Новый тестер">
+      <label className="space-y-1">
+        <span className="block text-xs text-muted">Скидка от флакона, %</span>
+        <input
+          className="input w-20"
+          inputMode="decimal"
+          aria-label="Скидка тестера, %"
+          value={discount}
+          onChange={(e) => setDiscount(e.target.value)}
+        />
+      </label>
+      <span className="pb-2 text-xs">
+        Тестер {volumeLabel(bottle.volume_ml, false, bottle.option)}: {money(retail)} / {money(wholesale)} /{" "}
+        {money(bulk)}
+      </span>
+      <label className="flex items-center gap-2 pb-2">
+        <input type="checkbox" className="accent-gold" checked={shown} onChange={(e) => setShown(e.target.checked)} />
+        Сразу на сайте
+      </label>
+      <span className="w-full text-xs text-muted">
+        Себестоимость тестера придёт со следующим прайсом поставщика. Без отметки тестер скрыт от покупателей.
+      </span>
+      <button type="button" className="btn btn-gold btn-sm" disabled={busy || !ok || !retail} onClick={() => void create()}>
+        Создать тестер
+      </button>
+      <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => setOpen(false)}>
+        Отмена
+      </button>
+      {error && <span className="w-full text-red-700">{error}</span>}
     </div>
   );
 }
@@ -303,7 +597,10 @@ function VariantRow({
   seed,
   isNew = false,
   extra,
+  tester,
   decantsShown,
+  register,
+  patch,
   onSave,
   onDelete,
   onError,
@@ -314,7 +611,13 @@ function VariantRow({
   seed: number;
   isNew?: boolean;
   extra?: React.ReactNode;
-  onSave: (row: Row, stockNote: string, openedStock: string) => Promise<void>;
+  /** «+ Тестер» under a bottle that has no tester of its volume. */
+  tester?: React.ReactNode;
+  /** Hands «Сохранить всё» this row's save while it has edits (null when it has none). */
+  register?: (save: (() => Promise<void>) | null) => void;
+  /** Saves the row without reloading the product (for «Сохранить всё»). */
+  patch?: (row: Row, base: Row, stockNote: string, openedStock: string) => Promise<AdminVariant>;
+  onSave: (row: Row, base: Row, stockNote: string, openedStock: string) => Promise<AdminVariant | void>;
   onDelete?: () => Promise<void>;
   onError: (msg: string | null) => void;
 }) {
@@ -323,17 +626,66 @@ function VariantRow({
   // The stock the field was last in step with the server at. While the owner hasn't touched the
   // field, it follows the server (an order or a receipt moved the stock after a reload).
   const [opened, setOpened] = useState(initial.stock);
-  if (initial.stock !== opened && row.stock === opened) {
-    setOpened(initial.stock);
-    setRow({ ...row, stock: initial.stock });
+  // What the server had when the row was last in step with it: an untouched row follows a reload
+  // (prices set by «Цены распивов», a stock moved by an order); an edited one keeps its edits.
+  // Field by field: what the owner didn't touch takes the server's new value; a field they edited
+  // that the server also changed keeps their edit and the row warns (`stale`) before it is saved.
+  const [synced, setSynced] = useState(initial);
+  const [stale, setStale] = useState(false);
+  if (JSON.stringify(initial) !== JSON.stringify(synced)) {
+    const merged = { ...row } as Record<keyof Row, unknown>;
+    let clash = false;
+    for (const key of Object.keys(initial) as (keyof Row)[]) {
+      if (key === "stock") continue;
+      if (row[key] === synced[key]) merged[key] = initial[key];
+      else if (initial[key] !== synced[key] && row[key] !== initial[key]) clash = true;
+    }
+    if (row.stock === opened) {
+      merged.stock = initial.stock;
+      setOpened(initial.stock);
+    }
+    setSynced(initial);
+    setRow(merged as Row);
+    if (clash) setStale(true);
   }
   const [stockNote, setStockNote] = useState("");
   const [busy, setBusy] = useState(false);
   // Why the server refused to delete this volume, shown under it.
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  // After a save the row takes what the server stored («25 000» comes back as 25000), so it is not
+  // left «edited» by formatting alone — that would keep «Сохранить всё» and the leave guard on.
+  const adopt = (saved: AdminVariant | void) => {
+    if (!saved) return;
+    const r = toRow(saved);
+    setRow(r);
+    setOpened(r.stock);
+    setSynced(r);
+    setStale(false);
+    setStockNote("");
+  };
+  const staleQuestion =
+    "Цены этого объёма уже изменились на сервере (например, «Цены распивов» или прайс), а здесь остались ваши правки. Записать ваши значения поверх?";
   const stockChanged = !isNew && row.stock !== opened;
   const markup = markupText(row);
   const dirty = JSON.stringify(row) !== JSON.stringify(initial);
+  // The latest row for «Сохранить всё» (it runs after this render).
+  const latest = useRef({ row, stockNote, opened, synced, stale });
+  useEffect(() => {
+    latest.current = { row, stockNote, opened, synced, stale };
+  });
+  useEffect(() => {
+    if (!register || !patch || isNew) return;
+    register(
+      dirty
+        ? async () => {
+            const { row: r, stockNote: note, opened: o, synced: base, stale: old } = latest.current;
+            if (old && !confirm(staleQuestion)) throw new Error("не сохранено, цены на сервере новее");
+            adopt(await patch(r, base, note, o));
+          }
+        : null,
+    );
+  }, [dirty, register, patch, isNew]);
+  useEffect(() => () => register?.(null), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const set = (key: keyof Row) => (e: { target: { value: string } }) =>
     setRow({ ...row, [key]: e.target.value });
@@ -471,7 +823,7 @@ function VariantRow({
             disabled={busy || !ready}
             onClick={() =>
               run(async () => {
-                await onSave(row, "", opened);
+                await onSave(row, initial, "", opened);
                 // The form for the next variant starts empty at once, not when the list reloads:
                 // what is typed into it meanwhile must not be thrown away by a remount.
                 setRow(initial);
@@ -488,7 +840,8 @@ function VariantRow({
               disabled={busy || !dirty}
               onClick={() =>
                 run(async () => {
-                  await onSave(row, stockNote, opened);
+                  if (stale && !confirm(staleQuestion)) return;
+                  adopt(await onSave(row, synced, stockNote, opened));
                   setStockNote("");
                 })
               }
@@ -525,6 +878,11 @@ function VariantRow({
           <ErrorBox>{deleteError}</ErrorBox>
         </div>
       )}
+      {!isNew && stale && dirty && (
+        <p className="mt-2 text-xs text-amber-700 xl:col-span-full" role="status">
+          Цены этого объёма изменились на сервере, пока здесь были ваши правки: проверьте их перед сохранением.
+        </p>
+      )}
       {!isNew && !dirty && decantHint(row, decantsShown) && (
         <p className="mt-2 text-xs text-amber-700 xl:col-span-full">
           {decantHint(row, decantsShown)}
@@ -549,6 +907,7 @@ function VariantRow({
           </div>
         )}
         {extra}
+        {tester && <div className="w-full xl:w-auto xl:self-end xl:pb-1">{tester}</div>}
       </div>
     </div>
   );

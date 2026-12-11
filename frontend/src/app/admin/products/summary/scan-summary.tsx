@@ -7,11 +7,12 @@ import { AdminHeader } from "@/components/admin/AdminHeader";
 import { CameraScanner } from "@/components/admin/CameraScanner";
 import type { ScanResult } from "@/components/admin/ScanResultCard";
 import { ErrorBox, ProductImage, Spinner } from "@/components/ui";
+import { ApiError, api } from "@/lib/api";
 import { money, volumeLabel } from "@/lib/format";
 import { useProductsListHref } from "@/lib/products-list";
 import { normalizeScan } from "@/lib/scan-code";
 import { findScanned, markupOf, markupText, otherVariants, summaryHref } from "@/lib/scan-summary";
-import type { AdminProduct, VariantSupplierPrice } from "@/lib/types";
+import type { AdminProduct, AdminVariant, Receipt, ReceiptBrief, VariantSupplierPrice } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 
 /**
@@ -26,7 +27,7 @@ export function ScanSummary() {
   const productId = Number(params.get("product"));
   const variantId = Number(params.get("variant"));
   const listHref = useProductsListHref();
-  const { data: product, error } = useApi<AdminProduct>(
+  const { data: product, error, reload } = useApi<AdminProduct>(
     productId > 0 ? `/admin/products/${productId}` : null,
   );
   const { data: prices } = useApi<VariantSupplierPrice[]>(
@@ -112,6 +113,7 @@ export function ScanSummary() {
         <ErrorBox>Этого объёма у товара больше нет.</ErrorBox>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
+          <QuickEdit key={`${v.id}-${v.retail_price}-${v.is_active}`} variant={v} onSaved={reload} />
           <Section title="Цены">
             <Row label="Себестоимость" strong tone={v.cost_price === null ? "warn" : undefined}>
               {v.cost_price === null ? "—" : money(v.cost_price)}
@@ -177,6 +179,95 @@ export function ScanSummary() {
         <CameraScanner title="Сводка по товару" single onScan={findByCode} onClose={() => setCamera(false)} />
       )}
     </div>
+  );
+}
+
+/**
+ * The scanned volume's retail price and «На сайте» edited in place, and the two ways on from a
+ * scan: «В чек» opens the till with this volume in the receipt, «В приёмку» adds it to the newest
+ * draft receipt (or a new one) and opens that receipt.
+ */
+function QuickEdit({ variant: v, onSaved }: { variant: AdminVariant; onSaved: () => void }) {
+  const router = useRouter();
+  const [retail, setRetail] = useState(v.retail_price > 0 ? String(v.retail_price) : "");
+  const [active, setActive] = useState(v.is_active);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const price = Number(retail.replace(/\s/g, "").replace(",", "."));
+  const priceChanged = retail.trim() !== "" && price !== v.retail_price;
+  const dirty = priceChanged || active !== v.is_active;
+
+  const run = async (work: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await work();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const save = () =>
+    run(async () => {
+      if (priceChanged && !(price > 0)) throw new Error("Цена должна быть больше нуля");
+      await api(`/admin/variants/${v.id}`, {
+        method: "PATCH",
+        body: { ...(priceChanged ? { retail_price: price } : {}), is_active: active },
+      });
+      onSaved();
+    });
+
+  // The newest draft receipt, named on the button, is the one the line goes to (none: a new one).
+  const drafts = useApi<ReceiptBrief[]>("/admin/receipts", { query: { status: "draft", limit: 1 } });
+  const draft = drafts.data?.[0];
+  const toReceipt = () =>
+    run(async () => {
+      const id = draft?.id ?? (await api<Receipt>("/admin/receipts", { body: {} })).id;
+      await api<Receipt>(`/admin/receipts/${id}/lines`, { body: { variant_id: v.id, quantity: 1 } });
+      router.push(`/admin/receipts/${id}`);
+    });
+
+  return (
+    <section className="card space-y-3 p-4 md:col-span-2" aria-label="Быстрая правка">
+      <div className="flex flex-wrap items-end gap-3">
+        <label className="block text-sm">
+          <span className="mb-1 block text-muted">Розница, ₸</span>
+          <input
+            className="input w-36"
+            inputMode="decimal"
+            value={retail}
+            onChange={(e) => setRetail(e.target.value)}
+            aria-label="Розничная цена объёма"
+          />
+        </label>
+        <label className="flex items-center gap-2 pb-2 text-sm">
+          <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />
+          На сайте
+        </label>
+        <button type="button" className="btn btn-primary btn-sm" disabled={!dirty || busy} onClick={save}>
+          Сохранить
+        </button>
+        <span className="flex-1" />
+        <Link href={`/admin/pos?variant=${v.id}`} className="btn btn-outline btn-sm">
+          В чек
+        </Link>
+        <button
+          type="button"
+          className="btn btn-outline btn-sm"
+          disabled={busy || drafts.loading}
+          onClick={toReceipt}
+          title={draft ? "Добавить строку в последний черновик приёмки" : "Начать новую приёмку с этим объёмом"}
+        >
+          {draft ? `В приёмку №${draft.id}${draft.supplier ? ` · ${draft.supplier}` : ""}` : "В новую приёмку"}
+        </button>
+      </div>
+      {active && !(v.retail_price > 0) && !priceChanged && (
+        <p className="text-xs text-amber-700">Без розничной цены объём на сайте не покажется.</p>
+      )}
+      {error && <ErrorBox>{error}</ErrorBox>}
+    </section>
   );
 }
 

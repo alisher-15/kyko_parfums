@@ -274,7 +274,7 @@ class Brand(TimestampMixin, Base):
 
 
 class Category(TimestampMixin, Base):
-    """A node of the catalog tree, edited in «Категории»: a section at the top («Парфюмерия»,
+    """A node of the catalog tree, edited in «Разделы»: a section at the top («Парфюмерия»,
     «Наборы», «Макияж»), groups and kinds below («Губы» → «Помада»), three levels at most.
 
     The sections are the tiles at the top of the home page, with their picture. `kind` is the

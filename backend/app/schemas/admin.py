@@ -175,6 +175,9 @@ class ProductIn(BaseModel):
     is_new: bool = False
     variants: list[VariantIn] = Field(default_factory=list)
 
+    # One spelling per group: «Цветочные » is «Цветочные», a blank one is none.
+    _trim = field_validator("category", "longevity", mode="before")(_blank_to_none)
+
 
 class ProductUpdate(BaseModel):
     brand_id: int | None = None
@@ -193,6 +196,8 @@ class ProductUpdate(BaseModel):
     image_url: str | None = Field(default=None, max_length=1024)
     is_active: bool | None = None
     is_new: bool | None = None
+
+    _trim = field_validator("category", "longevity", mode="before")(_blank_to_none)
 
 
 class AdminBrandBrief(ORMModel):
@@ -490,6 +495,13 @@ class PricingSettingsIO(ORMModel):
         if self.bulk_min_item_qty < self.wholesale_min_item_qty:
             raise ValueError("Порог крупного опта по количеству должен быть не ниже порога опта")
         return self
+
+
+class PricingSettingsPatch(BaseModel):
+    """PATCH /admin/settings/pricing: one switch, the rest of the settings as they are (the app's
+    «Показывать распивы» saves on its own, so it must not resend thresholds it read earlier)."""
+
+    show_decants: bool
 
 
 class PricingSettingsOut(BaseModel):

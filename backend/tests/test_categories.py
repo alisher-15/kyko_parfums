@@ -495,3 +495,65 @@ def test_olfactory_groups_with_counts(client, auth, db, tree):
     for role in (UserRole.retail, UserRole.cashier):
         r = client.get("/api/admin/products/field-values", headers=auth(role))
         assert r.status_code in (401, 403)
+
+
+def test_groups_are_trimmed_and_belong_to_perfumes(client, auth, db, tree):
+    perfume = node(tree, "Парфюмерия")
+    lips = node(tree, "Макияж / Губы")
+    add_product(db, "Chanel", "A", perfume, category="Цветочные", longevity="Стойкий")
+    add_product(db, "Chanel", "B", perfume, category="Цветочные ", longevity=" Стойкий")
+    add_product(db, "Dior", "C", None, category="  ")
+    # A lipstick moved out of the perfumes keeps its old group, which its page doesn't show.
+    add_product(db, "MAC", "D", lips, category="Древесные", longevity="Средняя")
+
+    # One «Цветочные», no blank chip, no group of a lipstick.
+    f = client.get("/api/filters").json()
+    assert f["category_counts"] == [{"name": "Цветочные", "count": 2}]
+    r = client.get("/api/products", params={"category": "Цветочные"}).json()
+    assert names(r) == ["A", "B"]
+    assert names(client.get("/api/products", params={"category": "Древесные"}).json()) == []
+    v = client.get("/api/admin/products/field-values", headers=auth(UserRole.admin)).json()
+    assert v == {
+        "groups": [{"name": "Цветочные", "count": 2}],
+        "longevity": [{"name": "Стойкий", "count": 2}],
+    }
+
+
+def test_product_form_trims_group_and_longevity(client, auth, tree):
+    h = auth(UserRole.admin)
+    brand = client.post("/api/admin/brands", json={"name": "Trim House"}, headers=h).json()["id"]
+    r = client.post(
+        "/api/admin/products",
+        json={"brand_id": brand, "name": "Trim", "category": " Цветочные ", "longevity": " "},
+        headers=h,
+    )
+    assert r.status_code == 201, r.text
+    assert (r.json()["category"], r.json()["longevity"]) == ("Цветочные", None)
+    r = client.patch(
+        f"/api/admin/products/{r.json()['id']}", json={"category": "Древесные  "}, headers=h
+    )
+    assert r.json()["category"] == "Древесные"
+
+
+def test_admin_brand_counts_within_a_section(client, auth, db, tree):
+    perfume = node(tree, "Парфюмерия")
+    makeup = node(tree, "Макияж")
+    lips = node(tree, "Макияж / Губы")
+    add_product(db, "Chanel", "No 5", perfume)
+    add_product(db, "Chanel", "Rouge", lips, is_active=False)
+    add_product(db, "MAC", "Ruby Woo", lips)
+    add_product(db, "MAC", "Loose", None)
+    h = auth(UserRole.admin)
+
+    def counts(**params):
+        rows = client.get("/api/admin/brands", params=params, headers=h).json()
+        return {b["name"]: b["product_count"] for b in rows}
+
+    assert counts() == {"Chanel": 2, "MAC": 2}
+    # A section counts its groups' products (hidden ones too); every brand is still listed.
+    assert counts(category_id=makeup.id) == {"Chanel": 1, "MAC": 1}
+    assert counts(category_id=perfume.id) == {"Chanel": 1, "MAC": 0}
+    # 0: products not placed in a section; an unknown node: nothing.
+    assert counts(category_id=0) == {"Chanel": 0, "MAC": 1}
+    assert counts(category_id=999999) == {"Chanel": 0, "MAC": 0}
+    assert counts(category_id=makeup.id, q="ma") == {"MAC": 1}

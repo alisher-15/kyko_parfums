@@ -19,7 +19,7 @@ class Area(StrEnum):
     till = "till"
     # «Заказы и продажи»: statuses, picking, edits and returns.
     orders = "orders"
-    # «Приёмка», «Инвентаризация», barcodes.
+    # «Приёмка», «Пересчёт», barcodes.
     stock = "stock"
 
 

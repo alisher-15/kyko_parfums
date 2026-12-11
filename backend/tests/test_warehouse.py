@@ -349,7 +349,7 @@ def test_count_keeps_units_promised_to_open_orders(client, auth, catalog, db):
         .where(StockMovement.variant_id == coco50.id)
         .order_by(StockMovement.id.desc())
     ).first()
-    assert (last.delta, last.note) == (-1, f"Инвентаризация №{cid} · в заказах 2 шт.")
+    assert (last.delta, last.note) == (-1, f"Пересчёт №{cid} · в заказах 2 шт.")
 
 
 def test_backorders_are_filled_by_receipts_and_block_the_till(client, auth, catalog, db):

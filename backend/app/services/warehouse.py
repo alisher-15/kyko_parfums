@@ -106,7 +106,7 @@ def post_count(db: Session, count: StockCount, user: User) -> None:
     """
     variants = lock_variants(db, (i.variant_id for i in count.items))
     held = reserved(db, variants)
-    note = f"Инвентаризация №{count.id}"
+    note = f"Пересчёт №{count.id}"
     for item in count.items:
         variant = variants[item.variant_id]
         in_orders = held.get(variant.id, 0)

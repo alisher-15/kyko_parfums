@@ -427,16 +427,14 @@ def _count(db: Session, count_id: int, *, lock: bool = False) -> StockCount:
         stmt = stmt.with_for_update(of=StockCount)
     count = db.scalar(stmt)
     if count is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Инвентаризация не найдена")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Пересчёт не найден")
     return count
 
 
 def _draft_count(db: Session, count_id: int) -> StockCount:
     count = _count(db, count_id, lock=True)
     if count.status != DocumentStatus.draft:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT, "Инвентаризация уже проведена, изменить её нельзя"
-        )
+        raise HTTPException(status.HTTP_409_CONFLICT, "Пересчёт уже проведён, изменить его нельзя")
     return count
 
 
@@ -588,7 +586,7 @@ def post_count_route(
 ):
     count = _draft_count(db, count_id)
     if not count.items:
-        raise HTTPException(422, "В инвентаризации нет товаров")
+        raise HTTPException(422, "В пересчёте нет товаров")
     gone = next((i for i in count.items if i.variant_id is None), None)
     if gone is not None:
         raise HTTPException(

@@ -5,7 +5,7 @@ from enum import StrEnum
 from typing import Any, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, false, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload, selectinload
 
@@ -69,10 +69,23 @@ def _commit(db: Session, conflict_message: str) -> None:
 
 
 @router.get("/brands", response_model=list[BrandOut])
-def list_brands(q: str | None = None, db: Session = Depends(get_db)):
+def list_brands(
+    q: str | None = None,
+    category_id: int | None = None,
+    db: Session = Depends(get_db),
+):
+    """Every brand with its products (hidden ones too). With `category_id` the count is of the
+    products in that node's subtree (0 = products not placed in a section); the brands are all
+    listed still, so the products list's brand filter can narrow to the chosen section."""
+    joined = Product.brand_id == Brand.id
+    if category_id == 0:
+        joined = and_(joined, Product.category_id.is_(None))
+    elif category_id is not None:
+        ids = categories.load_tree(db).subtree_ids(category_id)
+        joined = and_(joined, Product.category_id.in_(ids)) if ids else false()
     stmt = (
         select(Brand, func.count(Product.id))
-        .outerjoin(Product, Product.brand_id == Brand.id)
+        .outerjoin(Product, joined)
         .group_by(Brand.id)
         .order_by(Brand.name)
     )
@@ -306,14 +319,16 @@ def field_values(db: Session = Depends(get_db)):
     the product form's suggestions (one spelling instead of «Древесные» and «древесный»)."""
 
     def values(col) -> list[FieldValue]:
+        # Trimmed, so «Цветочные » counts as «Цветочные»; perfumes only (the fields are theirs).
+        name = func.trim(col)
         n = func.count(Product.id)
         rows = db.execute(
-            select(col, n)
-            .where(col.is_not(None), func.trim(col) != "")
-            .group_by(col)
-            .order_by(n.desc(), col)
+            select(name, n)
+            .where(col.is_not(None), name != "", categories.is_perfume())
+            .group_by(name)
+            .order_by(n.desc(), name)
         ).all()
-        return [FieldValue(name=name, count=count) for name, count in rows]
+        return [FieldValue(name=value, count=count) for value, count in rows]
 
     return FieldValuesOut(groups=values(Product.category), longevity=values(Product.longevity))
 

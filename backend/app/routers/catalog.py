@@ -271,7 +271,13 @@ def list_products(
     if gender:
         conditions.append(Product.gender.in_(gender))
     if category:
-        conditions.append(Product.category.in_(category))
+        # As «Группа ароматов» counts them (filters): trimmed, perfumes only.
+        names = [c.strip() for c in category if c.strip()]
+        conditions.append(
+            and_(func.trim(Product.category).in_(names), categories.is_perfume())
+            if names
+            else false()
+        )
     if type:
         conditions.append(Product.type.in_(type))
     if is_new:
@@ -594,13 +600,16 @@ def filters(
     )
     # The olfactory groups, the commonest first: a filter sheet shows the top ones.
     group_count = func.count(Product.id)
+    # Trimmed, so a stray space doesn't make a second «Цветочные»; perfumes only, as a product
+    # page shows the group of a perfume only.
+    group = func.trim(Product.category)
     category_counts = [
         FilterCount(name=name, count=count)
         for name, count in db.execute(
-            select(Product.category, group_count)
-            .where(active, Product.category.is_not(None), Product.category != "")
-            .group_by(Product.category)
-            .order_by(group_count.desc(), Product.category)
+            select(group, group_count)
+            .where(active, Product.category.is_not(None), group != "", categories.is_perfume())
+            .group_by(group)
+            .order_by(group_count.desc(), group)
         ).all()
     ]
 

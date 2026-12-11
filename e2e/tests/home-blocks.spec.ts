@@ -68,7 +68,10 @@ test("главная: владелец прячет «Хиты продаж», �
     });
   } finally {
     await api("POST", "/admin/home-blocks/reset", admin).catch(() => {});
-    await api("DELETE", `/admin/products/${product.id}`, admin).catch(() => {});
+    // A product with stock is refused (it is hidden instead, as the admin panel says).
+    await api("DELETE", `/admin/products/${product.id}`, admin)
+      .catch(() => api("PATCH", `/admin/products/${product.id}`, admin, { is_active: false }))
+      .catch(() => {});
   }
 });
 

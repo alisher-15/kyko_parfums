@@ -353,33 +353,55 @@ function ReportView({
   const [allLines, setAllLines] = useState(false);
   const [allChanges, setAllChanges] = useState(false);
   const unmatched = allLines ? report.unmatched : report.unmatched.slice(0, SHOWN);
-  // «Подобрать для всех»: one line after another (the server reads the other site politely),
-  // each answer shown under its line as it comes (the site's ReportView).
+  // «Подобрать для всех»: every unmatched line, not only the ones shown (the list opens whole so
+  // the answers show up as they come), one after another (the server reads the other site
+  // politely), each answer shown under its line; «Остановить» stops after the line being read. A
+  // line that failed is tried again by «Подобрать для остальных»; three failures in a row stop
+  // the run (the site's ReportView).
   const [suggestions, setSuggestions] = useState<Record<string, CardSuggestion>>({});
   const [suggesting, setSuggesting] = useState(false);
+  const [halted, setHalted] = useState<string | null>(null);
   const stop = useRef(false);
   const suggestAll = async () => {
     setSuggesting(true);
+    setHalted(null);
+    setAllLines(true);
     stop.current = false;
-    for (const u of unmatched) {
+    let failedInRow = 0;
+    for (const u of report.unmatched) {
       if (stop.current) break;
-      if (suggestions[u.line]) continue;
+      const had = suggestions[u.line];
+      if (had && !had.error) continue;
       try {
         const s = await api<CardSuggestion>("/admin/cards/suggest", {
           body: { line: u.line, barcode: u.barcode },
         });
         setSuggestions((all) => ({ ...all, [u.line]: s }));
+        failedInRow = 0;
         if (!s.enabled) break;
       } catch (e) {
         setSuggestions((all) => ({
           ...all,
           [u.line]: { enabled: true, candidates: [], card: null, error: errorText(e) },
         }));
+        failedInRow += 1;
+        if (failedInRow >= 3) {
+          setHalted(
+            `Остановлено: три строки подряд не удалось подобрать (${errorText(e)}). Проверьте ` +
+              "связь и нажмите «Подобрать для остальных».",
+          );
+          break;
+        }
       }
     }
     setSuggesting(false);
   };
-  const suggested = unmatched.filter((u) => suggestions[u.line]).length;
+  const toSuggest = report.unmatched.length;
+  // Only answers count as done: a failed line is tried again.
+  const suggested = report.unmatched.filter(
+    (u) => suggestions[u.line] && !suggestions[u.line].error,
+  ).length;
+  const failed = report.unmatched.filter((u) => suggestions[u.line]?.error).length;
   const changes = allChanges ? report.changes : report.changes.slice(0, SHOWN);
   const facts: string[] = [];
   if (report.supplier_new) facts.push(`новая цена поставщика у ${volumes(report.supplier_new)}`);
@@ -441,7 +463,8 @@ function ReportView({
           {suggesting ? (
             <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
               <Muted style={{ flex: 1, fontSize: 13 }}>
-                Подбираю фото и описание: {suggested} из {unmatched.length}…
+                Подбираю фото и описание: {suggested} из {toSuggest}
+                {failed ? `, не удалось ${failed}` : ""}…
               </Muted>
               <Button
                 small
@@ -450,13 +473,26 @@ function ReportView({
                 onPress={() => (stop.current = true)}
               />
             </View>
+          ) : suggested < toSuggest ? (
+            <View style={{ gap: 6 }}>
+              <Button
+                small
+                kind="outline"
+                title={
+                  suggested || failed
+                    ? `Подобрать для остальных (${toSuggest - suggested})`
+                    : `Подобрать фото и описание для всех (${toSuggest})`
+                }
+                onPress={() => void suggestAll()}
+              />
+              {halted ? (
+                <Notice tone="error">{halted}</Notice>
+              ) : (
+                failed > 0 && <Notice tone="error">Не удалось подобрать: {failed}.</Notice>
+              )}
+            </View>
           ) : (
-            <Button
-              small
-              kind="outline"
-              title={suggested ? "Подобрать для остальных" : "Подобрать фото и описание для всех"}
-              onPress={() => void suggestAll()}
-            />
+            <Muted style={{ fontSize: 13 }}>Подобрано для всех {toSuggest}.</Muted>
           )}
           <Muted style={{ fontSize: 12 }}>
             Ищет каждый аромат на Parfumo (около секунды на строку). Карточка создаётся, только

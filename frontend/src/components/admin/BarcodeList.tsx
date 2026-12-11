@@ -32,6 +32,7 @@ export function BarcodeList({
   };
 
   const remove = async (code: string) => {
+    if (!confirm(`Удалить штрихкод ${code}? Сканер перестанет находить по нему этот товар.`)) return;
     setError(null);
     try {
       await api(`/admin/variants/${variantId}/barcodes/${encodeURIComponent(code)}`, {

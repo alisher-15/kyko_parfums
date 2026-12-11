@@ -2,7 +2,8 @@
 (ProductVariant.is_decant). They can be filled in before the shop shows them. A customer sees a
 decant only when all three hold: the shop's switch `PricingSettings.show_decants` is on, the
 decant itself is shown (`is_active`, the «Показывать на сайте» tick of its row) and it has a
-price; the server refuses to sell any other one. The admin panel always sees them.
+price (every volume needs one: `customer_visible`); the server refuses to sell any other one.
+The admin panel always sees them.
 
 `create_missing` makes the whole catalog's decants in one go, hidden and unpriced (price 0,
 stock 0): the owner prices them one by one and ticks them on."""
@@ -22,20 +23,25 @@ def shown(db: Session) -> bool:
 
 
 def customer_visible(db: Session) -> ColumnElement[bool]:
-    """The variants customers can see and buy: active, and decants only while they are shown."""
+    """The variants customers can see and buy: active and priced (a volume at 0 ₸ would be sold
+    for nothing), and decants only while they are shown."""
+    priced = ProductVariant.is_active & (ProductVariant.retail_price > 0)
     if shown(db):
-        return ProductVariant.is_active & (
-            ~ProductVariant.is_decant | (ProductVariant.retail_price > 0)
-        )
-    return ProductVariant.is_active & ~ProductVariant.is_decant
+        return priced
+    return priced & ~ProductVariant.is_decant
+
+
+def no_volumes() -> ColumnElement[bool]:
+    """A product with no priced volume, shown or hidden (the «Без цен / объёмов» filter and
+    tile): no volumes at all, only the empty decants every new perfume gets, or only volumes at
+    0 ₸, like a card made from a price line without a price. These are the cards to price."""
+    return ~Product.variants.any(ProductVariant.retail_price > 0)
 
 
 def visible_variants(db: Session, variants) -> list:
     """The same filter for variants already loaded in Python."""
     show = shown(db)
-    return [
-        v for v in variants if v.is_active and (not v.is_decant or (show and v.retail_price > 0))
-    ]
+    return [v for v in variants if v.is_active and v.retail_price > 0 and (not v.is_decant or show)]
 
 
 def find_products(db: Session, query: str) -> list[Product]:

@@ -130,7 +130,10 @@ test("изменение заказа до отправки и частичны�
     const stockBefore = volume(await product(admin, "coco"), 50).stock;
     await page.getByRole("button", { name: "Отправлен" }).click();
     await expect(page.getByText("Статус изменён: Отправлен")).toBeVisible();
-    await page.getByRole("button", { name: "Доставлен" }).click();
+    await page.getByRole("button", { name: "Доставлен", exact: true }).click();
+    // «Доставлен» is final, so it is asked once more.
+    await expect(page.getByText(/Это нельзя отменить/)).toBeVisible();
+    await page.getByRole("button", { name: "Да, доставлен" }).click();
     await expect(page.getByText("Статус изменён: Доставлен")).toBeVisible();
     await page.getByRole("button", { name: "Оформить возврат" }).click();
     const panel = page.locator("div.card", { hasText: "Деньги возвращаются" });

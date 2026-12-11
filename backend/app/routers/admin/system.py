@@ -34,7 +34,7 @@ from app.schemas.admin import (
     StatsOut,
     UploadOut,
 )
-from app.services import storage
+from app.services import decants, storage
 from app.services.images import NotAnImage, prepare_upload
 from app.services.importer import build_export, build_template, import_catalog
 from app.services.settings import get_pricing_settings
@@ -110,6 +110,9 @@ async def import_catalog_file(
     file: UploadFile = File(...),
     dry_run: bool = Query(default=False),
     sheet: str | None = Query(default=None),
+    # Write the file's «Остаток» column. True by default, as installed apps expect; the admin
+    # panel sends false unless the owner ticks «Записать остатки из файла».
+    stock: bool = Query(default=True),
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
@@ -124,7 +127,14 @@ async def import_catalog_file(
     try:
         # Parsing + DB work is blocking: keep it off the event loop.
         return await run_in_threadpool(
-            import_catalog, db, content, filename, sheet=sheet, dry_run=dry_run, user=admin
+            import_catalog,
+            db,
+            content,
+            filename,
+            sheet=sheet,
+            dry_run=dry_run,
+            user=admin,
+            stock=stock,
         )
     except (ValueError, KeyError, BadZipFile, InvalidFileException) as e:
         db.rollback()
@@ -262,7 +272,7 @@ def stats(db: Session = Depends(get_db)):
         refunds_total=refunds_total,
         products_total=db.scalar(select(func.count(Product.id))) or 0,
         products_without_variants=db.scalar(
-            select(func.count(Product.id)).where(~Product.variants.any())
+            select(func.count(Product.id)).where(decants.no_volumes())
         )
         or 0,
         variants_low_stock=db.scalar(

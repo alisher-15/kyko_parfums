@@ -2,7 +2,7 @@ import io
 from decimal import Decimal
 
 from openpyxl import Workbook, load_workbook
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.models import Product, ProductVariant, User, UserRole
 from app.services import categories
@@ -97,8 +97,16 @@ def test_product_and_variant_crud(client, auth, catalog):
     r = client.get("/api/admin/products", params={"no_variants": True}, headers=h)
     assert [p["name"] for p in r.json()["items"]] == ["Hidden", "J'adore"]
 
-    assert client.delete(f"/api/admin/variants/{vid}", headers=h).status_code == 204
-    assert client.delete(f"/api/admin/products/{product['id']}", headers=h).status_code == 204
+    # The 50 ml has stock and stock movements: hidden, never deleted.
+    r = client.delete(f"/api/admin/variants/{vid}", headers=h)
+    assert r.status_code == 409
+    assert "Отключите у него «Показывать на сайте»" in r.json()["detail"]
+    r = client.delete(f"/api/admin/products/{product['id']}", headers=h)
+    assert r.status_code == 409
+    assert "Показывать на сайте" in r.json()["detail"]
+    # The 100 ml, made with no stock and never changed, has no history: it goes.
+    v100 = product["variants"][1]["id"]
+    assert client.delete(f"/api/admin/variants/{v100}", headers=h).status_code == 204
 
 
 def test_filter_products_without_a_photo(client, auth, catalog, db):
@@ -126,7 +134,12 @@ def test_deleting_product_keeps_order_history(client, auth, catalog, db):
         headers=buyer,
     ).json()
     h = auth(UserRole.admin)
-    assert client.delete(f"/api/admin/products/{catalog['coco'].id}", headers=h).status_code == 204
+    # A product that was ordered is hidden, not deleted.
+    r = client.delete(f"/api/admin/products/{catalog['coco'].id}", headers=h)
+    assert r.status_code == 409
+    # One deleted before that rule (or by hand in the database) still leaves the order whole.
+    db.execute(delete(Product).where(Product.id == catalog["coco"].id))
+    db.commit()
     item = client.get(f"/api/orders/{order['id']}", headers=buyer).json()["items"][0]
     assert item["variant_id"] is None
     assert item["product_name"] == "Coco Mademoiselle"

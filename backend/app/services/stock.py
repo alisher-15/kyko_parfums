@@ -6,13 +6,44 @@ from sqlalchemy.orm import Session
 
 from app.models import (
     Order,
+    OrderItem,
     ProductVariant,
     StockCount,
+    StockCountItem,
     StockMovement,
     StockReason,
     StockReceipt,
+    StockReceiptItem,
     User,
 )
+
+# What deleting a volume would lose: its stock, or the rows that point at it. Stock movements go
+# with the volume (ON DELETE CASCADE), order, receipt and count lines lose their link to it, so a
+# volume with any of them is hidden («Показывать на сайте» off), never deleted. Price changes and
+# supplier links are not history here: they mean nothing without stock or documents (a card made
+# by mistake can go after a price fix), and they are deleted with the volume.
+_HISTORY = (
+    ("движения склада", StockMovement.variant_id),
+    ("заказы", OrderItem.variant_id),
+    ("приёмки", StockReceiptItem.variant_id),
+    ("пересчёты", StockCountItem.variant_id),
+)
+
+
+def variant_history(db: Session, variants: Iterable[ProductVariant]) -> dict[int, list[str]]:
+    """Why each volume can't be deleted (empty: it can): the admin's delete of a volume or a
+    product and «Отменить» of a card made from a price line. A volume with no history, like the
+    empty decants a new perfume gets or a volume just added by mistake, can go."""
+    found: dict[int, list[str]] = {v.id: [] for v in variants}
+    for v in variants:
+        if v.stock:
+            found[v.id].append(f"остаток {v.stock} шт.")
+    ids = list(found)
+    if ids:
+        for what, column in _HISTORY:
+            for variant_id in db.scalars(select(column).where(column.in_(ids)).distinct()):
+                found[variant_id].append(what)
+    return found
 
 
 def move_stock(

@@ -92,6 +92,17 @@ function OrderAdmin({ id }: { id: number }) {
     ) {
       return;
     }
+    // «Доставлен» is final: the server never moves an order out of it.
+    if (
+      s === "delivered" &&
+      !(await confirm(
+        "Отметить доставленным?",
+        "Это нельзя отменить: статус больше не изменится, останутся только возвраты.",
+        "Доставлен",
+      ))
+    ) {
+      return;
+    }
     await patch(
       { status: s },
       s === "cancelled" ? "Заказ отменён" : `Статус: ${STATUS_LABELS[s]}`,

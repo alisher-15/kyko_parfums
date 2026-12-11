@@ -1,4 +1,6 @@
-from app.models import UserRole
+from sqlalchemy import delete
+
+from app.models import Product, UserRole
 from tests.conftest import login, make_user
 from tests.test_orders import CHECKOUT
 from tests.test_store import journal, stock
@@ -226,7 +228,9 @@ def test_return_of_deleted_product_must_be_written_off(client, auth, catalog, db
         json={"items": [{"variant_id": catalog["coco50"].id, "quantity": 1}]},
         headers=h,
     ).json()
-    client.delete(f"/api/admin/products/{catalog['coco'].id}", headers=h)
+    # Deleted in the database (the admin API refuses a product that was sold).
+    db.execute(delete(Product).where(Product.id == catalog["coco"].id))
+    db.commit()
     item_id = order["items"][0]["id"]
     url = f"/api/admin/orders/{order['id']}/returns"
     r = client.post(url, json={"items": [{"order_item_id": item_id, "quantity": 1}]}, headers=h)

@@ -33,6 +33,8 @@ export function OrderAdmin({ id }: { id: number }) {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  // «Доставлен» is final (the server never moves an order out of it): asked once more.
+  const [confirmDeliver, setConfirmDeliver] = useState(false);
   const [panel, setPanel] = useState<"edit" | "return" | "pick" | null>(null);
 
   if (error) return <ErrorBox>{error.message}</ErrorBox>;
@@ -57,8 +59,15 @@ export function OrderAdmin({ id }: { id: number }) {
   };
 
   const changeStatus = (s: OrderStatus) => {
+    // Another status chosen: a confirm panel left open would ask about the old choice.
+    setConfirmDeliver(false);
+    setConfirmCancel(false);
     if (s === "cancelled") {
       setConfirmCancel(true);
+      return;
+    }
+    if (s === "delivered") {
+      setConfirmDeliver(true);
       return;
     }
     patch({ status: s }, `Статус изменён: ${STATUS_LABELS[s]}`);
@@ -187,6 +196,27 @@ export function OrderAdmin({ id }: { id: number }) {
             Да, отменить
           </button>
           <button className="btn btn-outline btn-sm" onClick={() => setConfirmCancel(false)}>
+            Нет
+          </button>
+        </div>
+      )}
+      {confirmDeliver && (
+        <div className="card flex flex-wrap items-center gap-3 border-amber-200 bg-amber-50 p-4 text-sm">
+          <span className="flex-1">
+            Отметить заказ доставленным? Это нельзя отменить: статус больше не изменится, останутся
+            только возвраты.
+          </span>
+          <button
+            className="btn btn-primary btn-sm"
+            disabled={busy}
+            onClick={() => {
+              setConfirmDeliver(false);
+              patch({ status: "delivered" }, `Статус изменён: ${STATUS_LABELS.delivered}`);
+            }}
+          >
+            Да, доставлен
+          </button>
+          <button className="btn btn-outline btn-sm" onClick={() => setConfirmDeliver(false)}>
             Нет
           </button>
         </div>

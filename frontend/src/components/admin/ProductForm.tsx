@@ -44,7 +44,8 @@ function toForm(p?: AdminProduct): FormState {
     description: p?.description ?? "",
     search_names: p?.search_names ?? "",
     image_url: p?.image_url ?? null,
-    is_active: p?.is_active ?? true,
+    // A new product starts hidden: until a volume has a price it would read «Цена по запросу».
+    is_active: p?.is_active ?? false,
     is_new: p?.is_new ?? false,
   };
 }
@@ -59,6 +60,13 @@ export function ProductForm({
   const brands = useApi<Brand[]>("/admin/brands");
   const tree = useApi<AdminCategory[]>("/admin/categories");
   const [form, setForm] = useState<FormState>(() => toForm(product));
+  // Shown or hidden from outside the form (the edit page's «Показать на сайте»): take it over, so
+  // the next «Сохранить изменения» doesn't hide the product again. Other unsaved edits stay.
+  const [seenActive, setSeenActive] = useState(product?.is_active);
+  if (product && product.is_active !== seenActive) {
+    setSeenActive(product.is_active);
+    setForm({ ...form, is_active: product.is_active });
+  }
   // A new product starts in the first perfume section, as the shop is mostly perfumes.
   const defaultSection = tree.data?.find((c) => c.parent_id === null && c.kind === "perfume");
   const categoryId = form.category_id || (!product && defaultSection ? String(defaultSection.id) : "");
@@ -209,6 +217,11 @@ export function ProductForm({
           />
           Показывать на сайте
         </label>
+        {!product && (
+          <p className="-mt-2 text-xs text-muted">
+            Новый товар пока скрыт с сайта: отметьте галочку, когда у объёма будет цена.
+          </p>
+        )}
         <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"

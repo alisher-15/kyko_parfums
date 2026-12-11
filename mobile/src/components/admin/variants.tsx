@@ -105,6 +105,11 @@ function fieldsOf(kind: CategoryKind) {
   };
 }
 
+/** What deleting a volume does, said truthfully: one with stock or history is refused (409). */
+const DELETE_NOTE =
+  "Удалить можно только вариант без остатка и без истории (продаж, приёмок, пересчётов, " +
+  "движений склада); такой вариант скрывают переключателем «Показывать на сайте».";
+
 const percent = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
 
 /** «Наценка: розница 60% · опт 30% · кр. опт 20%»: what the volume remembers on saving. */
@@ -196,6 +201,14 @@ function Barcodes({
   };
 
   const remove = async (code: string) => {
+    if (
+      !(await confirm(
+        "Удалить штрихкод?",
+        `${code}: сканер перестанет находить по нему этот товар.`,
+        "Удалить",
+      ))
+    )
+      return;
     setError(null);
     try {
       await api(path(code), { method: "DELETE" });
@@ -299,7 +312,14 @@ export function VariantsEditor({
           }}
           onDelete={async () => {
             const label = volumeLabel(v.volume_ml, v.is_tester, v.option, v.is_decant);
-            if (!(await confirm("Удалить вариант?", label, "Удалить"))) return;
+            if (
+              !(await confirm(
+                `Удалить ${label ? `«${label}»` : "вариант"}?`,
+                DELETE_NOTE,
+                "Удалить",
+              ))
+            )
+              return;
             await api(`/admin/variants/${v.id}`, { method: "DELETE" });
             onChanged();
           }}

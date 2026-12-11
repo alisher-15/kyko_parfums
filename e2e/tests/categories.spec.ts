@@ -71,7 +71,10 @@ test.describe("Разделы каталога", () => {
       await page.getByText(`Помада ${tag}`).click();
       await expect(page.getByRole("link", { name: "Губы" }).first()).toBeVisible();
     } finally {
-      await api("DELETE", `/admin/products/${lipstick.id}`, admin).catch(() => {});
+      // A product with stock is refused (it is hidden instead, as the admin panel says).
+      await api("DELETE", `/admin/products/${lipstick.id}`, admin)
+        .catch(() => api("PATCH", `/admin/products/${lipstick.id}`, admin, { is_active: false }))
+        .catch(() => {});
     }
   });
 

@@ -194,9 +194,10 @@ export function CountView({ id }: { id: number }) {
                     }),
                   )
                 }
-                onDelete={() =>
-                  run(() => api<StockCount>(`${base}/lines/${line.id}`, { method: "DELETE" }))
-                }
+                onDelete={() => {
+                  if (!confirm(`Убрать из инвентаризации «${line.label}»?`)) return;
+                  void run(() => api<StockCount>(`${base}/lines/${line.id}`, { method: "DELETE" }));
+                }}
               />
             ))}
           </ul>

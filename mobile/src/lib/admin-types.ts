@@ -253,6 +253,10 @@ export interface ImportReport {
   /** Rows read as testers: a "Тестер" column, or "tester" in the name, volume or type. */
   tester_rows: number;
   barcodes_added: number;
+  /** The file has a stock column («Остаток»); how many volumes' stock it would change; written? */
+  stock_column?: boolean;
+  stock_changes?: number;
+  stock_written?: boolean;
   errors: { row: number; error: string }[];
   unmapped_columns: string[];
 }

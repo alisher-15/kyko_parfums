@@ -1,11 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
-import { AdminScreen, Block } from "@/components/admin/kit";
+import { AdminScreen, Block, Toggle, confirm } from "@/components/admin/kit";
 import { Button, Field, Muted, Notice, Txt } from "@/components/ui";
 import type { ImportReport } from "@/lib/admin-types";
 import { api, errorText } from "@/lib/api";
 import { XLSX, formWith, pickSpreadsheet, saveAndShare, type PickedFile } from "@/lib/files";
+import { importQuery, importQuestion, stockNote, volumesOf } from "@/lib/import-report";
 import { colors, fonts, radius } from "@/theme";
 
 export default function ImportScreen() {
@@ -23,32 +24,60 @@ function Import() {
   const [report, setReport] = useState<ImportReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"check" | "import" | "file" | null>(null);
+  // «Импортировать» writes only a file and sheet that passed «Проверить» (the site's import
+  // page): the check's report, reset when the file or the sheet changes and after the import.
+  const [checked, setChecked] = useState<ImportReport | null>(null);
+  // The file's «Остаток» column is written only when the owner turns this on; the check runs
+  // with it too, so it shows what the import will do (turning it later needs a new check).
+  const [writeStock, setWriteStock] = useState(false);
+  const reset = () => {
+    setReport(null);
+    setChecked(null);
+    setWriteStock(false);
+  };
 
   const pick = async () => {
     setError(null);
     const f = await pickSpreadsheet();
     if (f) {
       setFile(f);
-      setReport(null);
+      reset();
     }
   };
 
   const run = async (dryRun: boolean) => {
     if (!file) return;
+    if (!dryRun) {
+      if (!checked) return;
+      if (
+        !(await confirm(
+          "Импортировать?",
+          importQuestion(file.name, checked, writeStock),
+          "Импортировать",
+        ))
+      )
+        return;
+    }
     setBusy(dryRun ? "check" : "import");
     setError(null);
     setReport(null);
     try {
-      setReport(
-        await api<ImportReport>("/admin/import/catalog", {
-          form: formWith(file),
-          query: { dry_run: dryRun, sheet: sheet.trim() || undefined },
-        }),
-      );
-      // A real import changes the catalog everywhere: lists, cards, prices.
-      if (!dryRun) await queryClient.invalidateQueries();
+      const result = await api<ImportReport>("/admin/import/catalog", {
+        form: formWith(file),
+        query: importQuery(dryRun, sheet, writeStock),
+      });
+      setReport(result);
+      if (dryRun) {
+        setChecked(result);
+      } else {
+        setChecked(null);
+        setWriteStock(false);
+        // A real import changes the catalog everywhere: lists, cards, prices.
+        await queryClient.invalidateQueries();
+      }
     } catch (e) {
       setError(errorText(e));
+      if (dryRun) setChecked(null);
     } finally {
       setBusy(null);
     }
@@ -107,8 +136,30 @@ function Import() {
           label="Лист (необязательно)"
           placeholder="по умолчанию — активный"
           value={sheet}
-          onChangeText={setSheet}
+          onChangeText={(text) => {
+            setSheet(text);
+            reset();
+          }}
         />
+        {file && (!checked || checked.stock_column) && (
+          <Toggle
+            label="Записать остатки из файла"
+            hint={
+              (checked
+                ? `Изменится у ${volumesOf(checked.stock_changes ?? 0)}. `
+                : "Если в файле есть колонка «Остаток». ") +
+              "Минус (товар, который ждут клиенты) файл не меняет."
+            }
+            value={writeStock}
+            onChange={(on) => {
+              setWriteStock(on);
+              // The check ran with the other setting: check again.
+              setReport(null);
+              setChecked(null);
+            }}
+            testID="import-stock"
+          />
+        )}
         <View style={{ flexDirection: "row", gap: 8 }}>
           <Button
             kind="outline"
@@ -123,24 +174,27 @@ function Import() {
             title="Импортировать"
             style={{ flex: 1 }}
             loading={busy === "import"}
-            disabled={!file || busy !== null}
+            disabled={!file || !checked || busy !== null}
             onPress={() => void run(false)}
             testID="import-run"
           />
         </View>
         <Muted style={{ fontSize: 12 }}>
-          «Проверить» ничего не записывает: покажет, что сделает импорт.
+          «Проверить» ничего не записывает: покажет, что сделает импорт. «Импортировать» станет
+          доступна после проверки этого файла и листа.
         </Muted>
       </Block>
 
       {error && <Notice tone="error">{error}</Notice>}
-      {report && <Report report={report} />}
+      {report && <Report report={report} writeStock={writeStock} />}
 
       <Block title="Как устроен файл">
         <Muted style={{ fontSize: 13 }}>
-          Строка заголовков ищется сама; колонки узнаются по названию: Бренд, Название, Тип,
-          Категория, Пол, Стойкость, ноты, Описание, Фото, Объём, Тестер, Розница, Опт, Крупный опт,
-          Остаток, Артикул, Штрихкод (несколько — через запятую), Себестоимость.
+          Строка заголовков ищется сама; колонки узнаются по названию: Бренд, Название, Раздел, Тип,
+          Категория, Пол, Стойкость, ноты, Описание, Фото, Объём, Вариант, Тестер, Распив, Розница,
+          Опт, Крупный опт, Остаток, Артикул, Штрихкод (несколько — через запятую), Себестоимость,
+          Активен. «Раздел» — место в каталоге: путь («Макияж / Губы») или название, которое есть
+          только у одного раздела. «Вариант» — цвет, оттенок или размер для косметики и аксессуаров.
         </Muted>
         <Muted style={{ fontSize: 13 }}>
           Одна строка — товар и его объём. Строки с одинаковым брендом, названием и типом добавляют
@@ -149,16 +203,21 @@ function Import() {
         </Muted>
         <Muted style={{ fontSize: 13 }}>
           «Весь каталог» — товары сайта в этом же формате, по строке на объём: поправьте в Excel и
-          загрузите обратно. Остатков в файле нет, они меняются через склад. По себестоимости и
-          ценам каждый объём запоминает наценку. Колонки «Цена Канат», «Цена Эрик» — для сравнения,
-          при загрузке они ничего не меняют.
+          загрузите обратно. В скачанном каталоге колонки «Остаток» нет: остатки меняются через
+          склад. По себестоимости и ценам каждый объём запоминает наценку. Колонки «Цена Канат»,
+          «Цена Эрик» — для сравнения, при загрузке они ничего не меняют.
+        </Muted>
+        <Muted style={{ fontSize: 13 }}>
+          Если в вашем файле есть колонка «Остаток», проверка скажет, у скольких объёмов он
+          изменится; записываются остатки, только если включить «Записать остатки из файла»
+          (включите до проверки — проверка покажет то же, что сделает импорт).
         </Muted>
       </Block>
     </ScrollView>
   );
 }
 
-function Report({ report }: { report: ImportReport }) {
+function Report({ report, writeStock }: { report: ImportReport; writeStock: boolean }) {
   const stats: [string, number][] = [
     ["Строк в файле", report.rows_total],
     ["Пропущено строк", report.rows_skipped],
@@ -185,6 +244,7 @@ function Report({ report }: { report: ImportReport }) {
           </View>
         ))}
       </View>
+      <Notice tone="info">{stockNote(report, writeStock)}</Notice>
       {report.unmapped_columns.length > 0 && (
         <Notice tone="warn">
           Не распознаны колонки (пропущены): {report.unmapped_columns.join(", ")}

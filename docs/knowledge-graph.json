@@ -181,6 +181,18 @@
    ]
   },
   {
+   "id": "app_update_workflow",
+   "type": "service",
+   "label": "App update workflow",
+   "description": "After green CI on main on a commit that changed mobile/ (or by hand): checks the fingerprint against finished EAS builds on the channel, then eas update (iOS production, Android preview); no matching build -> publishes nothing and fails",
+   "paths": [
+    ".github/workflows/app-update.yml"
+   ],
+   "secrets": [
+    "EXPO_TOKEN"
+   ]
+  },
+  {
    "id": "r2",
    "type": "external",
    "label": "Cloudflare R2",
@@ -645,6 +657,16 @@
    "source": "deploy_workflow",
    "target": "vps",
    "relation": "ssh deploy.sh"
+  },
+  {
+   "source": "ci",
+   "target": "app_update_workflow",
+   "relation": "green main triggers"
+  },
+  {
+   "source": "app_update_workflow",
+   "target": "eas",
+   "relation": "eas update"
   },
   {
    "source": "render",

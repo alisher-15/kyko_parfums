@@ -396,6 +396,16 @@
    ]
   },
   {
+   "id": "supplier_orders",
+   "type": "module",
+   "label": "Supplier orders (what to order, Excel, draft receipt)",
+   "description": "See CLAUDE.md Architecture",
+   "paths": [
+    "backend/app/services/supplier_orders.py",
+    "backend/app/routers/admin/supplier_orders.py"
+   ]
+  },
+  {
    "id": "importer",
    "type": "module",
    "label": "Excel import/export",
@@ -790,6 +800,16 @@
    "source": "decants_timer",
    "target": "decant_composite",
    "relation": "replaces its pictures with the VPS composite"
+  },
+  {
+   "source": "supplier_orders",
+   "target": "suppliers",
+   "relation": "orders by the cost rule"
+  },
+  {
+   "source": "supplier_orders",
+   "target": "warehouse",
+   "relation": "creates draft receipts"
   }
  ]
 }

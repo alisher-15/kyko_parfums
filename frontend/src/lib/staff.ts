@@ -77,6 +77,8 @@ export const ADMIN_NAV: AdminNavItem[] = ADMIN_NAV_GROUPS.flatMap((g) => g.items
 const ADMIN_SUBPAGES: { href: string; label: string; of: string }[] = [
   // «Баннеры и сторис» is a button on «Акции».
   { href: "/admin/creatives", label: "Баннеры и сторис", of: "/admin/promotions" },
+  // «Заказ поставщику» is a button on «Приёмка» (the owner's alone: `OWNER_PAGES`).
+  { href: "/admin/receipts/order", label: "Заказ поставщику", of: "/admin/receipts" },
 ];
 
 /** The menu's groups this role sees, with only the items it may open. */
@@ -94,6 +96,15 @@ export function navItemOf(pathname: string): AdminNavItem {
     ADMIN_NAV.filter((n) => (n.href === "/admin" ? pathname === n.href : pathname.startsWith(n.href)))
       .sort((a, b) => b.href.length - a.href.length)[0] ?? ADMIN_NAV[0]
   );
+}
+
+/** Pages under a staff section that are the owner's alone (the API refuses them to staff). */
+const OWNER_PAGES = ["/admin/receipts/order"];
+
+/** Who may open a page: its menu item's area, or the owner alone for `OWNER_PAGES`. */
+export function areaOf(pathname: string): Area | null {
+  if (OWNER_PAGES.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return null;
+  return navItemOf(pathname).area;
 }
 
 /** The current page's name for the phone's «Меню» button: a sub-page's own, else its item's. */

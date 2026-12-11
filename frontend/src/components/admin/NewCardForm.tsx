@@ -11,7 +11,7 @@ import {
 import { ErrorBox, Field, Spinner } from "@/components/ui";
 import { api } from "@/lib/api";
 import { GENDER_LABELS } from "@/lib/format";
-import type { AdminCategory, CardDraft, CardSuggestion, Gender, NewCardResult } from "@/lib/types";
+import type { AdminCategory, CardDraft, CardSuggestion, Gender, NewCardResult, SimilarProduct } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 import { SectionSelect } from "./SectionSelect";
 
@@ -37,7 +37,7 @@ export function NewCardForm({
   onCreated: (made: NewCardResult) => Promise<void> | void;
   onCancel: () => void;
   /** The line is the site's product already: link it instead of making a second one. */
-  onLink?: (variantId: number) => Promise<void> | void;
+  onLink?: (variantId: number, label?: string) => Promise<void> | void;
   /** Already asked for by «Подобрать фото для всех»: not asked again. */
   suggestion?: CardSuggestion | null;
 }) {
@@ -72,7 +72,7 @@ function Form({
   supplierId: number | null;
   onCreated: (made: NewCardResult) => Promise<void> | void;
   onCancel: () => void;
-  onLink?: (variantId: number) => Promise<void> | void;
+  onLink?: (variantId: number, label?: string) => Promise<void> | void;
 }) {
   const tree = useApi<AdminCategory[]>("/admin/categories");
   const [brand, setBrand] = useState(draft.brand);
@@ -84,6 +84,9 @@ function Form({
   const [tester, setTester] = useState(draft.tester);
   const [code, setCode] = useState(draft.barcode ?? "");
   const [price, setPrice] = useState("");
+  const [wholesale, setWholesale] = useState("");
+  const [bulk, setBulk] = useState("");
+  const [volumeError, setVolumeError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [nameTouched, setNameTouched] = useState(false);
@@ -123,10 +126,19 @@ function Form({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // No section chosen: the first perfume section. Perfume needs a volume (check_variant).
+  const kind = categoryId ? tree.data?.find((c) => c.id === Number(categoryId))?.kind : "perfume";
+  const needsVolume = kind === "perfume";
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setBusy(true);
     setError(null);
+    setVolumeError(null);
+    if (needsVolume && !volume) {
+      setVolumeError("Укажите объём, мл: у парфюмерии он обязателен");
+      return;
+    }
+    setBusy(true);
     try {
       const made = await api<NewCardResult>("/admin/cards", {
         body: {
@@ -141,10 +153,27 @@ function Form({
           tester,
           barcode: code.trim() || null,
           retail_price: price ? Number(price) : null,
+          wholesale_price: price && wholesale ? Number(wholesale) : null,
+          bulk_price: price && bulk ? Number(bulk) : null,
           ...choiceBody(choice),
         },
       });
       await onCreated(made);
+    } catch (err) {
+      const text = err instanceof Error ? err.message : String(err);
+      // The server's own check of the volume goes under the volume field.
+      if (/объ[её]м/i.test(text)) setVolumeError(text);
+      else setError(text);
+      setBusy(false);
+    }
+  };
+
+  const linkTo = async (variantId: number, label?: string) => {
+    if (!onLink) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await onLink(variantId, label);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       setBusy(false);
@@ -156,7 +185,7 @@ function Form({
     setBusy(true);
     setError(null);
     try {
-      await onLink(draft.variant_id);
+      await onLink(draft.variant_id, draft.variant_label ?? undefined);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       setBusy(false);
@@ -189,22 +218,28 @@ function Form({
           Товар <Link href={`/admin/products/${draft.product.product_id}`} className="font-medium hover:text-gold">{draft.product.label}</Link>{" "}
           уже есть{draft.product.volumes.length > 0 && ` (${draft.product.volumes.join(", ")})`}: к нему добавится
           новый объём, второго товара не будет.
+          {onLink && (
+            <LinkVolumes product={draft.product} busy={busy} onLink={linkTo} />
+          )}
         </div>
       )}
       {!draft.product && draft.similar.length > 0 && (
         <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">
           Похожие товары на сайте — проверьте, что это не он:
-          <ul className="mt-1 space-y-0.5">
+          <ul className="mt-1 space-y-2">
             {draft.similar.map((s) => (
               <li key={s.product_id}>
                 <Link href={`/admin/products/${s.product_id}`} className="font-medium hover:text-gold">
                   {s.label}
                 </Link>
-                {s.volumes.length > 0 && <span className="text-muted"> · {s.volumes.join(", ")}</span>}
+                {(!onLink || !s.variants?.length) && s.volumes.length > 0 && (
+                  <span className="text-muted"> · {s.volumes.join(", ")}</span>
+                )}
+                {onLink && <LinkVolumes product={s} busy={busy} onLink={linkTo} />}
               </li>
             ))}
           </ul>
-          Если это он, закройте форму и нажмите «Привязать».
+          {onLink ? "Если это он — привяжите строку к нужному объёму." : "Если это он, закройте форму и нажмите «Привязать»."}
         </div>
       )}
 
@@ -258,15 +293,21 @@ function Form({
             ))}
           </select>
         </Field>
-        <Field label="Объём, мл">
+        <Field label="Объём, мл" hint={needsVolume ? "Обязателен для парфюмерии" : undefined}>
           <input
-            className="input"
+            className={`input ${volumeError ? "border-red-500" : ""}`}
             type="number"
             min={1}
             inputMode="numeric"
+            required={needsVolume}
+            aria-invalid={!!volumeError}
             value={volume}
-            onChange={(e) => setVolume(e.target.value)}
+            onChange={(e) => {
+              setVolume(e.target.value);
+              setVolumeError(null);
+            }}
           />
+          {volumeError && <span className="mt-1 block text-xs text-red-600">{volumeError}</span>}
         </Field>
         <Field label="Штрихкод">
           <input className="input" inputMode="numeric" value={code} onChange={(e) => setCode(e.target.value)} />
@@ -281,13 +322,36 @@ function Form({
             onChange={(e) => setPrice(e.target.value)}
           />
         </Field>
+        <Field label="Оптовая цена, ₸" hint="Необязательно, только вместе с розничной">
+          <input
+            className="input"
+            type="number"
+            min={0}
+            inputMode="numeric"
+            disabled={!price}
+            value={wholesale}
+            onChange={(e) => setWholesale(e.target.value)}
+          />
+        </Field>
+        <Field label="Крупный опт, ₸" hint="Необязательно">
+          <input
+            className="input"
+            type="number"
+            min={0}
+            inputMode="numeric"
+            disabled={!price}
+            value={bulk}
+            onChange={(e) => setBulk(e.target.value)}
+          />
+        </Field>
         <label className="flex items-center gap-2 self-end pb-2 text-sm">
           <input type="checkbox" checked={tester} onChange={(e) => setTester(e.target.checked)} />
           Тестер
         </label>
       </div>
       <p className="text-xs text-muted">
-        Себестоимость возьмётся из этого прайса, когда вы его примените. Остаток 0: товар появится после приёмки.
+        Себестоимость возьмётся из этого прайса, когда вы его примените, и сайт запомнит наценки введённых цен.
+        Остаток 0: товар появится после приёмки.
       </p>
       {error && <ErrorBox>{error}</ErrorBox>}
       <div className="flex flex-wrap gap-2">
@@ -299,5 +363,36 @@ function Form({
         </button>
       </div>
     </form>
+  );
+}
+
+/** «Привязать к нему»: the line linked to one of a product's volumes (its own volume first). */
+function LinkVolumes({
+  product,
+  busy,
+  onLink,
+}: {
+  product: SimilarProduct;
+  busy: boolean;
+  onLink: (variantId: number, label?: string) => void;
+}) {
+  const variants = product.variants ?? [];
+  if (!variants.length) return null;
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+      <span className="text-xs text-muted">Привязать к нему:</span>
+      {variants.map((v) => (
+        <button
+          key={v.variant_id}
+          type="button"
+          className="btn btn-outline btn-sm bg-white"
+          disabled={busy}
+          aria-label={`Привязать к ${product.label}, ${v.label}`}
+          onClick={() => onLink(v.variant_id, `${product.label}, ${v.label}`)}
+        >
+          {v.label}
+        </button>
+      ))}
+    </div>
   );
 }

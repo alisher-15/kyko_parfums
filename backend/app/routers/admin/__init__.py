@@ -11,6 +11,7 @@ from app.routers.admin import (
     orders,
     promotions,
     store,
+    supplier_orders,
     suppliers,
     system,
     telegram,
@@ -38,4 +39,6 @@ router.include_router(creatives.router, dependencies=[Depends(allow())])
 router.include_router(currency.router, dependencies=[Depends(allow())])
 router.include_router(telegram.router, dependencies=[Depends(allow())])
 router.include_router(suppliers.router, dependencies=[Depends(allow())])
+# «Заказ поставщику» is opened from «Приёмка», but it is the owner's: costs and suppliers.
+router.include_router(supplier_orders.router, dependencies=[Depends(allow())])
 router.include_router(analytics.router, dependencies=[Depends(allow())])

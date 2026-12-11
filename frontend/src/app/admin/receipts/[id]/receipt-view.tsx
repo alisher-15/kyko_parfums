@@ -264,6 +264,8 @@ export function ReceiptView({ id }: { id: number }) {
   );
 }
 
+const OTHER = "__other";
+
 function ReceiptHeader({ receipt, onSaved }: { receipt: Receipt; onSaved: (r: Receipt) => void }) {
   const initial = {
     supplier: receipt.supplier ?? "",
@@ -275,7 +277,12 @@ function ReceiptHeader({ receipt, onSaved }: { receipt: Receipt; onSaved: (r: Re
   const [error, setError] = useState<string | null>(null);
   const { data: suppliers } = useApi<string[]>(
     receipt.status === "draft" ? "/admin/receipts/suppliers" : null,
+    { query: { registered: true } },
   );
+  // «Другой…»: a supplier that is not in «Поставщики», typed by hand.
+  const [other, setOther] = useState(false);
+  const known = suppliers?.find((n) => n.toLowerCase() === form.supplier.trim().toLowerCase());
+  const choice = other || (form.supplier.trim() && suppliers && !known) ? OTHER : (known ?? "");
   const dirty = JSON.stringify(form) !== JSON.stringify(initial);
 
   if (receipt.status !== "draft") {
@@ -312,22 +319,46 @@ function ReceiptHeader({ receipt, onSaved }: { receipt: Receipt; onSaved: (r: Re
   return (
     <div className="card p-4">
       <div className="grid gap-3 sm:grid-cols-3">
-        <label className="block">
-          <span className="label">Поставщик</span>
-          <input
-            className="input"
-            list="receipt-suppliers"
-            value={form.supplier}
-            onChange={(e) => setForm({ ...form, supplier: e.target.value })}
-          />
-          <datalist id="receipt-suppliers">
-            {suppliers?.map((s) => <option key={s} value={s} />)}
-          </datalist>
+        <div className="block">
+          <label className="block">
+            <span className="label">Поставщик</span>
+            {/* aria-label: the label wraps the options too, so its text alone isn't the name. */}
+            <select
+              className="input"
+              aria-label="Поставщик"
+              value={choice}
+              onChange={(e) => {
+                const v = e.target.value;
+                setOther(v === OTHER);
+                setForm({ ...form, supplier: v === OTHER ? (known ? "" : form.supplier) : v });
+              }}
+            >
+              <option value="">— не указан —</option>
+              {suppliers?.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+              <option value={OTHER}>Другой…</option>
+            </select>
+          </label>
+          {choice === OTHER && (
+            <label className="mt-2 block">
+              <input
+                className="input"
+                aria-label="Другой поставщик"
+                placeholder="Имя поставщика"
+                autoFocus={other}
+                value={form.supplier}
+                onChange={(e) => setForm({ ...form, supplier: e.target.value })}
+              />
+            </label>
+          )}
           <span className="mt-1 block text-xs text-muted">
-            Закупочная цена новых строк — из прайса этого поставщика («Поставщики»); поле пустое —
-            из прайса основного.
+            Закупочная цена новых строк — из прайса этого поставщика («Поставщики»); не указан —
+            из прайса основного; другой — из прошлой приёмки или себестоимости.
           </span>
-        </label>
+        </div>
         <label className="block">
           <span className="label">№ накладной</span>
           <input
@@ -355,10 +386,12 @@ function ReceiptHeader({ receipt, onSaved }: { receipt: Receipt; onSaved: (r: Re
   );
 }
 
-/** «Канат: 9 000 ₸ · Эрик: —»: what each supplier's price list asks for the volume. */
+/** «Канат: 9 000 ₸ · Эрик: 9 500 ₸»: what each supplier's price list asks for the volume. */
 function supplierPrices(line: ReceiptLine): string {
   return line.supplier_prices
-    .map((p) => `${p.supplier}: ${p.price === null ? "—" : money(p.price)}`)
+    // Only the suppliers with a price for this volume: a long list of «—» says nothing.
+    .filter((p) => p.price !== null)
+    .map((p) => `${p.supplier}: ${money(p.price!)}`)
     .join(" · ");
 }
 
@@ -413,7 +446,7 @@ function LineRow({
             </span>
           )}
         </div>
-        {line.supplier_prices.length > 0 && (
+        {supplierPrices(line) && (
           <div className="text-xs text-muted">{supplierPrices(line)}</div>
         )}
       </div>

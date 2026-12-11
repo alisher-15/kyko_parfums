@@ -1,7 +1,7 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useQueryClient } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -11,13 +11,22 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { AdminScreen, Block, Pill, VariantSearch, confirm } from "@/components/admin/kit";
+import {
+  AdminScreen,
+  Block,
+  ChipPicker,
+  Pill,
+  Toggle,
+  VariantSearch,
+  confirm,
+} from "@/components/admin/kit";
 import { ScanButton, ScanField, useScanCamera, type ScanResult } from "@/components/admin/scan";
 import { UnknownBarcode } from "@/components/admin/unknown";
 import { Button, ErrorState, Field, Loader, Muted, Notice, Txt } from "@/components/ui";
-import type { CountLine, StockCount } from "@/lib/admin-types";
+import type { CountLine, MissingLine, MissingScopes, StockCount } from "@/lib/admin-types";
 import { ApiError, api, errorText } from "@/lib/api";
 import { bigDifferences, dateTime, itemLabel } from "@/lib/format";
+import { sectionPaths } from "@/lib/count-missing";
 import { useApi } from "@/lib/queries";
 import { colors, fonts, radius } from "@/theme";
 
@@ -30,6 +39,9 @@ export default function CountScreen() {
   );
 }
 
+const PIN_MS = 4000;
+const MISSING_REFRESH_MS = 3000;
+
 function CountView({ id }: { id: number }) {
   const queryClient = useQueryClient();
   const camera = useScanCamera();
@@ -40,6 +52,17 @@ function CountView({ id }: { id: number }) {
   const [unknown, setUnknown] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [onlyDiff, setOnlyDiff] = useState(false);
+  // The line just scanned stays in «Только расхождения» a moment even when it now matches, so
+  // the scan is seen; the next scan or a few seconds let it go.
+  const [pinned, setPinned] = useState<number | null>(null);
+  const pinTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (pinTimer.current) clearTimeout(pinTimer.current);
+    },
+    [],
+  );
   const count = doc ?? loaded.data;
 
   if (loaded.error && !count)
@@ -92,6 +115,9 @@ function CountView({ id }: { id: number }) {
     }
     apply(c);
     setUnknown(null);
+    if (pinTimer.current) clearTimeout(pinTimer.current);
+    setPinned(c.touched_line_id);
+    pinTimer.current = setTimeout(() => setPinned(null), PIN_MS);
     const line = c.items.find((i) => i.id === c.touched_line_id);
     if (!line) return { ok: true, title: "Посчитано" };
     const lineUrl = `${base}/lines/${line.id}`;
@@ -164,6 +190,11 @@ function CountView({ id }: { id: number }) {
   };
 
   const mismatches = count.items.filter((i) => i.expected !== null && i.counted !== i.expected);
+  const shown = onlyDiff
+    ? count.items.filter(
+        (i) => i.id === pinned || (i.expected !== null && i.counted !== i.expected),
+      )
+    : count.items;
   const diffColor =
     count.difference < 0 ? colors.danger : count.difference > 0 ? colors.ok : colors.ink;
 
@@ -217,6 +248,24 @@ function CountView({ id }: { id: number }) {
             />
           </Block>
         )}
+        {draft && (
+          <MissingPanel
+            countId={count.id}
+            lines={count.items.length}
+            onAdded={(c, n) => {
+              apply(c);
+              const skipped = c.zero_skipped ?? 0;
+              setMsg({
+                ok: true,
+                text:
+                  `Добавлено с нулём: ${c.zero_added ?? n} поз. Если что-то из них найдётся — отсканируйте.` +
+                  (skipped > 0
+                    ? ` Пропущено ${skipped} поз.: они ушли в минус (должны покупателям).`
+                    : ""),
+              });
+            }}
+          />
+        )}
         {msg && <Notice tone={msg.ok ? "success" : "error"}>{msg.text}</Notice>}
 
         <Block title="Посчитано">
@@ -226,12 +275,19 @@ function CountView({ id }: { id: number }) {
               {count.difference > 0 ? `+${count.difference}` : count.difference} шт.
             </Txt>
           </Muted>
+          {count.items.length > 0 && (
+            <Toggle label="Только расхождения" value={onlyDiff} onChange={setOnlyDiff} />
+          )}
           {count.items.length === 0 ? (
             <Muted style={{ textAlign: "center", paddingVertical: 8 }}>
               Начните сканировать товар на полке.
             </Muted>
+          ) : shown.length === 0 ? (
+            <Muted style={{ textAlign: "center", paddingVertical: 8 }}>
+              Расхождений нет: всё сошлось.
+            </Muted>
           ) : (
-            count.items.map((line) => (
+            shown.map((line) => (
               <CountRow
                 key={`${line.id}-${line.counted}`}
                 line={line}
@@ -277,6 +333,142 @@ function CountView({ id }: { id: number }) {
       </ScrollView>
       {draft && <ScanButton camera={camera} />}
     </KeyboardAvoidingView>
+  );
+}
+
+/**
+ * «Что не отсканировано»: the volumes of a brand or a section that should be on the shelf (stock
+ * plus what open orders hold) and have no line yet; «Добавить их с 0» adds them as counted 0.
+ * Minuses are left out: a 0 line would erase what customers are owed.
+ */
+function MissingPanel({
+  countId,
+  lines,
+  onAdded,
+}: {
+  countId: number;
+  lines: number;
+  onAdded: (c: StockCount, n: number) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [scope, setScope] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // Asked again when the count gains lines, after a pause in scanning: each read goes over the
+  // whole catalog, too much for every beep of a fast scanner.
+  const [seen, setSeen] = useState(lines);
+  useEffect(() => {
+    if (seen === lines) return;
+    const timer = setTimeout(() => setSeen(lines), MISSING_REFRESH_MS);
+    return () => clearTimeout(timer);
+  }, [lines, seen]);
+  const scopes = useApi<MissingScopes>(open ? `/admin/counts/${countId}/missing/scopes` : null, {
+    lines: seen,
+  });
+  const [kind, id] = (scope ?? "").split(":");
+  const query =
+    kind === "brand"
+      ? { brand_id: Number(id) }
+      : kind === "category"
+        ? { category_id: Number(id) }
+        : null;
+  const found = useApi<MissingLine[]>(query ? `/admin/counts/${countId}/missing` : null, {
+    ...query,
+    lines: seen,
+  });
+  const items = found.data ?? null;
+
+  const addAll = async () => {
+    if (!items?.length) return;
+    const ok = await confirm(
+      `Добавить ${items.length} поз. с количеством 0?`,
+      "Их остаток после проведения станет 0 (минус отложенное под заказы).",
+      "Добавить",
+    );
+    if (!ok) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const c = await api<StockCount>(`/admin/counts/${countId}/zero-lines`, {
+        body: { variant_ids: items.map((i) => i.variant_id) },
+      });
+      onAdded(c, items.length);
+      setSeen(c.items.length);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!open)
+    return (
+      <Button
+        kind="outline"
+        icon="list-outline"
+        title="Что не отсканировано"
+        onPress={() => setOpen(true)}
+        testID="count-missing"
+      />
+    );
+  const path = sectionPaths(scopes.data?.categories ?? []);
+  const options = [
+    ...(scopes.data?.categories ?? []).map((c) => ({
+      value: `category:${c.id}`,
+      label: `Раздел «${path(c)}» · ${c.missing}`,
+    })),
+    ...(scopes.data?.brands ?? []).map((b) => ({
+      value: `brand:${b.id}`,
+      label: `${b.name} · ${b.missing}`,
+    })),
+  ];
+  return (
+    <Block
+      title="Что не отсканировано"
+      right={<Button small kind="ghost" title="Скрыть" onPress={() => setOpen(false)} />}
+    >
+      <Muted style={{ fontSize: 12 }}>
+        Товары бренда или раздела, которые по системе есть на полке (остаток плюс отложенное под
+        заказы), а в этом пересчёте их нет. Минусы сюда не попадают.
+      </Muted>
+      {scopes.error && <Notice tone="error">{scopes.error.message}</Notice>}
+      {!scopes.data && !scopes.error && <Loader />}
+      {scopes.data && options.length === 0 && (
+        <Muted style={{ fontSize: 13 }}>Всё, что есть по системе, уже посчитано.</Muted>
+      )}
+      {options.length > 0 && (
+        <ChipPicker label="Бренд или раздел" value={scope} options={options} onChange={setScope} />
+      )}
+      {error && <Notice tone="error">{error}</Notice>}
+      {found.error && <Notice tone="error">{found.error.message}</Notice>}
+      {query && !items && !found.error && <Loader />}
+      {query && items?.length === 0 && (
+        <Muted style={{ fontSize: 13 }}>Здесь всё отсканировано.</Muted>
+      )}
+      {items && items.length > 0 && (
+        <>
+          {items.slice(0, 50).map((m) => (
+            <View key={m.variant_id} style={styles.missing}>
+              <Txt style={{ flex: 1, fontSize: 14 }}>
+                {m.label}
+                {m.sku ? <Txt style={{ fontSize: 12, color: colors.muted }}> · {m.sku}</Txt> : null}
+              </Txt>
+              <Muted style={{ fontSize: 13 }}>в системе {m.expected} шт.</Muted>
+            </View>
+          ))}
+          {items.length > 50 && (
+            <Muted style={{ fontSize: 12 }}>И ещё {items.length - 50} поз.</Muted>
+          )}
+          <Button
+            kind="outline"
+            title={`Добавить их с 0 · ${items.length} поз.`}
+            loading={busy}
+            disabled={busy}
+            onPress={() => void addAll()}
+          />
+        </>
+      )}
+    </Block>
   );
 }
 
@@ -398,6 +590,14 @@ function CountRow({
 }
 
 const styles = StyleSheet.create({
+  missing: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 6,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.line,
+  },
   line: {
     gap: 8,
     paddingVertical: 10,

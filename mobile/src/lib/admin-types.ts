@@ -201,6 +201,12 @@ export interface Supplier {
   last_list: PriceListInfo | null;
 }
 
+/** A price list line marked «не наш товар» (GET /admin/suppliers/{id}/ignored). */
+export interface IgnoredLine {
+  line: string;
+  created_at: string;
+}
+
 export interface UnmatchedLine {
   row: number;
   line: string;
@@ -499,6 +505,9 @@ export interface StockCount extends CountBrief {
   posted_by_email: string | null;
   items: CountLine[];
   touched_line_id: number | null;
+  /** Only in the answer of «Добавить их с 0»: lines added, and volumes left out (gone into a minus). */
+  zero_added?: number | null;
+  zero_skipped?: number | null;
 }
 
 // ---------- Promotions (admin) ----------
@@ -658,6 +667,8 @@ export interface SimilarProduct {
   product_id: number;
   label: string;
   volumes: string[];
+  /** The same volumes with their ids, to link the line to one (older servers: absent). */
+  variants?: { variant_id: number; label: string }[];
 }
 
 export interface NewCardResult {
@@ -668,6 +679,59 @@ export interface NewCardResult {
   brand_created: boolean;
   /** The suggested photo could not be taken: the card was made without it. */
   photo_note?: string | null;
+}
+
+/** «Что не отсканировано»: a volume that should be on the shelf and has no line in the count. */
+export interface MissingLine {
+  variant_id: number;
+  product_id: number;
+  label: string;
+  sku: string | null;
+  /** Stock plus units in orders not shipped yet. */
+  expected: number;
+}
+
+export interface MissingScope {
+  id: number;
+  name: string;
+  parent_id: number | null;
+  missing: number;
+}
+
+export interface MissingScopes {
+  brands: MissingScope[];
+  categories: MissingScope[];
+}
+
+/** «Заказ поставщику» (GET /admin/supplier-orders/{supplier_id}). */
+export interface SupplierOrderLine {
+  variant_id: number;
+  product_id: number;
+  label: string;
+  sku: string | null;
+  barcode: string | null;
+  stock: number;
+  /** Suggested: the minus covered, or up to the target. */
+  quantity: number;
+  price: number | null;
+  line: string | null;
+  /** Units already in draft receipts (ordered, not arrived): taken off `quantity`. */
+  in_drafts?: number;
+}
+
+export interface SupplierOrder {
+  supplier_id: number;
+  supplier: string;
+  is_main: boolean;
+  target: number;
+  lines: SupplierOrderLine[];
+  /** Volumes no supplier has a price for: listed on the main supplier's order only. */
+  no_price: SupplierOrderLine[];
+  elsewhere: { supplier_id: number; supplier: string; lines: number }[];
+  /** How many of those are listed on the main supplier's order instead of this one. */
+  no_price_elsewhere?: number;
+  main_supplier_id?: number | null;
+  main_supplier?: string | null;
 }
 
 /** A fragrance of the database a price list line may be (POST /admin/cards/suggest). */

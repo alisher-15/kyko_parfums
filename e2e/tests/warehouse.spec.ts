@@ -55,7 +55,9 @@ test("склад: штрихкоды, приёмка, пересчёт, сбор
     await page.getByRole("button", { name: "+ Новая приёмка" }).click();
     await page.waitForURL(/\/admin\/receipts\/\d+/);
     receiptId = Number(page.url().split("/").pop());
-    await page.getByLabel("Поставщик").fill("Парфюм-Трейд");
+    // Not in «Поставщики»: «Другой…» and the name typed.
+    await page.getByLabel("Поставщик", { exact: true }).selectOption({ label: "Другой…" });
+    await page.getByLabel("Другой поставщик").fill("Парфюм-Трейд");
     await page.getByLabel("№ накладной").fill("А-17");
     await page.getByRole("button", { name: "Сохранить" }).click();
 

@@ -72,6 +72,36 @@ test("2. Новый парфюм сразу получает картинки р
     if (raw) {
       await page.goto(SITE + raw);
       await shot(page, "c2-01-drawn-picture-real-photo-5ml-file");
+      // The bottle stands on the right of the vials: that part is much darker than in the
+      // generic picture (three atomizers, no perfume).
+      await page.goto(SITE + "/");
+      const dark = await page.evaluate(async ({ own, generic }) => {
+        const load = (src: string) =>
+          new Promise<HTMLImageElement>((ok, bad) => {
+            const i = new Image();
+            i.onload = () => ok(i);
+            i.onerror = () => bad(new Error(src));
+            i.src = src;
+          });
+        const stats = async (src: string) => {
+          const img = await load(src);
+          const c = document.createElement("canvas");
+          c.width = 300;
+          c.height = 300;
+          const g = c.getContext("2d")!;
+          g.drawImage(img, 0, 0, 300, 300);
+          const part = (x0: number, x1: number) => {
+            const d = g.getImageData(x0, 40, x1 - x0, 230).data;
+            let sum = 0;
+            for (let k = 0; k < d.length; k += 4) sum += 0.299 * d[k] + 0.587 * d[k + 1] + 0.114 * d[k + 2];
+            return Math.round(sum / (d.length / 4));
+          };
+          return { size: `${img.naturalWidth}x${img.naturalHeight}`, left: part(0, 150), right: part(190, 300) };
+        };
+        return { own: await stats(own), generic: await stats(generic) };
+      }, { own: raw, generic: "/decants/5.webp" });
+      note(`яркость картинок распива (0–255): своя ${JSON.stringify(dark.own)}, общая ${JSON.stringify(dark.generic)}`);
+      expect.soft(dark.own.right, "the drawn picture has a dark bottle on the right").toBeLessThan(dark.generic.right - 15);
     }
   });
 

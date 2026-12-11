@@ -17,6 +17,14 @@ async function siteHome(page: Page, prefix: string) {
   const tile = start.locator('a[href="/catalog?decant=true"]');
   note(`${prefix}: плитка «Распивы»: «${(await tile.innerText()).replace(/\s+/g, " ")}»; плиток всего ${await start.locator("a").count()}`);
 
+  const rows = await start.locator("a").evaluateAll((els) => {
+    const ys = els.map((e) => Math.round(e.getBoundingClientRect().top));
+    const by: Record<number, number> = {};
+    ys.forEach((y) => (by[y] = (by[y] ?? 0) + 1));
+    return Object.values(by);
+  });
+  note(`${prefix}: плитки по рядам: ${JSON.stringify(rows)}`);
+
   const block = page.getByText(BLOCK);
   await expect.soft(block, "home block «Распивы — попробовать аромат»").toBeVisible();
   if (await block.count()) {
@@ -27,6 +35,8 @@ async function siteHome(page: Page, prefix: string) {
     const section = page.locator("section", { has: block }).last();
     const badges = await section.getByText("Распив", { exact: true }).count();
     const lines = await section.getByText(/распив 3 \/ 5 \/ 10 мл/).count();
+    const first = await section.locator("a[href^='/products/']").first().innerText().catch(() => "");
+    note(`${prefix}: первая карточка блока: «${first.replace(/\s+/g, " ")}»`);
     note(`${prefix}: в блоке «Распивы» значков «Распив»: ${badges}, строк «распив 3 / 5 / 10 мл»: ${lines}`);
     expect.soft(badges).toBeGreaterThan(0);
     expect.soft(lines).toBeGreaterThan(0);
@@ -102,6 +112,15 @@ test("3. Распивы в каталоге, на главной и на кар�
     await m.waitForTimeout(1500);
     await shot(m, "c3-08-app-home-start-tiles");
     const tile = grid.getByRole("link", { name: "Распивы" });
+    const appRows = await grid.getByRole("link").evaluateAll((els) => {
+      const by: Record<number, string[]> = {};
+      els.forEach((e) => {
+        const y = Math.round(e.getBoundingClientRect().top);
+        (by[y] ??= []).push(e.getAttribute("aria-label") ?? "");
+      });
+      return Object.values(by);
+    });
+    note(`приложение: плитки «С чего начнём?» по рядам: ${JSON.stringify(appRows)}`);
     await expect.soft(tile, "app tile «Распивы»").toBeVisible();
     const block = m.getByText(BLOCK);
     await expect.soft(block, "app home block").toBeVisible();

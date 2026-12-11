@@ -30,6 +30,24 @@ export async function shot(page: Page, name: string, opts: { fullPage?: boolean 
   await page.waitForLoadState("networkidle").catch(() => {});
   await page.waitForTimeout(600); // images fade in
   await page.screenshot({ path: path.join(SCREENS, `${name}.png`), fullPage: opts.fullPage ?? false });
+  // What a picture would show that text can tell too: sideways scroll and broken images.
+  const look = await page
+    .evaluate(() => ({
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+      broken: [...document.images]
+        .filter((i) => i.complete && i.naturalWidth === 0 && i.getAttribute("src"))
+        .map((i) => i.getAttribute("src")!.slice(0, 120)),
+      headings: [...document.querySelectorAll("h1,h2")].map((h) => (h as HTMLElement).innerText.trim()).filter(Boolean).slice(0, 6),
+    }))
+    .catch(() => null);
+  if (look) {
+    fs.appendFileSync(
+      NOTES,
+      `  - ${name}.png: ${page.url()} · overflow ${look.overflow}px · broken images ${look.broken.length ? look.broken.join(", ") : "0"} · h1/h2: ${look.headings.join(" | ")}\n`,
+    );
+    if (look.overflow > 0) note(`${name}: страница шире экрана на ${look.overflow}px`);
+    if (look.broken.length) note(`${name}: не загрузились картинки: ${look.broken.join(", ")}`);
+  }
 }
 
 /** JS errors in the browser are noted, not failed: the walkthrough looks at everything. */

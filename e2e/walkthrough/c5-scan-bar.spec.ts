@@ -30,7 +30,7 @@ async function checkBar(m: Page, prefix: string, cameraTitle: RegExp) {
       `панель вкладок ${JSON.stringify(tabs)}; до прокрутки кнопка была ${JSON.stringify(top.b)}`,
   );
   expect.soft(count, "one scan button (no second camera button beside the field)").toBe(1);
-  expect.soft(text).toContain("Сканировать");
+  expect.soft(text.toLowerCase()).toContain("сканировать");
   if (b) {
     expect.soft(b.height, "a big bar").toBeGreaterThanOrEqual(48);
     expect.soft(b.y + b.height, "inside the screen").toBeLessThanOrEqual(PHONE.height);

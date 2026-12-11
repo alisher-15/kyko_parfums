@@ -63,6 +63,13 @@ jobs:
       - name: Walk through the six changes
         working-directory: e2e
         run: npx playwright test --config walkthrough.config.ts
+      - name: Print the walkthrough notes
+        if: always()
+        working-directory: e2e
+        run: |
+          cat screens/NOTES.md || true
+          ls -la screens || true
+          grep -iE "error|warning|decant" .logs/backend.log | tail -40 || true
       - name: Upload screenshots, report and server log
         if: always()
         uses: actions/upload-artifact@v7

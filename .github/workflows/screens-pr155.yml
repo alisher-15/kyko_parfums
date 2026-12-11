@@ -1,0 +1,76 @@
+# Temporary: a walkthrough of PR #155 with screenshots of every step (site and the app's web
+# build). Runs only on the screens-pr155 branch, which is never merged; delete the branch after.
+name: Walkthrough PR 155
+
+on:
+  push:
+    branches: [screens-pr155]
+
+permissions:
+  contents: read
+
+jobs:
+  walkthrough:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: kyko
+          POSTGRES_PASSWORD: kyko
+          POSTGRES_DB: kyko_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U kyko -d kyko_e2e"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      E2E_DATABASE_URL: postgresql+psycopg://kyko:kyko@localhost:5432/kyko_e2e
+      BACKEND_URL: http://127.0.0.1:8000
+      # The app's web build on :8081 calls the API through the site on :3000.
+      CORS_ORIGINS: '["http://localhost:3000","http://localhost:8081"]'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r backend/requirements.txt
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            e2e/package-lock.json
+            mobile/package-lock.json
+      - name: Build the site
+        working-directory: frontend
+        run: npm ci && npm run build
+      - name: Build the app for the web
+        working-directory: mobile
+        run: npm ci && npx expo export --platform web --output-dir dist-web
+        env:
+          EXPO_OFFLINE: "1"
+          EXPO_PUBLIC_SITE_URL: http://localhost:3000
+      - name: Install Playwright and Chromium
+        working-directory: e2e
+        run: npm ci && npx playwright install --with-deps chromium
+      - name: Walk through the six changes
+        working-directory: e2e
+        run: npx playwright test --config walkthrough.config.ts
+      - name: Upload screenshots, report and server log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: walkthrough
+          path: |
+            e2e/screens/
+            e2e/playwright-report/
+            e2e/test-results/
+            e2e/.logs/
+          retention-days: 7

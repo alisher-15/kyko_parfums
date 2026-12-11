@@ -7,10 +7,11 @@ import { AdminHeader } from "@/components/admin/AdminHeader";
 import { CameraScanner } from "@/components/admin/CameraScanner";
 import type { ScanResult } from "@/components/admin/ScanResultCard";
 import { ErrorBox, Pagination, ProductImage, Spinner } from "@/components/ui";
-import { api, downloadFile } from "@/lib/api";
+import { downloadFile } from "@/lib/api";
 import { GENDER_LABELS, emptyDecantsNote, isEmptyDecant, money, volumeLabel } from "@/lib/format";
 import { PRODUCTS_LIST, rememberProductsList } from "@/lib/products-list";
 import { normalizeScan } from "@/lib/scan-code";
+import { findScanned, summaryHref, type ScanHit } from "@/lib/scan-summary";
 import { categoryOptions, fullName } from "@/lib/categories";
 import type { AdminCategory, AdminProduct, Brand, Page } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
@@ -150,7 +151,7 @@ export function ProductsAdmin() {
           key={search}
           search={search}
           onSearch={(q) => setFilters({ q })}
-          onOpen={(id) => router.push(`/admin/products/${id}`)}
+          onOpen={(href) => router.push(href)}
         />
         <select
           className="input w-auto"
@@ -418,8 +419,9 @@ export function ProductsAdmin() {
 
 /**
  * The search box: typed text is only applied on «Найти». Keyed by the applied search.
- * «Камера» reads a barcode: the one product that has it opens; several are searched for; none
- * is said on the camera screen, which stays open for the next try.
+ * «Камера» reads a barcode: the volume that carries it opens its summary (cost, prices, stock;
+ * «Открыть карточку» from there). A code no volume carries is searched for: one product opens,
+ * several are searched for, none is said on the camera screen, which stays open for the next try.
  */
 function SearchForm({
   search,
@@ -428,27 +430,30 @@ function SearchForm({
 }: {
   search: string;
   onSearch: (q: string) => void;
-  onOpen: (id: number) => void;
+  onOpen: (href: string) => void;
 }) {
   const [q, setQ] = useState(search);
   const [camera, setCamera] = useState(false);
 
   const findByCode = async (raw: string): Promise<ScanResult> => {
     const code = normalizeScan(raw);
-    let found: Page<AdminProduct>;
+    let hit: ScanHit;
     try {
-      found = await api<Page<AdminProduct>>("/admin/products", { query: { q: code, page_size: 2 } });
+      hit = await findScanned(code);
     } catch (e) {
       return { ok: false, title: e instanceof Error ? e.message : String(e) };
     }
-    if (found.total === 0) return { ok: false, title: "Товар не найден", detail: `Штрихкод ${code}` };
-    if (found.total === 1) {
-      const p = found.items[0];
-      onOpen(p.id);
-      return { ok: true, title: `${p.brand.name} ${p.name}` };
+    if (hit.kind === "none") return { ok: false, title: "Товар не найден", detail: `Штрихкод ${code}` };
+    if (hit.kind === "variant") {
+      onOpen(summaryHref(hit.productId, hit.variantId));
+      return { ok: true, title: hit.title };
+    }
+    if (hit.kind === "product") {
+      onOpen(`/admin/products/${hit.productId}`);
+      return { ok: true, title: hit.title };
     }
     onSearch(code);
-    return { ok: true, title: `Найдено товаров: ${found.total}` };
+    return { ok: true, title: `Найдено товаров: ${hit.total}` };
   };
 
   return (

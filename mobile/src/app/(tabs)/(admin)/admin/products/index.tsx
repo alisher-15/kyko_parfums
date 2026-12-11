@@ -8,11 +8,12 @@ import { CameraScanner, normalizeScan, type ScanResult } from "@/components/admi
 import { ProductImage } from "@/components/product";
 import { Button, Chip, EmptyState, ErrorState, Loader, Muted, Notice, Txt } from "@/components/ui";
 import type { AdminCategory, AdminProduct } from "@/lib/admin-types";
-import { api, errorText } from "@/lib/api";
+import { errorText } from "@/lib/api";
 import { fullName } from "@/lib/categories";
 import { XLSX, saveAndShare } from "@/lib/files";
 import { emptyDecantsNote, isEmptyDecant, tenge, volumeLabel } from "@/lib/format";
 import { useApi, usePages } from "@/lib/queries";
+import { findScanned, type ScanHit } from "@/lib/scan-summary";
 import type { Brand } from "@/lib/types";
 import { colors, fonts, radius } from "@/theme";
 
@@ -120,29 +121,36 @@ function Products() {
     TOGGLES.filter((t) => filters[t.key]).length;
 
   /**
-   * A barcode read by the camera: the one product that has it opens (the list keeps its search);
-   * several stay in the list (the search shows the code); none is said on the camera screen,
-   * which stays open. The site's products page does the same.
+   * A barcode read by the camera: the volume that carries it opens its summary (cost, prices,
+   * stock; «Открыть карточку» from there), the list keeps its search. A code no volume carries is
+   * searched for: one product opens, several stay in the list (the search shows the code), none
+   * is said on the camera screen, which stays open. The site's products page does the same.
    */
   const findByCode = async (raw: string): Promise<ScanResult> => {
     const code = normalizeScan(raw);
-    let found: { items: AdminProduct[]; total: number };
+    let hit: ScanHit;
     try {
-      found = await api("/admin/products", { query: { q: code, page_size: 2 } });
+      hit = await findScanned(code);
     } catch (e) {
       return { ok: false, title: errorText(e) };
     }
-    if (found.total === 0) {
+    if (hit.kind === "none") {
       return { ok: false, title: "Товар не найден", detail: `Штрихкод ${code}` };
     }
     setScanning(false);
-    if (found.total === 1) {
-      const p = found.items[0];
-      router.push({ pathname: "/admin/products/[id]", params: { id: p.id } });
-      return { ok: true, title: `${p.brand.name} ${p.name}` };
+    if (hit.kind === "variant") {
+      router.push({
+        pathname: "/admin/products/summary",
+        params: { product: hit.productId, variant: hit.variantId },
+      });
+      return { ok: true, title: hit.title };
+    }
+    if (hit.kind === "product") {
+      router.push({ pathname: "/admin/products/[id]", params: { id: hit.productId } });
+      return { ok: true, title: hit.title };
     }
     setQ(code);
-    return { ok: true, title: `Найдено товаров: ${found.total}` };
+    return { ok: true, title: `Найдено товаров: ${hit.total}` };
   };
 
   /** The products of the current search and filters, in the import format. */

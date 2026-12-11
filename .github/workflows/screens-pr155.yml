@@ -8,22 +8,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [original, libc6compat, musldev, alpine322]
+        variant: [fixed, fixed-missing]
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
-      - name: patch
-        working-directory: frontend
-        run: |
-          case "${{ matrix.variant }}" in
-            libc6compat) sed -i 's|^FROM node:22-alpine AS build$|FROM node:22-alpine AS build\nRUN apk add --no-cache libc6-compat|' Dockerfile ;;
-            musldev) sed -i 's|^FROM node:22-alpine AS build$|FROM node:22-alpine AS build\nRUN apk add --no-cache musl-dev|' Dockerfile ;;
-            alpine322) sed -i 's|node:22-alpine|node:22-alpine3.22|g' Dockerfile ;;
-          esac
-          head -12 Dockerfile
+          ref: fix-deploy-swc
+      - name: simulate a skipped download
+        if: matrix.variant == 'fixed-missing'
+        run: sed -i 's|^RUN npm ci \\$|RUN npm ci \&\& rm -rf node_modules/@next/swc-linux-x64-gnu \\|' Dockerfile && sed -n 7,16p Dockerfile
       - name: build
-        working-directory: frontend
-        run: |
-          docker run --rm node:22-alpine sh -c 'cat /etc/alpine-release; ls -la /lib /usr/lib | grep -i "libc\|musl"' || true
-          docker build --pull --target build -t t .
+        run: docker build --pull --progress=plain --target frontend -t t . 2>&1 | grep -vE '^#[0-9]+ [0-9.]+ +(\[|$)' | tail -60
+      - name: check
+        run: docker image inspect t >/dev/null

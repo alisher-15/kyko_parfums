@@ -55,6 +55,15 @@ export default function AdminOrderScreen() {
   );
 }
 
+/**
+ * Stock goes below zero when customers ordered more than is on the shelf: −1 means one unit is
+ * already promised and has to come from the supplier. Say that instead of a bare «-1».
+ */
+function stockLine(stock: number): string {
+  if (stock >= 0) return `На складе сейчас: ${stock}`;
+  return `На складе не хватает ${-stock} шт.`;
+}
+
 function OrderAdmin({ id }: { id: number }) {
   const queryClient = useQueryClient();
   const order = useApi<AdminOrder>(`/admin/orders/${id}`);
@@ -298,9 +307,7 @@ function OrderAdmin({ id }: { id: number }) {
                 {i.returned_quantity > 0 && (
                   <Muted style={{ fontSize: 12 }}>Возвращено: {i.returned_quantity} шт.</Muted>
                 )}
-                {stock !== undefined && (
-                  <Muted style={{ fontSize: 12 }}>На складе сейчас: {stock}</Muted>
-                )}
+                {stock !== undefined && <Muted style={{ fontSize: 12 }}>{stockLine(stock)}</Muted>}
               </View>
             );
           })}

@@ -34,8 +34,19 @@ export type IconName = ComponentProps<typeof Ionicons>["name"];
 // ---------- Text ----------
 
 /** Text in the UI font. Custom fonts have one family per weight, so pass a family, not fontWeight. */
+/**
+ * The base text style fixes lineHeight 21 for 15 pt. A bigger fontSize passed in without its own
+ * lineHeight would keep 21 and iOS clips the top of the glyphs (the order total at 28 pt showed
+ * only the lower half of «80 000 ₸»), so such text gets a line height that fits it.
+ */
+export function fitLineHeight(style: StyleProp<TextStyle>): StyleProp<TextStyle> {
+  const flat = StyleSheet.flatten(style);
+  if (!flat || flat.lineHeight !== undefined || !flat.fontSize || flat.fontSize <= 15) return style;
+  return [style, { lineHeight: Math.round(flat.fontSize * 1.3) }];
+}
+
 export function Txt({ style, ...props }: TextProps) {
-  return <Text {...props} style={[styles.text, style]} />;
+  return <Text {...props} style={[styles.text, fitLineHeight(style)]} />;
 }
 
 export function Title({ style, ...props }: TextProps) {
@@ -74,7 +85,7 @@ export function KeyboardAvoid({ children }: { children: ReactNode }) {
 }
 
 export function Muted({ style, ...props }: TextProps) {
-  return <Text {...props} style={[styles.text, styles.muted, style]} />;
+  return <Text {...props} style={[styles.text, styles.muted, fitLineHeight(style)]} />;
 }
 
 // ---------- Buttons ----------

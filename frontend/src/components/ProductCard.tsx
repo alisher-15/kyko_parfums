@@ -41,7 +41,7 @@ export function ProductCard({
   const text = dark ? "text-pearl" : "";
   const soft = dark ? "text-nacre-muted" : "text-muted";
   return (
-    <Link href={`/products/${product.id}`} className={`group flex flex-col ${text}`}>
+    <Link href={`/products/${product.id}`} className={`group flex min-w-0 flex-col ${text}`}>
       {/* The photo is positioned absolutely: a tall portrait photo must not stretch the window. */}
       <div
         className="relative aspect-[4/5] overflow-hidden rounded-lg transition duration-200 ease-out motion-safe:group-hover:-translate-y-0.5 group-hover:shadow-lg group-hover:shadow-stone-300/40"
@@ -87,7 +87,7 @@ export function ProductCard({
           <div className={`truncate text-[10px] font-semibold tracking-wider uppercase ${soft}`}>
             {product.brand.name}
           </div>
-          <div className="line-clamp-2 font-serif text-base leading-tight font-semibold sm:text-lg">
+          <div className="line-clamp-2 font-serif text-base leading-tight font-semibold break-words sm:text-lg">
             {product.name}
           </div>
           <div className="mt-auto pt-1.5 text-xs">
@@ -118,7 +118,7 @@ export function ProductCard({
           <div className={`text-[11px] font-semibold tracking-widest uppercase ${soft}`}>
             {product.brand.name}
           </div>
-          <div className="font-serif text-xl leading-tight font-semibold group-hover:text-cherry">
+          <div className="font-serif text-xl leading-tight font-semibold break-words group-hover:text-cherry">
             {product.name}
           </div>
           <div className="text-xs text-muted">

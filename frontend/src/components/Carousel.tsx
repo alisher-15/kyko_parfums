@@ -58,5 +58,11 @@ export function Rail({ label, children }: { label: string; children: ReactNode }
 /** Width of one card in a Rail: 2 and a bit on phones, 3 on tablets, 4 on computers. */
 export const RAIL_ITEM = "w-[44%] shrink-0 snap-start sm:w-[31%] md:w-[calc((100%-3rem)/4)]";
 
-/** A product card in a Rail, a third smaller: 3 on phones, 4 and a bit on tablets, 6 on computers. */
+/** A product card in a Rail, a third smaller: 3 on phones, 4 and a bit on tablets, 6 on computers.
+ *  A card's wrapper (PRODUCT_RAIL_CELL) is `grid grid-cols-1` (one minmax(0, 1fr) column), never a bare `grid`: a bare
+ *  grid's column grows to the card's longest unbroken line (a brand like MARC-ANTOINE BARROIS), so
+ *  that card came out wider than the others, its photo taller, and it ran into the next card. */
 export const PRODUCT_RAIL_ITEM = "w-[29%] shrink-0 snap-start sm:w-[22%] md:w-[calc((100%-5rem)/6)]";
+
+/** The wrapper of one product card in a Rail. */
+export const PRODUCT_RAIL_CELL = `${PRODUCT_RAIL_ITEM} grid grid-cols-1`;

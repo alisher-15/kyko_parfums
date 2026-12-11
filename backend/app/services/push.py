@@ -9,6 +9,10 @@ reports as `DeviceNotRegistered` (the app was removed) is forgotten.
 
 A new online order also goes to the staff's phones (`staff_tokens`, `new_order`):
 `data.admin_order_id` opens it in the app's admin panel.
+
+Every notification's title is the shop's name (`TITLE`), so it's clear who wrote it: iOS shows
+only the app's icon next to a titled notification, not its name. The text says what happened
+and the order's number in one or two short sentences.
 """
 
 import json
@@ -31,10 +35,13 @@ TIMEOUT = 10
 # Expo takes up to 100 messages per request.
 BATCH = 100
 
+# The title of every notification: who it is from.
+TITLE = "Kyko"
+
 # What the customer reads when the shop moves an online order on (the emails say the same).
 STATUS_NEWS = {
-    OrderStatus.processing: ("принят в работу", "Мы собираем ваш заказ."),
-    OrderStatus.shipped: ("отправлен", "Заказ передан в доставку."),
+    OrderStatus.processing: ("принят в работу", "Мы его собираем."),
+    OrderStatus.shipped: ("отправлен", "Он уже в доставке."),
     OrderStatus.delivered: ("доставлен", "Спасибо за покупку!"),
     OrderStatus.cancelled: ("отменён", "Если это ошибка, напишите нам в WhatsApp."),
 }
@@ -95,22 +102,23 @@ def staff_tokens(db: Session, exclude_user_id: int | None = None) -> list[str]:
 
 
 def new_order(order: Order) -> tuple[str, str]:
-    """«Новый заказ №214» and «180 000 ₸ · Алматы · Анна, без регистрации»."""
+    """«Kyko» and «Новый заказ №214: 180 000 ₸ · Алматы · Анна, без регистрации»."""
     amount = f"{order.total_amount.quantize(Decimal(1)):,}".replace(",", " ") + " ₸"
     who = order.contact_name or ""
     if order.user_id is None:
         who = f"{who}, без регистрации" if who else "без регистрации"
     parts = [amount, order.delivery_city or "", who]
-    return f"Новый заказ №{order.id}", " · ".join(p for p in parts if p)
+    return TITLE, f"Новый заказ №{order.id}: " + " · ".join(p for p in parts if p)
 
 
 def order_status(order: Order) -> tuple[str, str] | None:
-    """Title and text about an online order's new status; None when there is nothing to tell."""
+    """«Kyko» and «Заказ №214 отправлен. Он уже в доставке.» about an online order's new
+    status; None when there is nothing to tell."""
     news = STATUS_NEWS.get(order.status)
     if news is None or order.channel != OrderChannel.online:
         return None
     word, more = news
-    return f"Заказ №{order.id} {word}", more
+    return TITLE, f"Заказ №{order.id} {word}. {more}"
 
 
 def send(tokens: list[str], title: str, body: str, data: dict[str, Any]) -> None:

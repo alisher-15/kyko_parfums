@@ -87,10 +87,16 @@ export default function OrderScreen() {
   };
   const confirmCancel = () => {
     if (Platform.OS === "web") {
-      void cancel();
+      // The web build (tests in a browser) asks too: a slip must not cancel an order.
+      if (
+        globalThis.confirm?.("Отменить заказ?\n\nЗаказ будет отменён, восстановить его нельзя.") ??
+        true
+      ) {
+        void cancel();
+      }
       return;
     }
-    Alert.alert("Отменить заказ?", "Товары вернутся на склад, восстановить заказ будет нельзя.", [
+    Alert.alert("Отменить заказ?", "Заказ будет отменён, восстановить его нельзя.", [
       { text: "Нет", style: "cancel" },
       { text: "Отменить заказ", style: "destructive", onPress: () => void cancel() },
     ]);

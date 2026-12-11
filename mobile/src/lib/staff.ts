@@ -19,6 +19,17 @@ export function isStaff(role: UserRole | null | undefined): boolean {
   return !!role && STAFF_ROLES.includes(role);
 }
 
+/** A customer's roles: a staff role is never one tap away on a customer's card (as on the site). */
+export const CUSTOMER_ROLES: UserRole[] = ["retail", "wholesale", "bulk_wholesale"];
+
+/**
+ * The roles «Пользователи» offers a user: a customer only the customer ones, a staff member all
+ * (`all`, in the order of ROLE_LABELS). Giving a staff role asks first (`isStaff` of the new one).
+ */
+export function roleChoices(current: UserRole, all: UserRole[]): UserRole[] {
+  return isStaff(current) ? all : all.filter((r) => CUSTOMER_ROLES.includes(r));
+}
+
 /** `area` null: the owner's alone (products, prices, suppliers, users, settings, figures). */
 export function may(role: UserRole | null | undefined, area: Area | null): boolean {
   if (role === "admin") return true;

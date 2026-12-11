@@ -1,9 +1,10 @@
 import { router } from "expo-router";
 import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
 import { UpgradeForm } from "@/components/shop";
-import { Button, Card, Eyebrow, Muted, Title, Txt } from "@/components/ui";
+import { Button, Card, Eyebrow, Muted, Notice, Title, Txt } from "@/components/ui";
 import { useAuth } from "@/lib/auth";
 import { useApi } from "@/lib/queries";
+import { isStaff } from "@/lib/staff";
 import type { PricingRules } from "@/lib/types";
 import { fonts } from "@/theme";
 
@@ -25,6 +26,24 @@ export default function WholesaleScreen() {
           title="У меня есть аккаунт"
           onPress={() => router.replace({ pathname: "/login", params: { next: "/wholesale" } })}
         />
+      </ScrollView>
+    );
+  }
+
+  // Nothing to ask for: bulk wholesale is the best level, and staff buy at retail on the shop
+  // window (their role is given in «Пользователи», not by a request).
+  if (user.role === "bulk_wholesale" || isStaff(user.role)) {
+    return (
+      <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }}>
+        <View style={{ gap: 6 }}>
+          <Eyebrow>Для магазинов и салонов</Eyebrow>
+          <Title>Оптовые цены</Title>
+        </View>
+        <Notice tone={isStaff(user.role) ? undefined : "success"}>
+          {isStaff(user.role)
+            ? "Вы вошли как сотрудник: заявка на опт — для покупателей. Роль клиента меняется в админке, в „Пользователях“."
+            : "У вас уже крупный опт — самый низкий уровень цен."}
+        </Notice>
       </ScrollView>
     );
   }

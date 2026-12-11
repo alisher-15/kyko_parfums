@@ -12,7 +12,15 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { AdminScreen, Block, KV, Pill, SearchBox, VariantRow } from "@/components/admin/kit";
+import {
+  AdminScreen,
+  Block,
+  KV,
+  Pill,
+  SearchBox,
+  VariantRow,
+  confirm,
+} from "@/components/admin/kit";
 import { ScanButton, ScanField, useScanCamera, type ScanResult } from "@/components/admin/scan";
 import { ProductImage, QuantityStepper } from "@/components/product";
 import { Button, Chip, Field, Muted, Notice, Txt } from "@/components/ui";
@@ -293,7 +301,21 @@ function Pos() {
           title="Чек"
           right={
             lines.length > 0 ? (
-              <Button small kind="ghost" title="Очистить" onPress={reset} />
+              <Button
+                small
+                kind="ghost"
+                title="Очистить"
+                testID="pos-clear"
+                onPress={() => {
+                  // A slip must not wipe a receipt being rung up: with more than one line, ask.
+                  if (lines.length < 2) return reset();
+                  void confirm(
+                    "Очистить чек?",
+                    `Все позиции (${lines.length}), покупатель, скидка и комментарий будут удалены.`,
+                    "Очистить",
+                  ).then((ok) => ok && reset());
+                }}
+              />
             ) : undefined
           }
         >
@@ -341,6 +363,7 @@ function Pos() {
                           l.item.volume_ml,
                           l.item.is_tester,
                           l.item.option,
+                          l.item.is_decant,
                         )}
                       </Txt>
                       <Txt

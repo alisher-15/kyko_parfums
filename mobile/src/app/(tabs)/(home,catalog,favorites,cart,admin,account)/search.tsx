@@ -104,6 +104,21 @@ function Panel({
 }) {
   const { money } = useCurrency();
   if (!s.query) return <BeforeTyping short={!!text.trim()} onPickQuery={onPickQuery} />;
+  if (s.error && !s.products) {
+    return (
+      <View style={styles.block}>
+        <Txt>{s.error}</Txt>
+        <Button
+          title="Повторить"
+          icon="refresh"
+          kind="outline"
+          testID="search-retry"
+          loading={s.loading}
+          onPress={s.retry}
+        />
+      </View>
+    );
+  }
   if (!s.products) return <Loader />;
 
   const picked = () => void commitSearch(s.query ?? "", s.found);

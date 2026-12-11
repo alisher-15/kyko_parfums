@@ -20,6 +20,7 @@ import {
   plural,
   tenge,
 } from "@/lib/format";
+import { isKzPhone, phoneOk } from "@/lib/messages";
 import type { OrderStatus, PromotionPublic, Quote, User } from "@/lib/types";
 import { colors, fonts, radius, statusColors } from "@/theme";
 import { Button, Field, Muted, Notice, PressScale, Txt } from "./ui";
@@ -207,7 +208,9 @@ export function StatusBadge({ status }: { status: OrderStatus }) {
 export function UpgradeForm({ onDone }: { onDone?: (user: User) => void }) {
   const { user, setUser } = useAuth();
   const [company, setCompany] = useState(user?.company_name ?? "");
-  const [phone, setPhone] = useState(user?.phone ?? "");
+  const [phone, setPhone] = useState(
+    user?.phone && isKzPhone(user.phone) ? formatPhone(user.phone) : (user?.phone ?? ""),
+  );
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -264,6 +267,11 @@ export function UpgradeForm({ onDone }: { onDone?: (user: User) => void }) {
             keyboardType="phone-pad"
             autoComplete="tel"
             placeholder="+7 ___ ___ __ __"
+            hint={
+              phone.trim() && !phoneOk(phone, user?.phone)
+                ? "Номер полностью: +7 и 10 цифр"
+                : undefined
+            }
           />
         </>
       )}
@@ -284,7 +292,7 @@ export function UpgradeForm({ onDone }: { onDone?: (user: User) => void }) {
         kind="gold"
         title={needsCompany ? "Запросить оптовые цены" : "Запросить крупный опт"}
         loading={busy}
-        disabled={needsCompany && (!company.trim() || !phone.trim())}
+        disabled={needsCompany && (!company.trim() || !phoneOk(phone, user?.phone))}
         onPress={submit}
       />
     </View>

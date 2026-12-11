@@ -76,9 +76,17 @@ function Products() {
     category_id?: string;
     stock_state?: string;
     no_cost?: string;
+    /** A search to open with (a code several products carry, from the scan summary). */
+    q?: string;
   }>();
   const tree = useApi<AdminCategory[]>("/admin/categories");
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(params.q ?? "");
+  // Opened with a search (a code several products carry, from the scan summary), or given a new one.
+  const [searchParam, setSearchParam] = useState(params.q);
+  if (params.q !== searchParam) {
+    setSearchParam(params.q);
+    if (params.q) setQ(params.q);
+  }
   const [filters, setFilters] = useState<Filters>({
     ...EMPTY,
     backordered: params.backordered === "true",

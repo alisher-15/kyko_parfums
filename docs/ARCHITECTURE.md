@@ -281,7 +281,7 @@ docker compose up -d --build
 |---|---|
 | Backend (ruff, pytest) | `cd backend && ruff check . && ruff format --check . && pytest` |
 | Frontend (eslint, tsc, build) | `cd frontend && npm run lint && npm run typecheck && npm run build` |
-| Mobile (tsc, eslint, prettier, bundles) | `cd mobile && npm run typecheck && npm test && npm run lint && npm run format:check && npx expo export --platform ios --platform android` |
+| Mobile (tsc, eslint, prettier, bundles) | `cd mobile && npm run typecheck && node --test tests/*.test.mjs && npm run lint && npm run format:check && npx expo export --platform ios --platform android` |
 | Browser tests (Playwright) | `cd e2e && npx playwright test` (собранный сайт + API на базе `kyko_e2e`) |
 
 ### Путь изменения до пользователей

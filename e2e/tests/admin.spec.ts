@@ -52,6 +52,9 @@ test.describe("Админка", () => {
     await page.getByRole("button", { name: "Создать товар" }).click();
     await page.waitForURL(/\/admin\/products\/\d+$/);
     const productId = Number(page.url().split("/").pop());
+    // The edit page says it is hidden until it is shown.
+    const hiddenPanel = page.getByTestId("product-hidden");
+    await expect(hiddenPanel).toContainText("Товар скрыт с сайта");
 
     // On narrow screens every field of the new volume has its own label.
     await page.setViewportSize({ width: 1200, height: 860 });
@@ -76,10 +79,14 @@ test.describe("Админка", () => {
     expect(moves).toHaveLength(1);
     expect(moves[0].delta).toBe(7);
     expect((await api("GET", `/admin/products/${productId}`, admin)).is_active).toBe(false);
-    // Priced now: the owner shows it.
-    await shown.check();
+    // Priced now: the owner shows it from the panel; the form takes it over, so saving the form
+    // doesn't hide it again.
+    await hiddenPanel.getByRole("button", { name: "Показать на сайте" }).click();
+    await expect(hiddenPanel).toHaveCount(0);
+    await expect(shown).toBeChecked();
     await page.getByRole("button", { name: "Сохранить изменения" }).click();
     await expect(page.getByText("Сохранено", { exact: true })).toBeVisible();
+    expect((await api("GET", `/admin/products/${productId}`, admin)).is_active).toBe(true);
     expect((await api("GET", `/products?q=${encodeURIComponent(name)}`)).total).toBe(1);
 
     // No photo was added: the filter «Без фото» finds it, and loses it once a photo is set.

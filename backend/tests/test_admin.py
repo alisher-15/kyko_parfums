@@ -97,10 +97,10 @@ def test_product_and_variant_crud(client, auth, catalog):
     r = client.get("/api/admin/products", params={"no_variants": True}, headers=h)
     assert [p["name"] for p in r.json()["items"]] == ["Hidden", "J'adore"]
 
-    # The 50 ml has stock, stock movements and a price change: hidden, never deleted.
+    # The 50 ml has stock and stock movements: hidden, never deleted.
     r = client.delete(f"/api/admin/variants/{vid}", headers=h)
     assert r.status_code == 409
-    assert "Снимите галочку «На сайте»" in r.json()["detail"]
+    assert "Отключите у него «Показывать на сайте»" in r.json()["detail"]
     r = client.delete(f"/api/admin/products/{product['id']}", headers=h)
     assert r.status_code == 409
     assert "Показывать на сайте" in r.json()["detail"]

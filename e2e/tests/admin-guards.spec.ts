@@ -22,7 +22,7 @@ test.describe("Админка: защита от ошибок", () => {
     });
     await page.getByRole("button", { name: "Удалить товар" }).click();
     await expect(page.getByRole("alert").filter({ hasText: "Товар нельзя удалить" })).toContainText(
-      "Снимите галочку «Показывать на сайте»",
+      "Отключите «Показывать на сайте»",
     );
     await expect(page).toHaveURL(new RegExp(`/admin/products/${product.id}$`));
 
@@ -61,24 +61,34 @@ test.describe("Админка: защита от ошибок", () => {
     await page.setInputFiles("input[type=file]", file);
     const importButton = page.getByRole("button", { name: "Импортировать" });
     await expect(importButton).toBeDisabled();
-    await page.getByRole("button", { name: "Проверить (без сохранения)" }).click();
-    await expect(page.getByText(/есть колонка «Остаток»: она изменила бы остаток у 1 объёма/)).toBeVisible();
-    await expect(importButton).toBeEnabled();
+    // The tick is offered before the check: the check runs with it, as the import will.
     const stockBox = page.getByLabel("Записать остатки из файла");
     await expect(stockBox).not.toBeChecked();
+    await page.getByRole("button", { name: "Проверить (без сохранения)" }).click();
+    const checkedNote = page.getByText(/есть колонка «Остаток»: она изменила бы остаток у 1 объёма/);
+    await expect(checkedNote).toBeVisible();
+    await expect(importButton).toBeEnabled();
+    await expect(page.getByText("(изменится у 1 объёма)")).toBeVisible();
 
     // Another sheet name is another check.
     await page.getByLabel("Лист (необязательно)").fill("Лист2");
     await expect(importButton).toBeDisabled();
-    await expect(stockBox).toHaveCount(0);
     await page.getByLabel("Лист (необязательно)").fill("");
     await page.getByRole("button", { name: "Проверить (без сохранения)" }).click();
     await expect(importButton).toBeEnabled();
 
-    // «Отмена» in the question imports nothing.
-    page.once("dialog", (d) => void d.dismiss());
+    // «Отмена» in the question imports nothing: the check's report stays, the price is the same.
+    let asked = false;
+    page.once("dialog", (d) => {
+      asked = true;
+      void d.dismiss();
+    });
     await importButton.click();
-    await expect(page.getByText("Импорт выполнен.")).toHaveCount(0);
+    expect(asked).toBe(true);
+    await expect(checkedNote).toBeVisible();
+    await expect(importButton).toHaveText("Импортировать");
+    await expect(importButton).toBeEnabled();
+    expect(volume(await api("GET", `/admin/products/${product.id}`, admin), 50).retail_price).toBe(20000);
 
     // Without the tick the price changes, the stock doesn't.
     page.once("dialog", (d) => {
@@ -93,9 +103,13 @@ test.describe("Админка: защита от ошибок", () => {
     // Imported: the next import needs a new check.
     await expect(importButton).toBeDisabled();
 
-    // Checked again and ticked: the stock is written.
+    // Ticked: that needs a new check, which says the import will write the stock.
     await page.getByRole("button", { name: "Проверить (без сохранения)" }).click();
-    await page.getByLabel("Записать остатки из файла").check();
+    await expect(importButton).toBeEnabled();
+    await stockBox.check();
+    await expect(importButton).toBeDisabled();
+    await page.getByRole("button", { name: "Проверить (без сохранения)" }).click();
+    await expect(page.getByText("Импорт запишет остатки из файла: они изменятся у 1 объёма.")).toBeVisible();
     page.once("dialog", (d) => {
       expect(d.message()).toContain("Остатки из файла будут записаны");
       void d.accept();
@@ -129,5 +143,35 @@ test.describe("Админка: защита от ошибок", () => {
     await page.reload();
     await expect(page.getByText(/Найдите товар по названию/)).toBeVisible();
     await expect(page.getByLabel("Комментарий")).toHaveValue("");
+  });
+  test("касса: восстановленный чек проводится один раз", async ({ page }) => {
+    const admin = await adminToken();
+    const { product } = await createProduct(admin, [{ volume_ml: 50, stock: 3, retail_price: 20000 }]);
+    await page.goto("/admin/pos");
+    await page.getByPlaceholder("Название, бренд или штрихкод").fill(product.name);
+    await page.getByRole("button", { name: new RegExp(`${product.name}, 50 мл`) }).click();
+    const line = page.locator("li", { hasText: `${product.name}, 50 мл` });
+    await expect(line).toBeVisible();
+    await page.reload();
+    await expect(line).toBeVisible();
+
+    // The restored receipt carries its sale's key: a duplicated tab or a reload after a lost
+    // answer sends the same one.
+    const draft = await page.evaluate(() => window.sessionStorage.getItem("kyko.pos.receipt"));
+    expect(JSON.parse(draft ?? "{}").nonce).toEqual(expect.any(String));
+    const sell = page.getByRole("button", { name: /Провести продажу · / });
+    await sell.click();
+    const done = page.getByText(/Продажа № \d+ проведена/);
+    await expect(done).toBeVisible();
+    const saleId = Number((await done.innerText()).match(/№ (\d+)/)![1]);
+    await expect(line).toHaveCount(0);
+
+    // The same receipt again (as a second tab holds it): the server gives back the same sale.
+    await page.evaluate((d) => window.sessionStorage.setItem("kyko.pos.receipt", d!), draft);
+    await page.reload();
+    await expect(line).toBeVisible();
+    await sell.click();
+    await expect(page.getByText(new RegExp(`Продажа № ${saleId} проведена`))).toBeVisible();
+    expect(volume(await api("GET", `/admin/products/${product.id}`, admin), 50).stock).toBe(2);
   });
 });

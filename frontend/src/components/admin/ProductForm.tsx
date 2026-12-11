@@ -60,6 +60,13 @@ export function ProductForm({
   const brands = useApi<Brand[]>("/admin/brands");
   const tree = useApi<AdminCategory[]>("/admin/categories");
   const [form, setForm] = useState<FormState>(() => toForm(product));
+  // Shown or hidden from outside the form (the edit page's «Показать на сайте»): take it over, so
+  // the next «Сохранить изменения» doesn't hide the product again. Other unsaved edits stay.
+  const [seenActive, setSeenActive] = useState(product?.is_active);
+  if (product && product.is_active !== seenActive) {
+    setSeenActive(product.is_active);
+    setForm({ ...form, is_active: product.is_active });
+  }
   // A new product starts in the first perfume section, as the shop is mostly perfumes.
   const defaultSection = tree.data?.find((c) => c.parent_id === null && c.kind === "perfume");
   const categoryId = form.category_id || (!product && defaultSection ? String(defaultSection.id) : "");

@@ -6,7 +6,7 @@ import { Button, Field, Muted, Notice, Txt } from "@/components/ui";
 import type { ImportReport } from "@/lib/admin-types";
 import { api, errorText } from "@/lib/api";
 import { XLSX, formWith, pickSpreadsheet, saveAndShare, type PickedFile } from "@/lib/files";
-import { importQuestion, stockNote, volumesOf } from "@/lib/import-report";
+import { importQuery, importQuestion, stockNote, volumesOf } from "@/lib/import-report";
 import { colors, fonts, radius } from "@/theme";
 
 export default function ImportScreen() {
@@ -27,7 +27,8 @@ function Import() {
   // «Импортировать» writes only a file and sheet that passed «Проверить» (the site's import
   // page): the check's report, reset when the file or the sheet changes and after the import.
   const [checked, setChecked] = useState<ImportReport | null>(null);
-  // The file's «Остаток» column is written only when the owner turns this on.
+  // The file's «Остаток» column is written only when the owner turns this on; the check runs
+  // with it too, so it shows what the import will do (turning it later needs a new check).
   const [writeStock, setWriteStock] = useState(false);
   const reset = () => {
     setReport(null);
@@ -63,11 +64,7 @@ function Import() {
     try {
       const result = await api<ImportReport>("/admin/import/catalog", {
         form: formWith(file),
-        query: {
-          dry_run: dryRun,
-          sheet: sheet.trim() || undefined,
-          stock: !dryRun && writeStock && !!checked?.stock_column,
-        },
+        query: importQuery(dryRun, sheet, writeStock),
       });
       setReport(result);
       if (dryRun) {
@@ -144,12 +141,22 @@ function Import() {
             reset();
           }}
         />
-        {checked?.stock_column && (
+        {file && (!checked || checked.stock_column) && (
           <Toggle
             label="Записать остатки из файла"
-            hint={`Изменится у ${volumesOf(checked.stock_changes ?? 0)}. Минус (товар, который ждут клиенты) файл не меняет.`}
+            hint={
+              (checked
+                ? `Изменится у ${volumesOf(checked.stock_changes ?? 0)}. `
+                : "Если в файле есть колонка «Остаток». ") +
+              "Минус (товар, который ждут клиенты) файл не меняет."
+            }
             value={writeStock}
-            onChange={setWriteStock}
+            onChange={(on) => {
+              setWriteStock(on);
+              // The check ran with the other setting: check again.
+              setReport(null);
+              setChecked(null);
+            }}
             testID="import-stock"
           />
         )}
@@ -179,7 +186,7 @@ function Import() {
       </Block>
 
       {error && <Notice tone="error">{error}</Notice>}
-      {report && <Report report={report} />}
+      {report && <Report report={report} writeStock={writeStock} />}
 
       <Block title="Как устроен файл">
         <Muted style={{ fontSize: 13 }}>
@@ -202,14 +209,15 @@ function Import() {
         </Muted>
         <Muted style={{ fontSize: 13 }}>
           Если в вашем файле есть колонка «Остаток», проверка скажет, у скольких объёмов он
-          изменится; записываются остатки, только если включить «Записать остатки из файла».
+          изменится; записываются остатки, только если включить «Записать остатки из файла»
+          (включите до проверки — проверка покажет то же, что сделает импорт).
         </Muted>
       </Block>
     </ScrollView>
   );
 }
 
-function Report({ report }: { report: ImportReport }) {
+function Report({ report, writeStock }: { report: ImportReport; writeStock: boolean }) {
   const stats: [string, number][] = [
     ["Строк в файле", report.rows_total],
     ["Пропущено строк", report.rows_skipped],
@@ -236,7 +244,7 @@ function Report({ report }: { report: ImportReport }) {
           </View>
         ))}
       </View>
-      <Notice tone="info">{stockNote(report)}</Notice>
+      <Notice tone="info">{stockNote(report, writeStock)}</Notice>
       {report.unmapped_columns.length > 0 && (
         <Notice tone="warn">
           Не распознаны колонки (пропущены): {report.unmapped_columns.join(", ")}

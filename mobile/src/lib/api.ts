@@ -1,5 +1,6 @@
 import { API_URL } from "./config";
 import { serverMessage } from "./messages";
+import { buildQuery, type Query } from "./query";
 import { secure } from "./storage";
 import type { TokenPair } from "./types";
 
@@ -95,8 +96,7 @@ const NO_CONNECTION = "Нет связи с магазином. Проверьт
 
 // ---------- Requests ----------
 
-type QueryValue = string | number | boolean | null | undefined | (string | number)[];
-export type Query = Record<string, QueryValue>;
+export type { Query } from "./query";
 
 export interface RequestOptions {
   method?: string;
@@ -108,19 +108,6 @@ export interface RequestOptions {
   headers?: Record<string, string>;
   /** A file download (an Excel export): a longer timeout. */
   file?: boolean;
-}
-
-export function buildQuery(query?: Query): string {
-  if (!query) return "";
-  const parts: string[] = [];
-  const push = (k: string, v: string | number | boolean) =>
-    parts.push(`${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`);
-  for (const [key, value] of Object.entries(query)) {
-    if (value === null || value === undefined || value === "" || value === false) continue;
-    if (Array.isArray(value)) value.forEach((v) => push(key, v));
-    else push(key, value);
-  }
-  return parts.length ? `?${parts.join("&")}` : "";
 }
 
 async function fetchWithTimeout(

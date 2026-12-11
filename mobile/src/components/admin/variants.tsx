@@ -108,7 +108,7 @@ function fieldsOf(kind: CategoryKind) {
 /** What deleting a volume does, said truthfully: one with stock or history is refused (409). */
 const DELETE_NOTE =
   "Удалить можно только вариант без остатка и без истории (продаж, приёмок, пересчётов, " +
-  "движений склада и цен); такой вариант скрывают переключателем «Показывать на сайте».";
+  "движений склада); такой вариант скрывают переключателем «Показывать на сайте».";
 
 const percent = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
 

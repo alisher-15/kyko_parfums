@@ -16,14 +16,11 @@ from app.models import (
     Brand,
     Category,
     CategoryKind,
-    OrderItem,
     PriceChange,
     Product,
     ProductVariant,
-    StockCountItem,
     StockMovement,
     StockReason,
-    StockReceiptItem,
     User,
     VariantBarcode,
     volume_label,
@@ -53,7 +50,7 @@ from app.services import (
 )
 from app.services.importer import build_export
 from app.services.search import contains, product_name_match
-from app.services.stock import set_stock
+from app.services.stock import set_stock, variant_history
 
 router = APIRouter()
 
@@ -379,35 +376,9 @@ def _mark_new(product: Product, is_new: bool | None) -> None:
         product.new_at = None
 
 
-# What deleting a volume would lose: its stock, or the rows that point at it. Stock movements
-# and price changes go with the volume (ON DELETE CASCADE), order, receipt and count lines lose
-# their link to it, so a volume with any of them is hidden («На сайте» off), never deleted.
-_HISTORY = (
-    ("движения склада", StockMovement.variant_id),
-    ("история цен", PriceChange.variant_id),
-    ("заказы", OrderItem.variant_id),
-    ("приёмки", StockReceiptItem.variant_id),
-    ("пересчёты", StockCountItem.variant_id),
-)
-
-
-def variant_history(db: Session, variants: list[ProductVariant]) -> dict[int, list[str]]:
-    """Why each volume can't be deleted (empty: it can). A volume with no history, like the
-    empty decants a new perfume gets or a volume just added by mistake, can go."""
-    found: dict[int, list[str]] = {v.id: [] for v in variants}
-    for v in variants:
-        if v.stock:
-            found[v.id].append(f"остаток {v.stock} шт.")
-    ids = list(found)
-    if ids:
-        for what, column in _HISTORY:
-            for variant_id in db.scalars(select(column).where(column.in_(ids)).distinct()):
-                found[variant_id].append(what)
-    return found
-
-
-HIDE_PRODUCT = "Снимите галочку «Показывать на сайте», чтобы скрыть товар: история сохранится."
-HIDE_VARIANT = "Снимите галочку «На сайте», чтобы скрыть его: история сохранится."
+# Both clients label the switch «Показывать на сайте» (a checkbox on the site, a switch in the app).
+HIDE_PRODUCT = "Отключите «Показывать на сайте», чтобы скрыть товар: история сохранится."
+HIDE_VARIANT = "Отключите у него «Показывать на сайте», чтобы скрыть его: история сохранится."
 
 
 def _locked_variants(db: Session, **where) -> list[ProductVariant]:
@@ -424,9 +395,12 @@ def _locked_variants(db: Session, **where) -> list[ProductVariant]:
 
 @router.delete("/products/{product_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_product(product_id: int, db: Session = Depends(get_db)):
-    """Only a product none of whose volumes has stock or history: deleting would erase the
-    stock journal and price history and cut the orders' and documents' links (409 instead)."""
-    product = db.get(Product, product_id)
+    """Only a product none of whose volumes has stock or history (`stock.variant_history`):
+    deleting would erase the stock journal and cut the orders' and documents' links (409
+    instead). Price history and supplier links go with it."""
+    # The product row first (a volume added meanwhile waits for it, then finds no product),
+    # then its volumes, the order create_variant takes them in.
+    product = db.get(Product, product_id, with_for_update=True, populate_existing=True)
     if product is None:
         raise HTTPException(404, "Товар не найден")
     variants = _locked_variants(db, product_id=product_id)
@@ -593,12 +567,14 @@ def update_variant(
         )
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
-    decant = changes.get("is_decant", variant.is_decant) or False
-    # A decant is always checked; another volume when the edit shows it or sets its price, so an
-    # old row at 0 ₸ can still get its stock or barcode fixed.
-    if decant or {"is_active", "retail_price", "is_decant", "is_tester"} & changes.keys():
+    # Refused only when the edit itself shows the volume or sets its price: both clients send
+    # the whole row, so an old row already shown at 0 ₸ can still get its stock, barcode or SKU
+    # fixed (customers don't see it, `decants.customer_visible`; the till refuses it).
+    if any(
+        k in changes and changes[k] != getattr(variant, k) for k in ("is_active", "retail_price")
+    ):
         _check_shown_price(
-            decant,
+            changes.get("is_decant", variant.is_decant) or False,
             changes.get("is_active", variant.is_active),
             changes.get("retail_price", variant.retail_price),
             changes.get("is_tester", variant.is_tester),

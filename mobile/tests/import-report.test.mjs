@@ -2,7 +2,8 @@
 // and what the import asks first.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { importQuestion, stockNote, volumesOf } from "../src/lib/import-report.ts";
+import { importQuery, importQuestion, stockNote, volumesOf } from "../src/lib/import-report.ts";
+import { buildQuery } from "../src/lib/query.ts";
 
 const report = (over = {}) => ({
   dry_run: true,
@@ -43,4 +44,25 @@ test("the question before an import names the file and the stock", () => {
     importQuestion("c.xlsx", report({ stock_column: false }), true),
     /Остатки не изменятся/,
   );
+});
+
+test("a check run with the stock on says the import will write it", () => {
+  assert.match(stockNote(report(), true), /Импорт запишет остатки из файла: они изменятся у 3/);
+  assert.match(stockNote(report(), false), /проверить файл снова/);
+});
+
+test("the import's stock flag reaches the server, off included", () => {
+  // The app's query builder drops `false`, and a missing `stock` means «write it» on the server
+  // (installed apps rely on that): an import with the switch off once wrote the file's stock.
+  const params = (dryRun, sheet, stock) =>
+    new URLSearchParams(buildQuery(importQuery(dryRun, sheet, stock)));
+  const off = params(false, "", false);
+  assert.equal(off.get("stock"), "false");
+  assert.equal(off.get("dry_run"), "false");
+  assert.equal(off.has("sheet"), false);
+  // The check runs with the same flag as the import.
+  assert.equal(params(true, " Лист1 ", false).get("stock"), "false");
+  assert.equal(params(true, " Лист1 ", false).get("sheet"), "Лист1");
+  assert.equal(params(true, "", true).get("stock"), "true");
+  assert.equal(params(false, "", true).get("stock"), "true");
 });

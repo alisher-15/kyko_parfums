@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { AdminHeader } from "@/components/admin/AdminHeader";
 import { ErrorBox, Field, SuccessBox } from "@/components/ui";
 import { api, downloadFile } from "@/lib/api";
-import { importQuestion, stockNote, volumesOf } from "@/lib/import-report";
+import { importQuery, importQuestion, stockNote, volumesOf } from "@/lib/import-report";
 import type { ImportReport } from "@/lib/types";
 
 export default function ImportPage() {
@@ -18,7 +18,8 @@ export default function ImportPage() {
   // reset whenever the file or the sheet changes (and after the import).
   const [checked, setChecked] = useState<ImportReport | null>(null);
   // The file's «Остаток» column is written only when the owner ticks it (installed apps that
-  // don't send `stock` still get it written, as before).
+  // don't send `stock` still get it written, as before). The check runs with it too, so it shows
+  // what the import will do, the same as the app's; changing it needs a new check.
   const [writeStock, setWriteStock] = useState(false);
 
   const reset = () => {
@@ -38,11 +39,7 @@ export default function ImportPage() {
     try {
       const result = await api<ImportReport>("/admin/import/catalog", {
         form,
-        query: {
-          dry_run: dryRun,
-          sheet: sheet || undefined,
-          stock: !dryRun && writeStock && !!checked?.stock_column,
-        },
+        query: importQuery(dryRun, sheet, writeStock),
       });
       setReport(result);
       if (dryRun) {
@@ -116,8 +113,9 @@ export default function ImportPage() {
         </p>
         <p>
           <b>Остатки.</b> Если в вашем файле есть колонка «Остаток», проверка скажет, у скольких объёмов
-          он изменится. Записываются остатки из файла, только если отметить «Записать остатки из файла»;
-          минус (товар, который ждут клиенты по заказам) файл не меняет.
+          он изменится. Записываются остатки из файла, только если отметить «Записать остатки из файла»
+          (отметьте до проверки — проверка покажет то же, что сделает импорт); минус (товар, который
+          ждут клиенты по заказам) файл не меняет.
         </p>
         <p>
           <b>Сначала «Проверить».</b> «Импортировать» станет доступна после проверки этого файла и
@@ -168,17 +166,24 @@ export default function ImportPage() {
             />
           </Field>
         </div>
-        {checked?.stock_column && (
+        {file && (!checked || checked.stock_column) && (
           <label className="flex items-center gap-2 text-sm">
             <input
               type="checkbox"
               className="accent-gold"
               checked={writeStock}
-              onChange={(e) => setWriteStock(e.target.checked)}
+              onChange={(e) => {
+                setWriteStock(e.target.checked);
+                // The check ran with the other setting: check again.
+                setReport(null);
+                setChecked(null);
+              }}
             />
             Записать остатки из файла
             <span className="text-muted">
-              (изменится у {volumesOf(checked.stock_changes ?? 0)})
+              {checked
+                ? `(изменится у ${volumesOf(checked.stock_changes ?? 0)})`
+                : "(если в файле есть колонка «Остаток»)"}
             </span>
           </label>
         )}
@@ -196,12 +201,12 @@ export default function ImportPage() {
       </div>
 
       {error && <ErrorBox>{error}</ErrorBox>}
-      {report && <Report report={report} />}
+      {report && <Report report={report} writeStock={writeStock} />}
     </div>
   );
 }
 
-function Report({ report }: { report: ImportReport }) {
+function Report({ report, writeStock }: { report: ImportReport; writeStock: boolean }) {
   const stats: [string, number][] = [
     ["Строк в файле", report.rows_total],
     ["Пропущено строк", report.rows_skipped],
@@ -220,7 +225,7 @@ function Report({ report }: { report: ImportReport }) {
       ) : (
         <SuccessBox>Импорт выполнен.</SuccessBox>
       )}
-      <div className="card p-4 text-sm">{stockNote(report)}</div>
+      <div className="card p-4 text-sm">{stockNote(report, writeStock)}</div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         {stats.map(([label, value]) => (
           <div key={label} className="card p-4">

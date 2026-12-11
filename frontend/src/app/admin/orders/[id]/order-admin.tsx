@@ -59,13 +59,14 @@ export function OrderAdmin({ id }: { id: number }) {
   };
 
   const changeStatus = (s: OrderStatus) => {
+    // Another status chosen: a confirm panel left open would ask about the old choice.
+    setConfirmDeliver(false);
+    setConfirmCancel(false);
     if (s === "cancelled") {
-      setConfirmDeliver(false);
       setConfirmCancel(true);
       return;
     }
     if (s === "delivered") {
-      setConfirmCancel(false);
       setConfirmDeliver(true);
       return;
     }

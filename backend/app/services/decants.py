@@ -31,16 +31,11 @@ def customer_visible(db: Session) -> ColumnElement[bool]:
     return priced & ~ProductVariant.is_decant
 
 
-def empty() -> ColumnElement[bool]:
-    """A decant not filled in yet: hidden and unpriced, as `add_decant` makes it (the admin list's
-    «+ 3 распива не заполнено», `isEmptyDecant` on the clients)."""
-    return ProductVariant.is_decant & ~ProductVariant.is_active & (ProductVariant.retail_price <= 0)
-
-
 def no_volumes() -> ColumnElement[bool]:
-    """A product with no volume but empty decants: every new perfume gets three of them, so
-    «no variants at all» would never find one (the «Без цен / объёмов» filter and tile)."""
-    return ~Product.variants.any(~empty())
+    """A product with no priced volume, shown or hidden (the «Без цен / объёмов» filter and
+    tile): no volumes at all, only the empty decants every new perfume gets, or only volumes at
+    0 ₸, like a card made from a price line without a price. These are the cards to price."""
+    return ~Product.variants.any(ProductVariant.retail_price > 0)
 
 
 def visible_variants(db: Session, variants) -> list:

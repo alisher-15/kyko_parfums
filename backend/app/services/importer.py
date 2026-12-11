@@ -554,6 +554,14 @@ def import_catalog(
             )
             markups.remember(variant)
             product.variants.append(variant)
+            if not variant.is_active:
+                st.errors.append(
+                    ImportRowError(
+                        row=row_no,
+                        error=f"{what}: цена 0 ₸ — объём создан скрытым; задайте цену и включите "
+                        "«Показывать на сайте»",
+                    )
+                )
             if file_stock:
                 st.stock_changes += 1
                 if write_stock:
@@ -591,6 +599,17 @@ def import_catalog(
                 del new["stock"]
             if file_stock is not None and file_stock != variant.stock and variant.stock >= 0:
                 st.stock_changes += 1
+            if variant.is_active and merged["retail_price"] <= 0:
+                # A volume shown at 0 ₸ would be sold for nothing (customers don't see one, the
+                # till refuses it): hide it and say so, the owner prices it and shows it again.
+                new["is_active"] = False
+                st.errors.append(
+                    ImportRowError(
+                        row=row_no,
+                        error=f"{what}: цена 0 ₸ — объём скрыт с сайта; задайте цену и снова "
+                        "включите «Показывать на сайте»",
+                    )
+                )
             changed = {k for k, v in new.items() if getattr(variant, k) != v}
             if changed:
                 new_stock = new.pop("stock", None)
@@ -636,7 +655,7 @@ def import_catalog(
         barcodes_added=st.barcodes_added,
         stock_column=stock_column,
         stock_changes=st.stock_changes,
-        stock_written=write_stock,
+        stock_written=write_stock and not dry_run,
         errors=st.errors,
         unmapped_columns=unmapped,
     )

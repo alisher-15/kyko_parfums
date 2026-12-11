@@ -197,6 +197,9 @@ def _price(db: Session, data: StoreQuoteIn | StoreSaleIn, lock: bool, user: User
         if v.stock < item.quantity:
             errors.append(f"{name}: на складе только {max(v.stock, 0)} шт.")
         list_price = price_for_tier(v, tier)
+        if list_price <= 0:
+            # A volume at 0 ₸ would be sold for nothing (an old row, or one a file left unpriced).
+            errors.append(f"{name}: цена 0 ₸ — задайте цену в карточке товара, потом продавайте")
         unit = (list_price * (100 - item.discount_percent) / 100).quantize(CENT, ROUND_HALF_UP)
         deal = deals.get(v.id)
         promo = deal_price(v, tier, deal)

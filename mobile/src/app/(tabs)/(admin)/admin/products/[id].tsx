@@ -71,6 +71,8 @@ function EditProduct({ id }: { id: number }) {
   const refresh = useRefreshProducts();
   const product = useApi<AdminProduct>(`/admin/products/${id}`);
   const [error, setError] = useState<string | null>(null);
+  const [showing, setShowing] = useState(false);
+  const [showError, setShowError] = useState<string | null>(null);
 
   if (product.error && !product.data)
     return <ErrorState message={product.error.message} onRetry={() => void product.refetch()} />;
@@ -82,7 +84,7 @@ function EditProduct({ id }: { id: number }) {
       !(await confirm(
         "Удалить товар?",
         `${p.brand.name} ${p.name} со всеми объёмами, насовсем. Удалить можно только товар без ` +
-          "остатков и без истории (продаж, приёмок, пересчётов, движений склада и цен).",
+          "остатков и без истории (продаж, приёмок, пересчётов, движений склада).",
         "Удалить",
       ))
     )
@@ -97,20 +99,55 @@ function EditProduct({ id }: { id: number }) {
     }
   };
 
+  // A new product starts hidden: say so on its screen until it is shown (the site's page too).
+  const show = async () => {
+    setShowError(null);
+    setShowing(true);
+    try {
+      await api(`/admin/products/${id}`, { method: "PATCH", body: { is_active: true } });
+      await refresh();
+    } catch (e) {
+      setShowError(errorText(e));
+    } finally {
+      setShowing(false);
+    }
+  };
+  const priced = p.variants.some((v) => v.is_active && Number(v.retail_price) > 0);
+
   return (
     <ScrollView
       contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 40 }}
       keyboardShouldPersistTaps="handled"
     >
-      <View style={{ flexDirection: "row", gap: 8 }}>
-        <Button
-          small
-          kind="outline"
-          icon="open-outline"
-          title="На витрине"
-          onPress={() => router.push(`/product/${id}`)}
-        />
-      </View>
+      {p.is_active ? (
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          <Button
+            small
+            kind="outline"
+            icon="open-outline"
+            title="На витрине"
+            onPress={() => router.push(`/product/${id}`)}
+          />
+        </View>
+      ) : (
+        <View style={{ gap: 8 }} testID="product-hidden">
+          <Notice tone="warn">
+            {"Товар скрыт с сайта — покупатели его не видят. " +
+              (priced
+                ? "Когда карточка готова, покажите его."
+                : "Сначала задайте цену хотя бы одному объёму и включите у него «Показывать на сайте».")}
+          </Notice>
+          <Button
+            small
+            icon="eye-outline"
+            title="Показать на сайте"
+            loading={showing}
+            disabled={showing}
+            onPress={() => void show()}
+          />
+          {showError && <Notice tone="error">{showError}</Notice>}
+        </View>
+      )}
       <ProductForm key={p.updated_at} product={p} onSaved={() => void refresh()} />
       <VariantsEditor
         productId={id}

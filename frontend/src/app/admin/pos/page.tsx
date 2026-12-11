@@ -9,6 +9,7 @@ import { TrashIcon } from "@/components/icons";
 import { ErrorBox, ProductImage, QuantityInput, SuccessBox } from "@/components/ui";
 import { ApiError, api, newNonce, requestKey } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { readPosDraft, writePosDraft } from "@/lib/pos-draft";
 import { PAYMENT_LABELS, ROLE_LABELS, TIER_LABELS, formatPhone, money, itemLabel } from "@/lib/format";
 import { hasCyrillic, fromRussianLayout } from "@/lib/scan-code";
 import { scanFeedback, unlockAudio } from "@/lib/scan-feedback";
@@ -71,12 +72,13 @@ function marginText(total: number, cost: number): string {
 }
 const PAYMENTS: PaymentMethod[] = ["cash", "card", "transfer", "other"];
 
-// The receipt being rung up survives a reload or a stray click elsewhere in this tab; it is
-// dropped once the sale is recorded or the receipt is cleared. (The admin pages render only
-// after the session is read, so the first render already runs in the browser.)
-const DRAFT_KEY = "kyko.pos.receipt";
-
+// The receipt being rung up survives a reload or a stray click elsewhere in this tab
+// (lib/pos-draft.ts); it is dropped once the sale is recorded or the receipt is cleared. (The
+// admin pages render only after the session is read, so the first render already runs in the
+// browser.)
 interface Draft {
+  // Whose receipt it is: a draft left by another staff member in this tab is not restored.
+  userId: number | null;
   lines: Line[];
   tier: PriceTier | "";
   customer: AdminUser | null;
@@ -84,15 +86,13 @@ interface Draft {
   customerPhone: string;
   payment: PaymentMethod;
   comment: string;
+  // The sale's idempotency nonce, made with the receipt's first line (see lib/pos-draft.ts).
+  nonce: string | null;
 }
 
-function loadDraft(): Partial<Draft> {
-  try {
-    const draft = JSON.parse(window.sessionStorage.getItem(DRAFT_KEY) ?? "{}") as Partial<Draft>;
-    return draft && typeof draft === "object" ? draft : {};
-  } catch {
-    return {};
-  }
+function loadDraft(userId: number | null): Partial<Draft> {
+  const draft = readPosDraft<Draft>();
+  return draft.userId === userId ? draft : {};
 }
 
 function saveDraft(draft: Draft): void {
@@ -104,16 +104,12 @@ function saveDraft(draft: Draft): void {
     !draft.customerPhone &&
     draft.payment === "cash" &&
     !draft.comment;
-  try {
-    if (empty) window.sessionStorage.removeItem(DRAFT_KEY);
-    else window.sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
-  } catch {
-    // storage unavailable (private mode): the receipt lives only on this page
-  }
+  writePosDraft(empty ? null : draft);
 }
 
 export default function PosPage() {
-  const [draft] = useState(loadDraft);
+  const userId = useAuth().user?.id ?? null;
+  const [draft] = useState(() => loadDraft(userId));
   const [lines, setLines] = useState<Line[]>(() => (Array.isArray(draft.lines) ? draft.lines : []));
   const [tier, setTier] = useState<PriceTier | "">(draft.tier ?? "");
   const [customer, setCustomer] = useState<AdminUser | null>(draft.customer ?? null);
@@ -134,10 +130,24 @@ export default function PosPage() {
   const searchRef = useRef<HTMLInputElement>(null);
   // The latest receipt right away: scans can come faster than re-renders.
   const linesRef = useRef<Line[]>(lines);
+  // One sale's key, made with the receipt's first line and kept in the draft, so a reload or a
+  // duplicated tab can't record the same receipt twice; renewed once the receipt is cleared.
+  const nonce = useRef<string | null>(typeof draft.nonce === "string" ? draft.nonce : null);
 
   useEffect(() => {
-    saveDraft({ lines, tier, customer, customerName, customerPhone, payment, comment });
-  }, [lines, tier, customer, customerName, customerPhone, payment, comment]);
+    if (lines.length) nonce.current ??= newNonce();
+    saveDraft({
+      userId,
+      lines,
+      tier,
+      customer,
+      customerName,
+      customerPhone,
+      payment,
+      comment,
+      nonce: nonce.current,
+    });
+  }, [userId, lines, tier, customer, customerName, customerPhone, payment, comment]);
 
   const payload = {
     items: lines.map((l) => ({
@@ -155,8 +165,6 @@ export default function PosPage() {
   const quoteKey = JSON.stringify([payload.items, payload.price_tier, payload.customer_id]);
   const quote = quoted?.quote ?? null;
   const fresh = quoted?.key === quoteKey;
-  // One sale's key, made on its first «Провести» and renewed once it is recorded.
-  const nonce = useRef<string | null>(null);
 
   // Server-side pricing of the draft receipt (debounced).
   useEffect(() => {
@@ -239,6 +247,7 @@ export default function PosPage() {
   };
 
   const reset = () => {
+    nonce.current = null;
     commit([]);
     setTier("");
     setCustomer(null);
@@ -252,9 +261,10 @@ export default function PosPage() {
 
   const submit = async () => {
     if (!quote || !fresh) return;
+    // Made with the first line (the draft effect); here too in case that hasn't run yet.
+    nonce.current ??= newNonce();
     setBusy(true);
     setError(null);
-    nonce.current ??= newNonce();
     try {
       const order = await api<AdminOrder>("/admin/store/sales", {
         body: {
@@ -264,7 +274,6 @@ export default function PosPage() {
           request_key: requestKey(nonce.current, quoteKey),
         },
       });
-      nonce.current = null;
       setDone(order);
       reset();
     } catch (e) {

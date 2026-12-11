@@ -4,7 +4,7 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-n
 import { AdminScreen, Block, KV, Pill } from "@/components/admin/kit";
 import { CameraScanner, normalizeScan, type ScanResult } from "@/components/admin/scan";
 import { ProductImage } from "@/components/product";
-import { Button, ErrorState, Loader, Muted, Title, Txt } from "@/components/ui";
+import { Button, ErrorState, Loader, Muted, Notice, Title, Txt } from "@/components/ui";
 import type { AdminProduct, AdminVariant, VariantSupplierPrice } from "@/lib/admin-types";
 import { errorText } from "@/lib/api";
 import { tenge, volumeLabel } from "@/lib/format";
@@ -52,7 +52,7 @@ function Summary({ productId, variantId }: { productId: number; variantId: numbe
       if (hit.kind === "variant") {
         router.setParams({ product: String(hit.productId), variant: String(hit.variantId) });
       } else {
-        router.push({ pathname: "/admin/products/[id]", params: { id: hit.productId } });
+        router.replace({ pathname: "/admin/products/[id]", params: { id: hit.productId } });
       }
       return { ok: true, title: hit.title };
     } catch (e) {
@@ -123,13 +123,13 @@ function Summary({ productId, variantId }: { productId: number; variantId: numbe
             <View style={styles.pills}>
               {v && !v.is_active && <Pill tone="muted" label="Объём скрыт" />}
               {!p.is_active && <Pill tone="muted" label="Товар скрыт" />}
-              {v && v.stock < 0 && <Pill tone="warn" label="под заказ" />}
+              {v && v.stock < 0 && <Pill tone="warn" label="Под заказ" />}
             </View>
           </View>
         </View>
 
         {!v ? (
-          <ErrorState message="Этого объёма у товара больше нет." />
+          <Notice tone="error">Этого объёма у товара больше нет.</Notice>
         ) : (
           <>
             <Block title="Цены">
@@ -156,7 +156,10 @@ function Summary({ productId, variantId }: { productId: number; variantId: numbe
                 strong
                 color={v.stock < 0 ? colors.warn : v.stock === 0 ? colors.danger : undefined}
               />
-              <KV label="На сайте" value={v.is_active && p.is_active ? "Да" : "Нет"} />
+              <KV
+                label="На сайте"
+                value={v.is_active && p.is_active && v.retail_price > 0 ? "Да" : "Нет"}
+              />
             </Block>
 
             {supplierPrices.length > 0 && (
@@ -165,7 +168,7 @@ function Summary({ productId, variantId }: { productId: number; variantId: numbe
                   <KV
                     key={s.supplier_id}
                     label={s.is_main ? `${s.supplier} (основной)` : s.supplier}
-                    value={tenge(s.price)}
+                    value={`${tenge(s.price)}${s.latest ? "" : " (нет в последнем прайсе)"}`}
                   />
                 ))}
               </Block>

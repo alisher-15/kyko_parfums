@@ -59,7 +59,8 @@ export function ScanSummary() {
 
   if (!(productId > 0)) return <ErrorBox>Товар не указан</ErrorBox>;
   if (error) return <ErrorBox>{error.message}</ErrorBox>;
-  if (!product) return <Spinner />;
+  // useApi keeps the previous product while the next one loads: never show it under the new id.
+  if (!product || product.id !== productId) return <Spinner />;
   const p = product;
   const v = p.variants.find((x) => x.id === variantId);
   const others = v ? otherVariants(p, v) : [];
@@ -102,7 +103,7 @@ export function ScanSummary() {
           <div className="flex flex-wrap gap-1.5">
             {v && !v.is_active && <span className="chip">Объём скрыт</span>}
             {!p.is_active && <span className="chip">Товар скрыт</span>}
-            {v && v.stock < 0 && <span className="chip text-amber-700">под заказ</span>}
+            {v && v.stock < 0 && <span className="chip text-amber-700">Под заказ</span>}
           </div>
         </div>
       </div>
@@ -127,7 +128,7 @@ export function ScanSummary() {
             <Row label="Остаток" strong tone={v.stock < 0 ? "warn" : v.stock === 0 ? "danger" : undefined}>
               {v.stock < 0 ? `${v.stock} шт. (должны покупателям)` : `${v.stock} шт.`}
             </Row>
-            <Row label="На сайте">{v.is_active && p.is_active ? "Да" : "Нет"}</Row>
+            <Row label="На сайте">{v.is_active && p.is_active && v.retail_price > 0 ? "Да" : "Нет"}</Row>
           </Section>
 
           {supplierPrices.length > 0 && (
@@ -135,6 +136,7 @@ export function ScanSummary() {
               {supplierPrices.map((s) => (
                 <Row key={s.supplier_id} label={s.is_main ? `${s.supplier} (основной)` : s.supplier}>
                   {money(s.price)}
+                  {!s.latest && <span className="block text-xs font-normal text-muted">нет в последнем прайсе</span>}
                 </Row>
               ))}
             </Section>

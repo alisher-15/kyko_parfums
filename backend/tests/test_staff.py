@@ -95,6 +95,29 @@ def test_a_cashier_sells_without_seeing_the_cost(client, auth, catalog, db):
     assert _status(client, cashier, "PATCH", f"/api/admin/variants/{vid}", json=reprice) == 403
 
 
+def test_a_cashier_scans_a_barcode_without_the_cost(client, auth, catalog, db):
+    """The till and the app's «Скан» tab look a scanned code up; the cashier gets the volume, the
+    cost blanked, and still none of the warehouse's own pages."""
+    catalog["coco50"].cost_price = 60
+    db.commit()
+    vid, code = catalog["coco50"].id, "4006381333931"
+    owner, cashier = auth(UserRole.admin), auth(UserRole.cashier)
+    r = client.post(f"/api/admin/variants/{vid}/barcodes", json={"code": code}, headers=owner)
+    assert r.status_code == 201, r.text
+
+    found = client.get(f"/api/admin/barcodes/{code}", headers=cashier)
+    assert found.status_code == 200, found.text
+    assert (found.json()["variant_id"], found.json()["cost_price"]) == (vid, None)
+    assert client.get(f"/api/admin/barcodes/{code}", headers=owner).json()["cost_price"] == 60
+    assert _status(client, cashier, "GET", "/api/admin/barcodes/0000000000000") == 404
+    # Attaching a barcode stays the warehouse's and the owner's.
+    attach = {"code": "4006381333948"}
+    url = f"/api/admin/variants/{vid}/barcodes"
+    assert _status(client, cashier, "POST", url, json=attach) == 403
+    for role in (UserRole.retail, UserRole.wholesale):
+        assert _status(client, auth(role), "GET", f"/api/admin/barcodes/{code}") == 403
+
+
 def test_staff_buy_at_retail_prices_and_the_owner_gives_the_roles(client, auth, catalog, db):
     owner = auth(UserRole.admin)
     me = auth(UserRole.retail)

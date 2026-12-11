@@ -47,6 +47,8 @@ from app.services.barcodes import attach, find_variant, normalize
 from app.services.warehouse import post_count, post_receipt, reserved
 
 router = APIRouter()
+# The barcode lookup alone: the till reads it too (a cashier's scan), not only the warehouse.
+lookup_router = APIRouter()
 
 VARIANT_LABEL = joinedload(ProductVariant.product).joinedload(Product.brand)
 
@@ -92,7 +94,7 @@ def _owners_variant(db: Session, variant_id: int, user: User) -> AdminVariantOut
     )
 
 
-@router.get("/barcodes/{code}", response_model=VariantSearchItem)
+@lookup_router.get("/barcodes/{code}", response_model=VariantSearchItem)
 def lookup_barcode(code: str, db: Session = Depends(get_db), user: User = Depends(require_staff)):
     """The volume a scanned barcode (or SKU) belongs to."""
     item = variant_item(_scanned(db, code))

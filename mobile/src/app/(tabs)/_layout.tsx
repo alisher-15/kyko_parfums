@@ -75,6 +75,16 @@ function SystemTabs({
           {cart ? (cart > 99 ? "99+" : String(cart)) : undefined}
         </NativeTabs.Trigger.Badge>
       </NativeTabs.Trigger>
+      {/* Staff only: one tap opens the camera, a scan shows the volume's summary. */}
+      <NativeTabs.Trigger
+        name="(scan)"
+        hidden={!staff}
+        disableAutomaticContentInsets
+        testID="tab-scan"
+      >
+        <NativeTabs.Trigger.Icon sf="barcode.viewfinder" />
+        <NativeTabs.Trigger.Label>Скан</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
       {/* Staff only: owner, cashier, warehouse (lib/staff.ts). */}
       <NativeTabs.Trigger
         name="(admin)"
@@ -151,6 +161,16 @@ export default function TabsLayout() {
           tabBarIcon: icon("bag", "bag-outline"),
           tabBarBadge: count ? (count > 99 ? "99+" : count) : undefined,
           tabBarButtonTestID: "tab-cart",
+        }}
+      />
+      <Tabs.Screen
+        name="(scan)"
+        options={{
+          title: "Скан",
+          // Staff only, as «Админка»: one tap opens the camera.
+          href: isStaff(user?.role) ? undefined : null,
+          tabBarIcon: icon("barcode", "barcode-outline"),
+          tabBarButtonTestID: "tab-scan",
         }}
       />
       <Tabs.Screen

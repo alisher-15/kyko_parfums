@@ -53,6 +53,13 @@ function CountView({ id }: { id: number }) {
     queryClient.setQueryData([base, null], c);
     void queryClient.invalidateQueries({ queryKey: ["/admin/counts"] });
   };
+  /** A line is taken out only after asking: a stray tap would lose what was counted. */
+  const removeLine = async (line: { id: number; label: string }) => {
+    if (!(await confirm("Убрать строку?", `${line.label} уйдёт из инвентаризации.`, "Убрать")))
+      return;
+    await run(() => api<StockCount>(`${base}/lines/${line.id}`, { method: "DELETE" }));
+  };
+
   const run = async (fn: () => Promise<StockCount | void>, okText?: string) => {
     setBusy(true);
     setMsg(null);
@@ -240,9 +247,7 @@ function CountView({ id }: { id: number }) {
                     }),
                   )
                 }
-                onDelete={() =>
-                  void run(() => api<StockCount>(`${base}/lines/${line.id}`, { method: "DELETE" }))
-                }
+                onDelete={() => void removeLine(line)}
               />
             ))
           )}

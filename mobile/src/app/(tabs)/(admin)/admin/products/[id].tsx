@@ -79,7 +79,12 @@ function EditProduct({ id }: { id: number }) {
 
   const remove = async () => {
     if (
-      !(await confirm("Удалить товар?", `${p.brand.name} ${p.name} со всеми объёмами`, "Удалить"))
+      !(await confirm(
+        "Удалить товар?",
+        `${p.brand.name} ${p.name} со всеми объёмами, насовсем. Удалить можно только товар без ` +
+          "остатков и без истории (продаж, приёмок, пересчётов, движений склада и цен).",
+        "Удалить",
+      ))
     )
       return;
     setError(null);
@@ -123,7 +128,8 @@ function EditProduct({ id }: { id: number }) {
         onPress={() => void remove()}
       />
       <Muted style={{ fontSize: 12, textAlign: "center" }}>
-        Товар, который уже есть в заказах, лучше скрыть («Показывать на сайте»).
+        Товар с историей (продажи, приёмки, остатки) удалить нельзя — его скрывают переключателем
+        «Показывать на сайте».
       </Muted>
     </ScrollView>
   );
@@ -162,7 +168,8 @@ function toForm(p?: AdminProduct): FormState {
     description: p?.description ?? "",
     search_names: p?.search_names ?? "",
     image_url: p?.image_url ?? null,
-    is_active: p?.is_active ?? true,
+    // A new product starts hidden: until a volume has a price it would read «Цена по запросу».
+    is_active: p?.is_active ?? false,
     is_new: p?.is_new ?? false,
   };
 }
@@ -320,6 +327,11 @@ function ProductForm({
       />
       <Toggle
         label="Показывать на сайте"
+        hint={
+          product
+            ? undefined
+            : "Новый товар пока скрыт с сайта: включите, когда у объёма будет цена."
+        }
         value={form.is_active}
         onChange={(v) => setForm({ ...form, is_active: v })}
       />

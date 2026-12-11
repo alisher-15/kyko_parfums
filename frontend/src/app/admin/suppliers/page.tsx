@@ -361,15 +361,16 @@ function ReportView({
   const [allLines, setAllLines] = useState(false);
   const [allChanges, setAllChanges] = useState(false);
   const unmatched = allLines ? report.unmatched : report.unmatched.slice(0, SHOWN);
-  // «Подобрать фото для всех»: one line after another (the server reads the other site
-  // politely), each answer shown under its line as it comes.
+  // «Подобрать фото для всех»: every unmatched line, not only the ones shown, one after another
+  // (the server reads the other site politely), each answer shown under its line as it comes;
+  // «Остановить» stops after the line being read.
   const [suggestions, setSuggestions] = useState<Record<string, CardSuggestion>>({});
   const [suggesting, setSuggesting] = useState(false);
   const stop = useRef(false);
   const suggestAll = async () => {
     setSuggesting(true);
     stop.current = false;
-    for (const u of unmatched) {
+    for (const u of report.unmatched) {
       if (stop.current) break;
       if (suggestions[u.line]) continue;
       try {
@@ -387,7 +388,8 @@ function ReportView({
     }
     setSuggesting(false);
   };
-  const suggested = unmatched.filter((u) => suggestions[u.line]).length;
+  const toSuggest = report.unmatched.length;
+  const suggested = report.unmatched.filter((u) => suggestions[u.line]).length;
   const changes = allChanges ? report.changes : report.changes.slice(0, SHOWN);
   const facts: string[] = [];
   if (report.supplier_new) facts.push(`новая цена поставщика у ${volumes(report.supplier_new)}`);
@@ -446,15 +448,19 @@ function ReportView({
           <div className="flex flex-wrap items-center gap-2 text-sm">
             {suggesting ? (
               <>
-                <Spinner label={`Подбираю фото и описание: ${suggested} из ${unmatched.length}…`} />
+                <Spinner label={`Подбираю фото и описание: ${suggested} из ${toSuggest}…`} />
                 <button type="button" className="btn btn-outline btn-sm" onClick={() => (stop.current = true)}>
                   Остановить
                 </button>
               </>
-            ) : (
+            ) : suggested < toSuggest ? (
               <button type="button" className="btn btn-outline btn-sm" onClick={() => void suggestAll()}>
-                {suggested ? "Подобрать для остальных" : "Подобрать фото и описание для всех"}
+                {suggested
+                  ? `Подобрать для остальных (${toSuggest - suggested})`
+                  : `Подобрать фото и описание для всех (${toSuggest})`}
               </button>
+            ) : (
+              <span>Подобрано для всех {toSuggest}.</span>
             )}
             <span className="text-xs text-muted">
               Ищет каждый аромат на Parfumo (около секунды на строку). Карточка создаётся, только когда вы

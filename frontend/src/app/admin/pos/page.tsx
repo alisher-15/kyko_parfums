@@ -71,14 +71,56 @@ function marginText(total: number, cost: number): string {
 }
 const PAYMENTS: PaymentMethod[] = ["cash", "card", "transfer", "other"];
 
+// The receipt being rung up survives a reload or a stray click elsewhere in this tab; it is
+// dropped once the sale is recorded or the receipt is cleared. (The admin pages render only
+// after the session is read, so the first render already runs in the browser.)
+const DRAFT_KEY = "kyko.pos.receipt";
+
+interface Draft {
+  lines: Line[];
+  tier: PriceTier | "";
+  customer: AdminUser | null;
+  customerName: string;
+  customerPhone: string;
+  payment: PaymentMethod;
+  comment: string;
+}
+
+function loadDraft(): Partial<Draft> {
+  try {
+    const draft = JSON.parse(window.sessionStorage.getItem(DRAFT_KEY) ?? "{}") as Partial<Draft>;
+    return draft && typeof draft === "object" ? draft : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveDraft(draft: Draft): void {
+  const empty =
+    !draft.lines.length &&
+    !draft.tier &&
+    !draft.customer &&
+    !draft.customerName &&
+    !draft.customerPhone &&
+    draft.payment === "cash" &&
+    !draft.comment;
+  try {
+    if (empty) window.sessionStorage.removeItem(DRAFT_KEY);
+    else window.sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+  } catch {
+    // storage unavailable (private mode): the receipt lives only on this page
+  }
+}
+
 export default function PosPage() {
-  const [lines, setLines] = useState<Line[]>([]);
-  const [tier, setTier] = useState<PriceTier | "">("");
-  const [customer, setCustomer] = useState<AdminUser | null>(null);
-  const [customerName, setCustomerName] = useState("");
-  const [customerPhone, setCustomerPhone] = useState("");
-  const [payment, setPayment] = useState<PaymentMethod>("cash");
-  const [comment, setComment] = useState("");
+  const [draft] = useState(loadDraft);
+  const [lines, setLines] = useState<Line[]>(() => (Array.isArray(draft.lines) ? draft.lines : []));
+  const [tier, setTier] = useState<PriceTier | "">(draft.tier ?? "");
+  const [customer, setCustomer] = useState<AdminUser | null>(draft.customer ?? null);
+  const [customerName, setCustomerName] = useState(draft.customerName ?? "");
+  const [customerPhone, setCustomerPhone] = useState(draft.customerPhone ?? "");
+  const [payment, setPayment] = useState<PaymentMethod>(draft.payment ?? "cash");
+  const [comment, setComment] = useState(draft.comment ?? "");
   // The quote with the receipt it was made for: until the quote of the receipt as it is now
   // comes back, the totals are dimmed and the sale can't be recorded.
   const [quoted, setQuoted] = useState<{ key: string; quote: StoreQuote } | null>(null);
@@ -91,7 +133,11 @@ export default function PosPage() {
   const showCost = useSyncExternalStore(subscribeShowCost, readShowCost, () => false) && owner;
   const searchRef = useRef<HTMLInputElement>(null);
   // The latest receipt right away: scans can come faster than re-renders.
-  const linesRef = useRef<Line[]>([]);
+  const linesRef = useRef<Line[]>(lines);
+
+  useEffect(() => {
+    saveDraft({ lines, tier, customer, customerName, customerPhone, payment, comment });
+  }, [lines, tier, customer, customerName, customerPhone, payment, comment]);
 
   const payload = {
     items: lines.map((l) => ({
@@ -275,7 +321,12 @@ export default function PosPage() {
                   </label>
                 )}
                 {lines.length > 0 && (
-                  <button className="text-xs text-muted hover:text-red-600" onClick={reset}>
+                  <button
+                    className="text-xs text-muted hover:text-red-600"
+                    onClick={() => {
+                      if (confirm("Очистить чек? Товары, покупатель, скидки и комментарий будут убраны.")) reset();
+                    }}
+                  >
                     Очистить
                   </button>
                 )}

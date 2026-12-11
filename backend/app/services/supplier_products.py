@@ -414,7 +414,7 @@ def undo(
         raise HTTPException(
             status.HTTP_409_CONFLICT,
             "Товар уже в заказе, приёмке или пересчёте, или у него есть остаток: "
-            "отменить нельзя, удалите его в карточке товара",
+            "отменить нельзя. Чтобы скрыть его, снимите галочку «На сайте» в карточке товара",
         )
     product = db.get(Product, variant.product_id)
     db.delete(variant)

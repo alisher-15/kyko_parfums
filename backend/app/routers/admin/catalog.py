@@ -16,11 +16,14 @@ from app.models import (
     Brand,
     Category,
     CategoryKind,
+    OrderItem,
     PriceChange,
     Product,
     ProductVariant,
+    StockCountItem,
     StockMovement,
     StockReason,
+    StockReceiptItem,
     User,
     VariantBarcode,
     volume_label,
@@ -225,7 +228,8 @@ def product_filters(
     if is_active is not None:
         conds.append(Product.is_active == is_active)
     if no_variants:
-        conds.append(~Product.variants.any())
+        # Not counting the empty decants every new perfume gets.
+        conds.append(decants.no_volumes())
     if backordered:
         # Customers ordered more than the shop has: these must be bought from a supplier.
         conds.append(Product.variants.any(ProductVariant.stock < 0))
@@ -323,7 +327,7 @@ def create_product(
         raise HTTPException(422, "Варианты не должны повторяться")
     for v in data.variants:
         _check_kind(kind, v.volume_ml, v.option, v.is_tester, v.is_decant)
-        _check_decant_price(v.is_decant, v.is_active, v.retail_price)
+        _check_shown_price(v.is_decant, v.is_active, v.retail_price, v.is_tester, v.volume_ml)
     product = Product(**data.model_dump(exclude={"variants", "is_new"}))
     _mark_new(product, data.is_new)
     for v in data.variants:
@@ -375,12 +379,70 @@ def _mark_new(product: Product, is_new: bool | None) -> None:
         product.new_at = None
 
 
+# What deleting a volume would lose: its stock, or the rows that point at it. Stock movements
+# and price changes go with the volume (ON DELETE CASCADE), order, receipt and count lines lose
+# their link to it, so a volume with any of them is hidden («На сайте» off), never deleted.
+_HISTORY = (
+    ("движения склада", StockMovement.variant_id),
+    ("история цен", PriceChange.variant_id),
+    ("заказы", OrderItem.variant_id),
+    ("приёмки", StockReceiptItem.variant_id),
+    ("пересчёты", StockCountItem.variant_id),
+)
+
+
+def variant_history(db: Session, variants: list[ProductVariant]) -> dict[int, list[str]]:
+    """Why each volume can't be deleted (empty: it can). A volume with no history, like the
+    empty decants a new perfume gets or a volume just added by mistake, can go."""
+    found: dict[int, list[str]] = {v.id: [] for v in variants}
+    for v in variants:
+        if v.stock:
+            found[v.id].append(f"остаток {v.stock} шт.")
+    ids = list(found)
+    if ids:
+        for what, column in _HISTORY:
+            for variant_id in db.scalars(select(column).where(column.in_(ids)).distinct()):
+                found[variant_id].append(what)
+    return found
+
+
+HIDE_PRODUCT = "Снимите галочку «Показывать на сайте», чтобы скрыть товар: история сохранится."
+HIDE_VARIANT = "Снимите галочку «На сайте», чтобы скрыть его: история сохранится."
+
+
+def _locked_variants(db: Session, **where) -> list[ProductVariant]:
+    return list(
+        db.scalars(
+            select(ProductVariant)
+            .filter_by(**where)
+            .order_by(ProductVariant.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    )
+
+
 @router.delete("/products/{product_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_product(product_id: int, db: Session = Depends(get_db)):
-    """Hard delete. Past orders keep their item snapshots (variant_id becomes NULL)."""
+    """Only a product none of whose volumes has stock or history: deleting would erase the
+    stock journal and price history and cut the orders' and documents' links (409 instead)."""
     product = db.get(Product, product_id)
     if product is None:
         raise HTTPException(404, "Товар не найден")
+    variants = _locked_variants(db, product_id=product_id)
+    history = variant_history(db, variants)
+    used = [v for v in variants if history[v.id]]
+    if used:
+        names = "; ".join(
+            f"{volume_label(v.volume_ml, v.is_tester, v.option, v.is_decant) or 'вариант'}: "
+            + ", ".join(history[v.id])
+            for v in used[:5]
+        )
+        more = f" и ещё {len(used) - 5}" if len(used) > 5 else ""
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"Товар нельзя удалить: у него есть история ({names}{more}). {HIDE_PRODUCT}",
+        )
     db.delete(product)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -411,10 +473,22 @@ def _check_kind(
         raise HTTPException(422, str(e)) from e
 
 
-def _check_decant_price(is_decant: bool, is_active: bool, retail_price) -> None:
-    """A decant is shown only with a price: a free one would be sold for nothing."""
-    if is_decant and is_active and not retail_price:
-        raise HTTPException(422, "Чтобы показывать распив на сайте, задайте его цену")
+def _check_shown_price(
+    is_decant: bool, is_active: bool, retail_price, is_tester: bool = False, volume=None
+) -> None:
+    """A volume is shown only with a price: a free one would be sold for nothing (customers
+    never see one at 0 ₸ either, `decants.customer_visible`)."""
+    if is_active and not retail_price:
+        what = (
+            "распив"
+            if is_decant
+            else "тестер"
+            if is_tester
+            else "объём"
+            if volume is not None
+            else "вариант"
+        )
+        raise HTTPException(422, f"Чтобы показывать {what} на сайте, задайте его цену")
 
 
 def _check_unique_volume(
@@ -482,7 +556,9 @@ def create_variant(
     _check_unique_volume(
         db, product_id, data.volume_ml, data.option, data.is_tester, data.is_decant
     )
-    _check_decant_price(data.is_decant, data.is_active, data.retail_price)
+    _check_shown_price(
+        data.is_decant, data.is_active, data.retail_price, data.is_tester, data.volume_ml
+    )
     _check_free_sku(db, data.sku)
     variant = ProductVariant(product_id=product_id, **data.model_dump(exclude={"stock"}), stock=0)
     markups.remember(variant)
@@ -517,11 +593,17 @@ def update_variant(
         )
     except ValueError as e:
         raise HTTPException(422, str(e)) from e
-    _check_decant_price(
-        changes.get("is_decant", variant.is_decant) or False,
-        changes.get("is_active", variant.is_active),
-        changes.get("retail_price", variant.retail_price),
-    )
+    decant = changes.get("is_decant", variant.is_decant) or False
+    # A decant is always checked; another volume when the edit shows it or sets its price, so an
+    # old row at 0 ₸ can still get its stock or barcode fixed.
+    if decant or {"is_active", "retail_price", "is_decant", "is_tester"} & changes.keys():
+        _check_shown_price(
+            decant,
+            changes.get("is_active", variant.is_active),
+            changes.get("retail_price", variant.retail_price),
+            changes.get("is_tester", variant.is_tester),
+            changes.get("volume_ml", variant.volume_ml),
+        )
     if {"volume_ml", "option", "is_tester", "is_decant"} & changes.keys():
         volume = changes.get("volume_ml", variant.volume_ml)
         option = changes.get("option", variant.option)
@@ -558,9 +640,18 @@ def update_variant(
 
 @router.delete("/variants/{variant_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_variant(variant_id: int, db: Session = Depends(get_db)):
-    variant = db.get(ProductVariant, variant_id)
+    """Only a volume with no stock and no history (see variant_history), else 409."""
+    variant = next(iter(_locked_variants(db, id=variant_id)), None)
     if variant is None:
         raise HTTPException(404, "Вариант не найден")
+    history = variant_history(db, [variant])[variant.id]
+    if history:
+        what = volume_label(variant.volume_ml, variant.is_tester, variant.option, variant.is_decant)
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"«{what or 'Вариант'}» нельзя удалить: у него есть {', '.join(history)}. "
+            + HIDE_VARIANT,
+        )
     db.delete(variant)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -44,7 +44,8 @@ function toForm(p?: AdminProduct): FormState {
     description: p?.description ?? "",
     search_names: p?.search_names ?? "",
     image_url: p?.image_url ?? null,
-    is_active: p?.is_active ?? true,
+    // A new product starts hidden: until a volume has a price it would read «Цена по запросу».
+    is_active: p?.is_active ?? false,
     is_new: p?.is_new ?? false,
   };
 }
@@ -209,6 +210,11 @@ export function ProductForm({
           />
           Показывать на сайте
         </label>
+        {!product && (
+          <p className="-mt-2 text-xs text-muted">
+            Новый товар пока скрыт с сайта: отметьте галочку, когда у объёма будет цена.
+          </p>
+        )}
         <label className="flex items-center gap-2 text-sm">
           <input
             type="checkbox"

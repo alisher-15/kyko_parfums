@@ -293,6 +293,7 @@ def list_products(
                 exists().where(
                     bottle.c.product_id == Product.id,
                     bottle.c.is_active,
+                    bottle.c.retail_price > 0,
                     bottle.c.is_tester.is_(False),
                     bottle.c.is_decant.is_(False),
                     bottle.c.volume_ml.is_not_distinct_from(ProductVariant.volume_ml),

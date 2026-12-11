@@ -526,6 +526,11 @@ class ImportReport(BaseModel):
     tester_rows: int = 0
     # Barcodes added to variants (a barcode alone doesn't count as an updated variant).
     barcodes_added: int = 0
+    # The file has a stock column («Остаток»), how many volumes' stock it would change (new ones
+    # with stock included; a minus is never changed), and whether this run writes it.
+    stock_column: bool = False
+    stock_changes: int = 0
+    stock_written: bool = False
     errors: list[ImportRowError]
     unmapped_columns: list[str]
 

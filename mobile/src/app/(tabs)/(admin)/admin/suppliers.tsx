@@ -353,15 +353,16 @@ function ReportView({
   const [allLines, setAllLines] = useState(false);
   const [allChanges, setAllChanges] = useState(false);
   const unmatched = allLines ? report.unmatched : report.unmatched.slice(0, SHOWN);
-  // «Подобрать для всех»: one line after another (the server reads the other site politely),
-  // each answer shown under its line as it comes (the site's ReportView).
+  // «Подобрать для всех»: every unmatched line, not only the ones shown, one after another (the
+  // server reads the other site politely), each answer shown under its line as it comes;
+  // «Остановить» stops after the line being read (the site's ReportView).
   const [suggestions, setSuggestions] = useState<Record<string, CardSuggestion>>({});
   const [suggesting, setSuggesting] = useState(false);
   const stop = useRef(false);
   const suggestAll = async () => {
     setSuggesting(true);
     stop.current = false;
-    for (const u of unmatched) {
+    for (const u of report.unmatched) {
       if (stop.current) break;
       if (suggestions[u.line]) continue;
       try {
@@ -379,7 +380,8 @@ function ReportView({
     }
     setSuggesting(false);
   };
-  const suggested = unmatched.filter((u) => suggestions[u.line]).length;
+  const toSuggest = report.unmatched.length;
+  const suggested = report.unmatched.filter((u) => suggestions[u.line]).length;
   const changes = allChanges ? report.changes : report.changes.slice(0, SHOWN);
   const facts: string[] = [];
   if (report.supplier_new) facts.push(`новая цена поставщика у ${volumes(report.supplier_new)}`);
@@ -441,7 +443,7 @@ function ReportView({
           {suggesting ? (
             <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
               <Muted style={{ flex: 1, fontSize: 13 }}>
-                Подбираю фото и описание: {suggested} из {unmatched.length}…
+                Подбираю фото и описание: {suggested} из {toSuggest}…
               </Muted>
               <Button
                 small
@@ -450,13 +452,19 @@ function ReportView({
                 onPress={() => (stop.current = true)}
               />
             </View>
-          ) : (
+          ) : suggested < toSuggest ? (
             <Button
               small
               kind="outline"
-              title={suggested ? "Подобрать для остальных" : "Подобрать фото и описание для всех"}
+              title={
+                suggested
+                  ? `Подобрать для остальных (${toSuggest - suggested})`
+                  : `Подобрать фото и описание для всех (${toSuggest})`
+              }
               onPress={() => void suggestAll()}
             />
+          ) : (
+            <Muted style={{ fontSize: 13 }}>Подобрано для всех {toSuggest}.</Muted>
           )}
           <Muted style={{ fontSize: 12 }}>
             Ищет каждый аромат на Parfumo (около секунды на строку). Карточка создаётся, только

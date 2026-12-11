@@ -187,9 +187,10 @@ export function ReceiptView({ id }: { id: number }) {
                 onChange={(body) =>
                   run(() => api<Receipt>(`${base}/lines/${line.id}`, { method: "PATCH", body }))
                 }
-                onDelete={() =>
-                  run(() => api<Receipt>(`${base}/lines/${line.id}`, { method: "DELETE" }))
-                }
+                onDelete={() => {
+                  if (!confirm(`Убрать из приёмки «${line.label}» (${line.quantity} шт.)?`)) return;
+                  void run(() => api<Receipt>(`${base}/lines/${line.id}`, { method: "DELETE" }));
+                }}
               />
             ))}
           </ul>

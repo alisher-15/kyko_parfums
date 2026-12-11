@@ -66,6 +66,19 @@ function ReceiptView({ id }: { id: number }) {
     queryClient.setQueryData([base, null], r);
     void queryClient.invalidateQueries({ queryKey: ["/admin/receipts"] });
   };
+  /** A line is taken out only after asking: a stray tap would lose a counted box. */
+  const removeLine = async (line: { id: number; label: string; quantity: number }) => {
+    if (
+      !(await confirm(
+        "Убрать строку?",
+        `${line.label} (${line.quantity} шт.) уйдёт из приёмки.`,
+        "Убрать",
+      ))
+    )
+      return;
+    await run(() => api<Receipt>(`${base}/lines/${line.id}`, { method: "DELETE" }));
+  };
+
   const run = async (fn: () => Promise<Receipt | void>, okText?: string) => {
     setBusy(true);
     setMsg(null);
@@ -236,9 +249,7 @@ function ReceiptView({ id }: { id: number }) {
                     api<Receipt>(`${base}/lines/${line.id}`, { method: "PATCH", body }),
                   )
                 }
-                onDelete={() =>
-                  void run(() => api<Receipt>(`${base}/lines/${line.id}`, { method: "DELETE" }))
-                }
+                onDelete={() => void removeLine(line)}
               />
             ))
           )}

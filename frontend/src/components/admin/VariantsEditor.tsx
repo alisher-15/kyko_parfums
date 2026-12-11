@@ -112,6 +112,15 @@ function decantHint(r: Row, shown: boolean | undefined): string | null {
   return null;
 }
 
+/** What deleting a volume does, said truthfully: one with stock or history is refused (409). */
+function deleteQuestion(what: string): string {
+  return (
+    `Удалить ${what ? `вариант «${what}»` : "вариант"} насовсем? Удалить можно только вариант без остатка ` +
+    "и без истории (продаж, приёмок, пересчётов, движений склада и цен); такой вариант скрывают " +
+    "галочкой «На сайте»."
+  );
+}
+
 const percent = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
 
 /** "Наценка: розница 60% · опт 30% · кр. опт 20%" — what the volume remembers on saving. */
@@ -264,7 +273,7 @@ export function VariantsEditor({
             }}
             onDelete={async () => {
               const what = volumeLabel(v.volume_ml, v.is_tester, v.option, v.is_decant);
-              if (!confirm(what ? `Удалить вариант «${what}»?` : "Удалить вариант?")) return;
+              if (!confirm(deleteQuestion(what))) return;
               await api(`/admin/variants/${v.id}`, { method: "DELETE" });
               onChanged();
             }}
@@ -320,6 +329,8 @@ function VariantRow({
   }
   const [stockNote, setStockNote] = useState("");
   const [busy, setBusy] = useState(false);
+  // Why the server refused to delete this volume, shown under it.
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const stockChanged = !isNew && row.stock !== opened;
   const markup = markupText(row);
   const dirty = JSON.stringify(row) !== JSON.stringify(initial);
@@ -330,6 +341,7 @@ function VariantRow({
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
     onError(null);
+    setDeleteError(null);
     try {
       await fn();
     } catch (err) {
@@ -487,7 +499,19 @@ function VariantRow({
               type="button"
               className="btn btn-danger btn-sm"
               disabled={busy}
-              onClick={() => onDelete && run(onDelete)}
+              onClick={async () => {
+                if (!onDelete) return;
+                setBusy(true);
+                setDeleteError(null);
+                onError(null);
+                try {
+                  await onDelete();
+                } catch (err) {
+                  setDeleteError(err instanceof Error ? err.message : String(err));
+                } finally {
+                  setBusy(false);
+                }
+              }}
               title="Удалить вариант"
             >
               <span className="xl:hidden">Удалить</span>
@@ -496,6 +520,11 @@ function VariantRow({
           </>
         )}
       </div>
+      {deleteError && (
+        <div className="mt-2 xl:col-span-full">
+          <ErrorBox>{deleteError}</ErrorBox>
+        </div>
+      )}
       {!isNew && !dirty && decantHint(row, decantsShown) && (
         <p className="mt-2 text-xs text-amber-700 xl:col-span-full">
           {decantHint(row, decantsShown)}

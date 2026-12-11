@@ -324,6 +324,8 @@ class _Stats:
     variants_updated: int = 0
     tester_rows: int = 0
     barcodes_added: int = 0
+    # Volumes whose stock the file's «Остаток» column would change (written or not).
+    stock_changes: int = 0
     errors: list[ImportRowError] = field(default_factory=list)
 
 
@@ -350,7 +352,11 @@ def import_catalog(
     sheet: str | None = None,
     dry_run: bool = False,
     user: User | None = None,
+    stock: bool = True,
 ) -> ImportReport:
+    """With `stock` false a stock column is only read for the report (`stock_changes`): the
+    admin panel writes the file's stock only when the owner ticks it (receipts and counts own
+    the stock, and a file's column may be stale)."""
     price_history.label(db, "Импорт Excel", user)
     rows, header_idx = read_rows(content, filename, sheet)
     header = rows[header_idx][1]
@@ -371,7 +377,9 @@ def import_catalog(
     tree = categories.load_tree(db)
     # New products of rows without a section: the file is a perfume list, as it used to be.
     default_section = categories.default_perfume_section(db)
-    if "stock" in columns and not dry_run:
+    stock_column = "stock" in columns
+    write_stock = stock and stock_column
+    if write_stock and not dry_run:
         # The file's stock is absolute: lock every volume (in id order, as checkout does) before
         # reading them, so an order placed during the import is not overwritten by the file.
         db.execute(select(ProductVariant.id).order_by(ProductVariant.id).with_for_update())
@@ -432,7 +440,7 @@ def import_catalog(
             retail = parse_decimal(cell(cells, "retail_price"))
             wholesale = parse_decimal(cell(cells, "wholesale_price"))
             bulk = parse_decimal(cell(cells, "bulk_price"))
-            stock = parse_int(cell(cells, "stock"))
+            file_stock = parse_int(cell(cells, "stock"))
             sku = _text(cell(cells, "sku"), 64)
             barcodes = parse_barcodes(cell(cells, "barcode"))
             cost = parse_decimal(cell(cells, "cost_price"))
@@ -540,19 +548,25 @@ def import_catalog(
                 cost_price=cost,
                 stock=0,
                 sku=sku,
-                # A decant without a price stays hidden until it is priced (services/decants.py).
-                is_active=not (decant and not retail),
+                # A volume without a price stays hidden until it is priced: it would be sold for
+                # nothing (services/decants.py).
+                is_active=bool(retail),
             )
             markups.remember(variant)
             product.variants.append(variant)
-            set_stock(db, variant, stock or 0, StockReason.import_, user=user, note=filename[:255])
+            if file_stock:
+                st.stock_changes += 1
+                if write_stock:
+                    set_stock(
+                        db, variant, file_stock, StockReason.import_, user=user, note=filename[:255]
+                    )
             st.variants_created += 1
         else:
             updates = {
                 "retail_price": retail,
                 "wholesale_price": wholesale,
                 "bulk_price": bulk,
-                "stock": stock,
+                "stock": file_stock if write_stock else None,
                 "sku": sku,
                 "cost_price": cost,
             }
@@ -575,6 +589,8 @@ def import_catalog(
                     )
                 )
                 del new["stock"]
+            if file_stock is not None and file_stock != variant.stock and variant.stock >= 0:
+                st.stock_changes += 1
             changed = {k for k, v in new.items() if getattr(variant, k) != v}
             if changed:
                 new_stock = new.pop("stock", None)
@@ -618,6 +634,9 @@ def import_catalog(
         variants_updated=st.variants_updated,
         tester_rows=st.tester_rows,
         barcodes_added=st.barcodes_added,
+        stock_column=stock_column,
+        stock_changes=st.stock_changes,
+        stock_written=write_stock,
         errors=st.errors,
         unmapped_columns=unmapped,
     )

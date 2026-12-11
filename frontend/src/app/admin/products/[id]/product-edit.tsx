@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useState } from "react";
 import { AdminHeader } from "@/components/admin/AdminHeader";
 import { PriceHistory } from "@/components/admin/PriceHistory";
 import { ProductForm } from "@/components/admin/ProductForm";
@@ -18,17 +19,31 @@ export function ProductEdit({ id }: { id: number }) {
   const { data: product, error, reload } = useApi<AdminProduct>(`/admin/products/${id}`);
   // Back to the list as it was: the same search, filters and page.
   const listHref = useProductsListHref();
+  // The server's refusal (a product with history is hidden, not deleted), shown on the page.
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   if (error) return <ErrorBox>{error.message}</ErrorBox>;
   if (!product) return <Spinner />;
 
   const remove = async () => {
-    if (!confirm(`Удалить «${product.name}» со всеми объёмами? История заказов сохранится.`)) return;
+    if (
+      !confirm(
+        `Удалить «${product.name}» со всеми объёмами насовсем? Удалить можно только товар без остатков ` +
+          "и без истории (продаж, приёмок, пересчётов, движений склада и цен). " +
+          "Товар с историей скрывают галочкой «Показывать на сайте».",
+      )
+    )
+      return;
+    setDeleteError(null);
+    setDeleting(true);
     try {
       await api(`/admin/products/${id}`, { method: "DELETE" });
       router.replace(listHref);
     } catch (err) {
-      alert(err instanceof Error ? err.message : String(err));
+      setDeleteError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -50,12 +65,13 @@ export function ProductEdit({ id }: { id: number }) {
                 Открыть на сайте
               </Link>
             )}
-            <button className="btn btn-danger btn-sm" onClick={remove}>
+            <button className="btn btn-danger btn-sm" onClick={remove} disabled={deleting}>
               Удалить товар
             </button>
           </>
         }
       />
+      {deleteError && <ErrorBox>{deleteError}</ErrorBox>}
       {/* Keyed by id, not by updated_at: a reload after saving keeps «Сохранено» and unsaved edits. */}
       <ProductForm key={product.id} product={product} onSaved={reload} />
       <VariantsEditor productId={product.id} kind={product.kind} variants={product.variants} onChanged={reload} />

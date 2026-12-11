@@ -13,16 +13,20 @@ import type { Page, ProductPage, ProductSort, Quote } from "./types";
 
 /**
  * A GET request through React Query. It waits until the saved session is read, so the first
- * response already has the customer's prices; `path = null` skips the request.
+ * response already has the customer's prices; `path = null` skips the request. With
+ * `keepPrevious`, a new query (another period, another filter) keeps showing the last answer
+ * until its own arrives (`isPlaceholderData` while it loads), as the site's useApi does, instead
+ * of `data` going back to undefined and the screen to a spinner.
  */
 export function useApi<T>(
   path: string | null,
   query?: Query,
-  options?: Omit<UseQueryOptions<T>, "queryKey" | "queryFn">,
+  options?: Omit<UseQueryOptions<T>, "queryKey" | "queryFn"> & { keepPrevious?: boolean },
 ) {
   const { ready } = useAuth();
-  const { enabled = true, ...rest } = options ?? {};
+  const { enabled = true, keepPrevious = false, ...rest } = options ?? {};
   return useQuery<T>({
+    ...(keepPrevious ? { placeholderData: keepPreviousData } : {}),
     ...rest,
     queryKey: [path, query ?? null],
     queryFn: () => api<T>(path as string, { query }),

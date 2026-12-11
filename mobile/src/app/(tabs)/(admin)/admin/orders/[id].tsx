@@ -3,7 +3,12 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import { Linking, Pressable, RefreshControl, ScrollView, View } from "react-native";
 import { AdminScreen, Block, KV, Pill, confirm } from "@/components/admin/kit";
-import { EditItemsPanel, PickingPanel, ReturnPanel } from "@/components/admin/order-panels";
+import {
+  ContactsPanel,
+  EditItemsPanel,
+  PickingPanel,
+  ReturnPanel,
+} from "@/components/admin/order-panels";
 import { ScanButton, useScanCamera } from "@/components/admin/scan";
 import { StatusBadge } from "@/components/shop";
 import { Button, Divider, ErrorState, Field, Loader, Muted, Notice, Txt } from "@/components/ui";
@@ -50,6 +55,15 @@ export default function AdminOrderScreen() {
   );
 }
 
+/**
+ * Stock goes below zero when customers ordered more than is on the shelf: −1 means one unit is
+ * already promised and has to come from the supplier. Say that instead of a bare «-1».
+ */
+function stockLine(stock: number): string {
+  if (stock >= 0) return `На складе сейчас: ${stock}`;
+  return `На складе не хватает ${-stock} шт.`;
+}
+
 function OrderAdmin({ id }: { id: number }) {
   const queryClient = useQueryClient();
   const order = useApi<AdminOrder>(`/admin/orders/${id}`);
@@ -58,7 +72,7 @@ function OrderAdmin({ id }: { id: number }) {
   const [msg, setMsg] = useState<{ ok: boolean; text: string; bottom?: boolean } | null>(null);
   const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [panel, setPanel] = useState<"edit" | "return" | "pick" | null>(null);
+  const [panel, setPanel] = useState<"edit" | "return" | "pick" | "contacts" | null>(null);
   const camera = useScanCamera();
 
   if (order.error && !order.data) {
@@ -293,9 +307,7 @@ function OrderAdmin({ id }: { id: number }) {
                 {i.returned_quantity > 0 && (
                   <Muted style={{ fontSize: 12 }}>Возвращено: {i.returned_quantity} шт.</Muted>
                 )}
-                {stock !== undefined && (
-                  <Muted style={{ fontSize: 12 }}>На складе сейчас: {stock}</Muted>
-                )}
+                {stock !== undefined && <Muted style={{ fontSize: 12 }}>{stockLine(stock)}</Muted>}
               </View>
             );
           })}
@@ -354,7 +366,24 @@ function OrderAdmin({ id }: { id: number }) {
               />
             </>
           )}
+          {o.status !== "cancelled" && panel !== "contacts" && (
+            <Button
+              small
+              kind="ghost"
+              icon="create-outline"
+              title={!isStore && open ? "Изменить имя, телефон и адрес" : "Изменить имя и телефон"}
+              style={{ alignSelf: "flex-start", paddingHorizontal: 0 }}
+              onPress={() => setPanel("contacts")}
+            />
+          )}
         </Block>
+        {panel === "contacts" && (
+          <ContactsPanel
+            order={o}
+            onDone={panelDone("Данные покупателя сохранены")}
+            onClose={() => setPanel(null)}
+          />
+        )}
 
         <Block title={isStore ? "Продажа" : "Доставка"}>
           {isStore ? (

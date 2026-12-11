@@ -75,8 +75,8 @@ def test_edit_rules(client, auth, catalog):
     item_id = order["items"][0]["id"]
     url = f"/api/admin/orders/{order['id']}/items"
 
-    # Only decreasing is allowed.
-    r = client.patch(url, json={"items": [{"order_item_id": item_id, "quantity": 5}]}, headers=h)
+    # A quantity can't go below zero; raising it is allowed (test_order_edit.py).
+    r = client.patch(url, json={"items": [{"order_item_id": item_id, "quantity": -1}]}, headers=h)
     assert r.status_code == 422
     # Removing everything = cancel the order instead.
     r = client.patch(url, json={"items": [{"order_item_id": item_id, "quantity": 0}]}, headers=h)

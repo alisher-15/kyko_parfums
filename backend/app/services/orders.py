@@ -25,7 +25,10 @@ from app.models import (
     StockReason,
     User,
 )
+from app.pricing import QuoteItem, build_quote, discount_percent
 from app.services import decants
+from app.services.promotions import deals_for_variants
+from app.services.settings import get_pricing_settings
 from app.services.stock import lock_variants, move_stock
 
 # Allowed status transitions. Cancelled and delivered are final.
@@ -153,12 +156,22 @@ EDITABLE = {OrderStatus.new, OrderStatus.processing}
 
 
 def edit_items(
-    db: Session, order: Order, quantities: dict[int, int], reason: str | None, user: User
+    db: Session,
+    order: Order,
+    quantities: dict[int, int],
+    reason: str | None,
+    user: User,
+    add: dict[int, int] | None = None,
 ) -> None:
-    """Reduce quantities / remove lines of an order that hasn't been shipped yet.
+    """Change what an order that hasn't been shipped yet holds.
 
-    Prices of the remaining lines stay as they were at checkout.
+    A line's quantity goes down (0 removes it; freed stock goes back, missing units first) or up
+    (the extra units are taken like an online checkout's, into a backorder when the shop lacks
+    them; the line keeps its price). Volumes in `add` ({variant_id: quantity}) become new lines,
+    priced as the order's buyer would be priced now (the role at checkout, today's promotions,
+    the tier rules of build_quote over the whole order) and snapshotted like checkout's lines.
     """
+    add = dict(add or {})
     if order.status not in EDITABLE:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "Состав можно менять только у нового заказа или в обработке"
@@ -168,36 +181,114 @@ def edit_items(
     if unknown:
         raise HTTPException(422, "Позиция не относится к этому заказу")
     for item_id, qty in quantities.items():
-        if qty < 0 or qty > by_id[item_id].quantity:
+        if qty < 0:
+            raise HTTPException(422, f"{by_id[item_id].label}: количество не может быть меньше 0")
+    final = {i.id: quantities.get(i.id, i.quantity) for i in order.items}
+
+    # One line per volume, as at checkout. An added volume that a kept line already holds is a
+    # quantity change of that line, so it is refused here (the panels raise the line instead).
+    def kept_line(variant_id: int, other_than: int | None = None) -> OrderItem | None:
+        return next(
+            (
+                i
+                for i in order.items
+                if i.variant_id == variant_id and i.id != other_than and final[i.id] > 0
+            ),
+            None,
+        )
+
+    for variant_id in add:
+        line = kept_line(variant_id)
+        if line is not None:
             raise HTTPException(
-                422,
-                f"{by_id[item_id].label}: количество можно только уменьшить "
-                f"(сейчас {by_id[item_id].quantity})",
+                status.HTTP_409_CONFLICT,
+                f"{line.label}: этот товар уже есть в заказе — измените количество в его строке",
             )
-    if all(quantities.get(i.id, i.quantity) == 0 for i in order.items):
+    # A volume added back after it was taken out (now or in an earlier edit) brings back its
+    # own line, with the price the buyer had at checkout: a raise of that line, not a new one.
+    for variant_id in list(add):
+        removed = sorted(
+            (i for i in order.items if i.variant_id == variant_id and final[i.id] == 0),
+            key=lambda i: (i.original_quantity == 0, i.id),
+        )
+        if removed:
+            final[removed[0].id] = add.pop(variant_id)
+    if all(q == 0 for q in final.values()) and not add:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "Нельзя убрать все позиции — отмените заказ целиком"
         )
-
-    changed = [by_id[i] for i, q in quantities.items() if q != by_id[i].quantity]
-    if not changed:
+    changed = [i for i in order.items if final[i.id] != i.quantity]
+    if not changed and not add:
         return
-    variants = lock_variants(db, (i.variant_id for i in changed))
+    grown = [i for i in changed if final[i.id] > i.quantity]
+    for item in grown:
+        if item.variant_id is None:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"{item.label}: товара больше нет в каталоге — количество можно только уменьшить",
+            )
+        if kept_line(item.variant_id, other_than=item.id) is not None:
+            # A removed line raised again while another line of its volume is in the order.
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"{item.label}: этот товар уже есть в заказе другой строкой — "
+                "измените количество в ней",
+            )
+
+    # One lock for every volume touched, in id order (no deadlocks with checkouts).
+    variants = lock_variants(
+        db, [i.variant_id for i in changed] + list(add) + [i.variant_id for i in order.items]
+    )
+    # What may be taken (more units, new lines) is what a checkout could sell now.
+    sellable = load_sellable_variants(db, [i.variant_id for i in grown] + list(add))
+    for item in grown:
+        if item.variant_id not in sellable:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"{item.label}: товар сейчас не продаётся — количество можно только уменьшить",
+            )
+    missing = [vid for vid in add if vid not in sellable]
+    if missing:
+        names = ", ".join(variants[vid].label if vid in variants else f"№{vid}" for vid in missing)
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            {"message": f"Больше не продаются: {names}", "variant_ids": missing},
+        )
+
     parts = []
     for item in changed:
-        new_qty = quantities[item.id]
-        removed = item.quantity - new_qty
+        new_qty = final[item.id]
+        delta = new_qty - item.quantity
         v = variants.get(item.variant_id)
-        if v is not None:
-            move_stock(db, v, removed, StockReason.order_edit, order=order, user=user, note=reason)
+        if delta < 0:
+            if v is not None:
+                move_stock(
+                    db, v, -delta, StockReason.order_edit, order=order, user=user, note=reason
+                )
+            # The units taken off are the missing ones first: they no longer have to be bought.
+            item.backordered = max(0, item.backordered + delta)
+        else:
+            # More units, as a checkout takes them: the missing ones are owed (a backorder).
+            item.backordered += max(0, delta - max(v.stock, 0))
+            move_stock(
+                db,
+                v,
+                -delta,
+                StockReason.order_edit,
+                order=order,
+                user=user,
+                note=reason,
+                allow_backorder=True,
+            )
         parts.append(
             f"{item.label} — убрано"
             if new_qty == 0
             else f"{item.label}: {item.quantity} → {new_qty}"
         )
         item.quantity = new_qty
-        # The units taken off are the missing ones first: they no longer have to be bought.
-        item.backordered = max(0, item.backordered - removed)
+
+    if add:
+        parts += _add_lines(db, order, add, variants, user, reason)
     order.total_amount = sum((i.price_applied * i.quantity for i in order.items), Decimal(0))
     message = (
         "Менеджер изменил состав: "
@@ -207,6 +298,103 @@ def edit_items(
     if reason:
         message += f". Причина: {reason}"
     add_event(order, OrderEventKind.edited, message, user)
+
+
+def _add_lines(
+    db: Session,
+    order: Order,
+    add: dict[int, int],
+    variants: dict[int, ProductVariant],
+    user: User,
+    reason: str | None,
+) -> list[str]:
+    """New lines priced like a checkout of the whole order by its buyer now; their history."""
+    current = [
+        (variants[i.variant_id], i.quantity)
+        for i in order.items
+        if i.quantity > 0 and i.variant_id in variants
+    ]
+    new = [(variants[vid], qty) for vid, qty in add.items()]
+    deals = deals_for_variants(db, [v for v, _ in current + new])
+    quote = build_quote(
+        [QuoteItem(v, q, deals.get(v.id)) for v, q in current + new],
+        order.customer_role,
+        get_pricing_settings(db),
+    )
+    priced = {line.variant.id: line for line in quote.lines[len(current) :]}
+    parts = []
+    for vid in add:
+        line = priced[vid]
+        v = line.variant
+        backordered = max(0, line.quantity - max(v.stock, 0))
+        move_stock(
+            db,
+            v,
+            -line.quantity,
+            StockReason.order_edit,
+            order=order,
+            user=user,
+            note=reason,
+            allow_backorder=True,
+        )
+        item = OrderItem(
+            variant_id=v.id,
+            quantity=line.quantity,
+            # Not in the order at checkout: «было 0».
+            original_quantity=0,
+            backordered=backordered,
+            list_price=line.list_price,
+            discount_percent=discount_percent(line.list_price, line.unit_price),
+            price_applied=line.unit_price,
+            promotion_id=line.deal.promotion_id if line.deal else None,
+            promotion_title=line.deal.title if line.deal else None,
+            price_tier=line.tier,
+            brand_name=v.product.brand.name,
+            product_name=v.product.name,
+            product_id=v.product_id,
+            volume_ml=v.volume_ml,
+            option=v.option,
+            is_tester=v.is_tester,
+            is_decant=v.is_decant,
+            cost_price=v.cost_price,
+        )
+        order.items.append(item)
+        parts.append(f"добавлено: {item.label} × {line.quantity} по {fmt_money(line.unit_price)}")
+    return parts
+
+
+CONTACT_FIELDS = {
+    "contact_name": "имя",
+    "contact_phone": "телефон",
+    "delivery_city": "город",
+    "delivery_address": "адрес доставки",
+}
+
+
+def edit_contacts(order: Order, changes: dict, user: User) -> None:
+    """The buyer's name, phone and delivery address as the manager fixed them (None = as is).
+
+    A cancelled order is final; the address only matters until the parcel leaves.
+    """
+    fields = {
+        k: v.strip()
+        for k, v in changes.items()
+        if k in CONTACT_FIELDS and v is not None and v.strip() != (getattr(order, k) or "").strip()
+    }
+    if not fields:
+        return
+    if order.status == OrderStatus.cancelled:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Заказ отменён — данные уже не меняются")
+    late = {"delivery_city", "delivery_address"} & set(fields)
+    if late and order.status in (OrderStatus.shipped, OrderStatus.delivered):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Заказ уже отправлен — адрес доставки не поменять"
+        )
+    parts = []
+    for k, v in fields.items():
+        setattr(order, k, v)
+        parts.append(f"{CONTACT_FIELDS[k]}: {v}")
+    add_event(order, OrderEventKind.edited, "Менеджер изменил данные: " + "; ".join(parts), user)
 
 
 @dataclass

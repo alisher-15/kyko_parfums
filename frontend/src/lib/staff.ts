@@ -17,6 +17,41 @@ export function isStaff(role: UserRole | null | undefined): boolean {
   return !!role && STAFF_ROLES.includes(role);
 }
 
+/** A customer's roles. */
+export const CUSTOMER_ROLES: UserRole[] = ["retail", "wholesale", "bulk_wholesale"];
+
+/** The staff roles a customer can be moved to from their row: never straight to the owner's. */
+export const HIRE_ROLES: UserRole[] = ["cashier", "warehouse"];
+
+/**
+ * The roles «Пользователи» offers a user (`all`, in the order of ROLE_LABELS): a customer the
+ * customer ones plus cashier and warehouse (to take an existing customer on as staff), a staff
+ * member all. Giving a staff role always asks first, as in the app (mobile/src/lib/staff.ts).
+ */
+export function roleChoices(current: UserRole, all: UserRole[]): UserRole[] {
+  if (isStaff(current)) return all;
+  return all.filter((r) => CUSTOMER_ROLES.includes(r) || HIRE_ROLES.includes(r));
+}
+
+/** Moving a customer between retail and wholesale prices asks first: their prices change. */
+export function isPriceSwitch(from: UserRole, to: UserRole): boolean {
+  return from !== to && CUSTOMER_ROLES.includes(from) && CUSTOMER_ROLES.includes(to);
+}
+
+/**
+ * What the staff-role confirm adds when a customer is taken on (site and app say the same):
+ * staff buy at retail prices, and a pending wholesale request closes (the server clears it).
+ */
+export function hireNote(from: UserRole, wholesaleRequested: boolean): string {
+  if (isStaff(from)) return "";
+  let note = " Покупатель станет сотрудником.";
+  if (from !== "retail") {
+    note += " Оптовые цены для этого аккаунта больше не действуют: сотрудники покупают по розничным.";
+  }
+  if (wholesaleRequested) note += " Заявка на опт закроется.";
+  return note;
+}
+
 /** `area` null: the owner's alone (products, prices, suppliers, users, settings, figures). */
 export function may(role: UserRole | null | undefined, area: Area | null): boolean {
   if (role === "admin") return true;

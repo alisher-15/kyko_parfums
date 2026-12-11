@@ -4,8 +4,8 @@ import Link from "next/link";
 import { useState } from "react";
 import { AdminHeader } from "@/components/admin/AdminHeader";
 import { ErrorBox, Spinner } from "@/components/ui";
-import { dayMonth, plural } from "@/lib/format";
-import type { Analytics, SearchStat } from "@/lib/types";
+import { PAYMENT_LABELS, dayMonth, money, plural } from "@/lib/format";
+import type { Analytics, SalesProduct, SalesReport, SearchStat } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 
 const PERIODS = [7, 30, 90] as const;
@@ -37,7 +37,20 @@ function Tile({ label, value, hint }: { label: string; value: number; hint?: str
   );
 }
 
-function Searches({ title, rows, empty, hint }: { title: string; rows: SearchStat[]; empty: string; hint?: string }) {
+/** `missing`: the rows open the admin's product search and offer to add the product. */
+function Searches({
+  title,
+  rows,
+  empty,
+  hint,
+  missing = false,
+}: {
+  title: string;
+  rows: SearchStat[];
+  empty: string;
+  hint?: string;
+  missing?: boolean;
+}) {
   return (
     <section className="card p-5">
       <h2 className="font-serif text-2xl font-semibold">{title}</h2>
@@ -58,9 +71,27 @@ function Searches({ title, rows, empty, hint }: { title: string; rows: SearchSta
             {rows.map((s) => (
               <tr key={s.query}>
                 <td>
-                  <Link href={`/catalog?q=${encodeURIComponent(s.query)}`} className="hover:underline">
-                    {s.query}
-                  </Link>
+                  {missing ? (
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <Link
+                        href={`/admin/products?q=${encodeURIComponent(s.query)}`}
+                        className="hover:underline"
+                        title="Найти среди товаров в админке"
+                      >
+                        {s.query}
+                      </Link>
+                      <Link
+                        href={`/admin/products/new?name=${encodeURIComponent(s.query)}`}
+                        className="text-xs font-semibold text-gold hover:underline"
+                      >
+                        Завести товар
+                      </Link>
+                    </div>
+                  ) : (
+                    <Link href={`/catalog?q=${encodeURIComponent(s.query)}`} className="hover:underline">
+                      {s.query}
+                    </Link>
+                  )}
                 </td>
                 <td className="text-right">{s.searches}</td>
                 <td className="text-right">{s.devices}</td>
@@ -81,6 +112,7 @@ function Searches({ title, rows, empty, hint }: { title: string; rows: SearchSta
 export default function AnalyticsPage() {
   const [days, setDays] = useState<number>(30);
   const { data, error } = useApi<Analytics>("/admin/analytics", { query: { days } });
+  const sales = useApi<SalesReport>("/admin/analytics/sales", { query: { days } });
   const peak = Math.max(1, ...(data?.daily.map((d) => d.devices) ?? [1]));
 
   return (
@@ -103,6 +135,8 @@ export default function AnalyticsPage() {
           </div>
         }
       />
+      {sales.error && <ErrorBox>{sales.error.message}</ErrorBox>}
+      {sales.data && <Sales report={sales.data} />}
       {error && <ErrorBox>{error.message}</ErrorBox>}
       {!data && !error && <Spinner />}
       {data && (
@@ -238,11 +272,159 @@ export default function AnalyticsPage() {
               title="Искали, но не нашли"
               rows={data.not_found}
               empty="Всё, что искали, нашлось."
-              hint="Нет в каталоге или названо иначе: что закупить или как ещё назвать товар."
+              hint="Нет в каталоге или названо иначе: что закупить или как ещё назвать товар. Нажмите запрос — он откроется в товарах админки."
+              missing
             />
           </div>
         </div>
       )}
     </>
+  );
+}
+
+const CHANNELS: Record<"site" | "app" | "store", string> = {
+  site: "Сайт",
+  app: "Приложение",
+  store: "Магазин",
+};
+
+/**
+ * «Продажи»: orders placed in the period, not cancelled, net of returns (GET
+ * /admin/analytics/sales). The margin counts only the units whose cost is known.
+ */
+function Sales({ report }: { report: SalesReport }) {
+  const margin = report.costed_revenue ? Math.round((report.gross_profit / report.costed_revenue) * 1000) / 10 : null;
+  return (
+    <section className="card mb-6 space-y-5 p-5" aria-label="Продажи">
+      <div>
+        <h2 className="font-serif text-2xl font-semibold">Продажи</h2>
+        <p className="mt-1 text-sm text-muted">
+          Все заказы и продажи в магазине за период, кроме отменённых, за вычетом возвратов, —
+          и выданные, и ещё не выданные. Поэтому выручка здесь больше, чем в «Обзоре», где
+          считаются только выданные заказы.
+        </p>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <MoneyTile label="Выручка · все заказы" value={money(report.revenue)} />
+        <MoneyTile label="Заказов" value={report.orders.toLocaleString("ru-RU")} />
+        <MoneyTile label="Средний чек" value={money(report.average_check)} />
+        <MoneyTile
+          label="Валовая прибыль"
+          value={money(report.gross_profit)}
+          hint={margin === null ? "Себестоимость не указана" : `Маржа ${margin}% · где известна себестоимость`}
+        />
+      </div>
+      <div className="grid gap-6 lg:grid-cols-2">
+        <SalesProducts title="Топ-20 по выручке" rows={report.top_by_revenue} />
+        <SalesProducts title="Топ-20 по прибыли" rows={report.top_by_profit} />
+      </div>
+      <div className="grid gap-6 lg:grid-cols-3">
+        <SmallTable
+          title="Бренды"
+          head={["Бренд", "Шт.", "Выручка"]}
+          rows={report.by_brand.map((b) => [b.brand, String(b.units), money(b.revenue)])}
+        />
+        <SmallTable
+          title="Оплата"
+          head={["Способ", "Заказов", "Выручка"]}
+          rows={report.by_payment.map((p) => [
+            p.method ? PAYMENT_LABELS[p.method] : "Не указано",
+            String(p.orders),
+            money(p.revenue),
+          ])}
+        />
+        <SmallTable
+          title="Каналы"
+          head={["Канал", "Заказов", "Выручка"]}
+          rows={report.by_channel.map((c) => [CHANNELS[c.channel], String(c.orders), money(c.revenue)])}
+        />
+      </div>
+    </section>
+  );
+}
+
+function MoneyTile({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  return (
+    <div className="rounded-lg border border-line p-4">
+      <div className="text-xs font-semibold tracking-wide text-muted uppercase">{label}</div>
+      <div className="mt-1 text-2xl font-bold">{value}</div>
+      {hint && <div className="mt-1 text-xs text-muted">{hint}</div>}
+    </div>
+  );
+}
+
+function SalesProducts({ title, rows }: { title: string; rows: SalesProduct[] }) {
+  return (
+    <div className="overflow-x-auto">
+      <h3 className="mb-2 font-semibold">{title}</h3>
+      {rows.length === 0 ? (
+        <p className="text-sm text-muted">Продаж нет.</p>
+      ) : (
+        <table className="table-base">
+          <thead>
+            <tr>
+              <th>Товар</th>
+              <th className="text-right">Шт.</th>
+              <th className="text-right">Выручка</th>
+              <th className="text-right">Прибыль</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((p, i) => (
+              <tr key={`${p.product_id ?? p.name}-${i}`}>
+                <td>
+                  {p.product_id ? (
+                    <Link href={`/admin/products/${p.product_id}`} className="hover:underline">
+                      <span className="text-muted">{p.brand}</span> {p.name}
+                    </Link>
+                  ) : (
+                    <>
+                      <span className="text-muted">{p.brand}</span> {p.name}
+                    </>
+                  )}
+                </td>
+                <td className="text-right">{p.units}</td>
+                <td className="text-right">{money(p.revenue)}</td>
+                <td className="text-right">{p.gross_profit === null ? "—" : money(p.gross_profit)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
+function SmallTable({ title, head, rows }: { title: string; head: string[]; rows: string[][] }) {
+  return (
+    <div className="overflow-x-auto">
+      <h3 className="mb-2 font-semibold">{title}</h3>
+      {rows.length === 0 ? (
+        <p className="text-sm text-muted">Продаж нет.</p>
+      ) : (
+        <table className="table-base">
+          <thead>
+            <tr>
+              {head.map((h, i) => (
+                <th key={h} className={i ? "text-right" : ""}>
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r[0]}>
+                {r.map((c, i) => (
+                  <td key={i} className={i ? "text-right" : ""}>
+                    {c}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
   );
 }

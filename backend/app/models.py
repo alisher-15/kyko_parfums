@@ -969,6 +969,16 @@ promotion_brands = Table(
     Column("brand_id", ForeignKey("brands.id", ondelete="CASCADE"), primary_key=True, index=True),
 )
 
+# A section covers the products of its whole subtree (services/promotions.covers).
+promotion_categories = Table(
+    "promotion_categories",
+    Base.metadata,
+    Column("promotion_id", ForeignKey("promotions.id", ondelete="CASCADE"), primary_key=True),
+    Column(
+        "category_id", ForeignKey("categories.id", ondelete="CASCADE"), primary_key=True, index=True
+    ),
+)
+
 promotion_products = Table(
     "promotion_products",
     Base.metadata,
@@ -983,7 +993,8 @@ class Promotion(TimestampMixin, Base):
     """A promotion: a banner on the home page and, optionally, a discount off the retail price.
 
     It runs from starts_on to ends_on inclusive, in the shop's time zone (settings.timezone), and
-    covers the whole catalog or the brands and products listed. See services/promotions.py.
+    covers the whole catalog or the brands, catalog sections (with their subtrees) and products
+    listed. See services/promotions.py.
     """
 
     __tablename__ = "promotions"
@@ -1017,6 +1028,9 @@ class Promotion(TimestampMixin, Base):
     brands: Mapped[list[Brand]] = relationship(secondary=promotion_brands, order_by="Brand.name")
     products: Mapped[list[Product]] = relationship(
         secondary=promotion_products, order_by="Product.name"
+    )
+    categories: Mapped[list[Category]] = relationship(
+        secondary=promotion_categories, order_by="Category.name"
     )
 
 

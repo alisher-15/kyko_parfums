@@ -37,7 +37,7 @@ def test_admin_manages_promotions(client, auth, catalog, today):
         "/api/admin/promotions", json={"title": "Скидка", "discount_percent": 10}, headers=h
     )
     assert r.status_code == 422
-    assert "весь каталог, бренды или товары" in r.text
+    assert "весь каталог, бренды, разделы или товары" in r.text
     r = client.post(
         "/api/admin/promotions",
         json={

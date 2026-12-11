@@ -2,9 +2,9 @@ import { router } from "expo-router";
 import { useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { AdminScreen, Block, KV } from "@/components/admin/kit";
-import { Chip, ErrorState, Loader, Muted, Txt } from "@/components/ui";
-import type { Analytics, SearchStat } from "@/lib/admin-types";
-import { dayMonth, plural } from "@/lib/format";
+import { Button, Chip, ErrorState, Loader, Muted, Txt } from "@/components/ui";
+import type { Analytics, SalesProduct, SalesReport, SearchStat } from "@/lib/admin-types";
+import { PAYMENT_LABELS, dayMonth, plural, tenge } from "@/lib/format";
 import { useApi } from "@/lib/queries";
 import { colors, fonts, radius } from "@/theme";
 
@@ -41,7 +41,9 @@ export default function AnalyticsScreen() {
 
 function Report() {
   const [days, setDays] = useState<number>(30);
-  const report = useApi<Analytics>("/admin/analytics", { days });
+  const report = useApi<Analytics>("/admin/analytics", { days }, { keepPrevious: true });
+  // Another period keeps the figures on screen until its own arrive (no jump back to the top).
+  const sales = useApi<SalesReport>("/admin/analytics/sales", { days }, { keepPrevious: true });
   const d = report.data;
 
   return (
@@ -50,7 +52,7 @@ function Report() {
       refreshControl={
         <RefreshControl
           refreshing={report.isRefetching}
-          onRefresh={() => void report.refetch()}
+          onRefresh={() => void Promise.all([report.refetch(), sales.refetch()])}
           tintColor={colors.gold}
         />
       }
@@ -65,6 +67,11 @@ function Report() {
           />
         ))}
       </View>
+
+      {sales.error && !sales.data && (
+        <Muted style={{ color: colors.danger }}>Продажи: {sales.error.message}</Muted>
+      )}
+      {sales.data && <Sales report={sales.data} />}
 
       {report.error && !d ? (
         <ErrorState message={report.error.message} onRetry={() => void report.refetch()} />
@@ -167,7 +174,8 @@ function Report() {
             title="Искали, но не нашли"
             rows={d.not_found}
             empty="Всё, что искали, нашлось."
-            hint="Нет в каталоге или названо иначе: что закупить или как ещё назвать товар."
+            hint="Нет в каталоге или названо иначе: что закупить или как ещё назвать товар. Нажмите запрос — он откроется в товарах."
+            missing
           />
         </>
       )}
@@ -213,16 +221,19 @@ function Bars({ daily }: { daily: Analytics["daily"] }) {
   );
 }
 
+/** `missing`: a row opens the admin's product search, «Завести товар» a new product so named. */
 function Searches({
   title,
   rows,
   empty,
   hint,
+  missing = false,
 }: {
   title: string;
   rows: SearchStat[];
   empty: string;
   hint?: string;
+  missing?: boolean;
 }) {
   return (
     <Block title={title}>
@@ -230,12 +241,147 @@ function Searches({
       {rows.length === 0 ? (
         <Muted>{empty}</Muted>
       ) : (
-        rows.map((s) => (
+        rows.map((s) =>
+          missing ? (
+            <View key={s.query} style={styles.missing}>
+              <Pressable
+                accessibilityRole="link"
+                accessibilityHint="Найти среди товаров"
+                onPress={() => router.push({ pathname: "/admin/products", params: { q: s.query } })}
+                style={{ flex: 1, gap: 2 }}
+              >
+                <Txt style={{ fontFamily: fonts.sansSemi }}>{s.query}</Txt>
+                <Muted style={{ fontSize: 12 }}>
+                  {s.searches} раз · {s.devices} чел. · нашлось {s.results}
+                </Muted>
+              </Pressable>
+              <Button
+                small
+                kind="outline"
+                title="Завести товар"
+                accessibilityLabel={`Завести товар ${s.query}`}
+                onPress={() =>
+                  router.push({
+                    pathname: "/admin/products/[id]",
+                    params: { id: "new", name: s.query },
+                  })
+                }
+              />
+            </View>
+          ) : (
+            <KV
+              key={s.query}
+              label={s.query}
+              value={`${s.searches} раз · ${s.devices} чел. · нашлось ${s.results}`}
+            />
+          ),
+        )
+      )}
+    </Block>
+  );
+}
+
+const CHANNELS: Record<"site" | "app" | "store", string> = {
+  site: "Сайт",
+  app: "Приложение",
+  store: "Магазин",
+};
+
+/**
+ * «Продажи», as on the website: orders placed in the period, not cancelled, net of returns (GET
+ * /admin/analytics/sales). The margin counts only the units whose cost is known.
+ */
+function Sales({ report: r }: { report: SalesReport }) {
+  const margin = r.costed_revenue
+    ? Math.round((r.gross_profit / r.costed_revenue) * 1000) / 10
+    : null;
+  return (
+    <>
+      <Txt style={styles.section}>Продажи</Txt>
+      <Muted style={{ fontSize: 13 }}>
+        Все заказы и продажи в магазине за период, кроме отменённых, за вычетом возвратов, — и
+        выданные, и ещё не выданные. Поэтому выручка здесь больше, чем в «Обзоре», где считаются
+        только выданные заказы.
+      </Muted>
+      <View style={styles.grid}>
+        <MoneyTile label="Выручка · все заказы" value={tenge(r.revenue)} />
+        <MoneyTile label="Заказов" value={r.orders.toLocaleString("ru-RU")} />
+        <MoneyTile label="Средний чек" value={tenge(r.average_check)} />
+        <MoneyTile
+          label="Валовая прибыль"
+          value={tenge(r.gross_profit)}
+          hint={margin === null ? "Себестоимость не указана" : `Маржа ${margin}%`}
+        />
+      </View>
+      <SalesProducts title="Топ-20 по выручке" rows={r.top_by_revenue} />
+      <SalesProducts title="Топ-20 по прибыли" rows={r.top_by_profit} />
+      <Block title="Бренды">
+        {r.by_brand.length === 0 ? (
+          <Muted>Продаж нет.</Muted>
+        ) : (
+          r.by_brand.map((b) => (
+            <KV key={b.brand} label={`${b.brand} · ${b.units} шт.`} value={tenge(b.revenue)} />
+          ))
+        )}
+      </Block>
+      <Block title="Оплата и каналы">
+        {r.by_payment.map((p) => (
           <KV
-            key={s.query}
-            label={s.query}
-            value={`${s.searches} раз · ${s.devices} чел. · нашлось ${s.results}`}
+            key={p.method ?? "none"}
+            label={`${p.method ? PAYMENT_LABELS[p.method] : "Не указано"} · ${p.orders} зак.`}
+            value={tenge(p.revenue)}
           />
+        ))}
+        {r.by_channel.map((c) => (
+          <KV
+            key={c.channel}
+            label={`${CHANNELS[c.channel]} · ${c.orders} зак.`}
+            value={tenge(c.revenue)}
+          />
+        ))}
+        {r.by_payment.length === 0 && r.by_channel.length === 0 && <Muted>Продаж нет.</Muted>}
+      </Block>
+    </>
+  );
+}
+
+function MoneyTile({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  return (
+    <View style={styles.tile}>
+      <Muted style={styles.tileLabel}>{label}</Muted>
+      <Txt style={styles.tileValue} numberOfLines={1} adjustsFontSizeToFit>
+        {value}
+      </Txt>
+      {hint && <Muted style={{ fontSize: 11 }}>{hint}</Muted>}
+    </View>
+  );
+}
+
+function SalesProducts({ title, rows }: { title: string; rows: SalesProduct[] }) {
+  return (
+    <Block title={title}>
+      {rows.length === 0 ? (
+        <Muted>Продаж нет.</Muted>
+      ) : (
+        rows.map((p, i) => (
+          <Pressable
+            key={`${p.product_id ?? p.name}-${i}`}
+            accessibilityRole={p.product_id ? "link" : undefined}
+            disabled={!p.product_id}
+            onPress={() =>
+              p.product_id &&
+              router.push({ pathname: "/admin/products/[id]", params: { id: p.product_id } })
+            }
+            style={styles.row}
+          >
+            <Txt numberOfLines={2} style={{ fontFamily: fonts.sansSemi }}>
+              <Txt style={{ color: colors.muted }}>{p.brand}</Txt> {p.name}
+            </Txt>
+            <Muted style={{ fontSize: 12 }}>
+              {p.units} шт. · {tenge(p.revenue)}
+              {p.gross_profit === null ? "" : ` · прибыль ${tenge(p.gross_profit)}`}
+            </Muted>
+          </Pressable>
         ))
       )}
     </Block>
@@ -274,4 +420,6 @@ const styles = StyleSheet.create({
   barEmpty: { height: 2, backgroundColor: colors.line, opacity: 1 },
   barLabels: { flexDirection: "row", justifyContent: "space-between" },
   row: { gap: 2, paddingVertical: 4 },
+  section: { fontFamily: fonts.serif, fontSize: 24, color: colors.ink },
+  missing: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 4 },
 });

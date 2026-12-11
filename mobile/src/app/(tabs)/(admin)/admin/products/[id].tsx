@@ -35,7 +35,11 @@ import { colors, fonts } from "@/theme";
 const TYPES = ["EDP", "EDT", "Parfum", "Extrait", "EDC"];
 
 export default function ProductAdminScreen() {
-  const { id, like } = useLocalSearchParams<{ id: string; like?: string }>();
+  const { id, like, name } = useLocalSearchParams<{
+    id: string;
+    like?: string;
+    name?: string;
+  }>();
   const isNew = id === "new";
   return (
     <AdminScreen title={isNew ? (like ? "Похожий товар" : "Новый товар") : "Товар"} area={null}>
@@ -47,6 +51,7 @@ export default function ProductAdminScreen() {
           <NewProduct
             like={like && /^\d+$/.test(like) ? Number(like) : null}
             badLike={like && !/^\d+$/.test(like) ? like : null}
+            name={name?.trim().slice(0, 255) || undefined}
           />
         ) : (
           <EditProduct id={Number(id)} />
@@ -113,7 +118,16 @@ function useLeaveGuard(dirty: boolean) {
   });
 }
 
-function NewProduct({ like, badLike }: { like: number | null; badLike: string | null }) {
+/** `name`: the form starts with it («Завести товар» from «Искали, но не нашли»). */
+function NewProduct({
+  like,
+  badLike,
+  name,
+}: {
+  like: number | null;
+  badLike: string | null;
+  name?: string;
+}) {
   const refresh = useRefreshProducts();
   // «Создать похожий»: the form starts with that product's brand, section and description.
   const source = useApi<AdminProduct>(like ? `/admin/products/${like}` : null);
@@ -142,7 +156,11 @@ function NewProduct({ like, badLike }: { like: number | null; badLike: string | 
         </Notice>
       )}
       <ProductForm
-        initial={source.data ? likeFields(source.data) : undefined}
+        initial={
+          source.data || name
+            ? { ...(source.data ? likeFields(source.data) : {}), ...(name ? { name } : {}) }
+            : undefined
+        }
         onDirtyChange={setDirty}
         onSaved={(p) => {
           void refresh();

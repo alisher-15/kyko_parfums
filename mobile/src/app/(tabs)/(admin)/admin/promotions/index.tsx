@@ -1,9 +1,12 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { router } from "expo-router";
-import { FlatList, Pressable, RefreshControl, StyleSheet, View } from "react-native";
-import { AdminScreen, Pill } from "@/components/admin/kit";
-import { Button, EmptyState, ErrorState, Loader, Muted, Txt } from "@/components/ui";
-import type { PromotionBrief, PromotionStatus } from "@/lib/admin-types";
+import { useState } from "react";
+import { FlatList, Pressable, RefreshControl, StyleSheet, Switch, View } from "react-native";
+import { AdminScreen, Pill, confirm } from "@/components/admin/kit";
+import { Button, EmptyState, ErrorState, Loader, Muted, Notice, Txt } from "@/components/ui";
+import type { Promotion, PromotionBrief, PromotionStatus } from "@/lib/admin-types";
+import { api, errorText } from "@/lib/api";
 import { assetUrl } from "@/lib/config";
 import { PROMOTION_STATUS_LABELS, percentOff, plural, shortDate } from "@/lib/format";
 import { useApi } from "@/lib/queries";
@@ -24,11 +27,22 @@ function promotionDates(p: Pick<PromotionBrief, "starts_on" | "ends_on">): strin
   return "без срока";
 }
 
+/** Every part of what it covers, as the site's list says it («2 бренда, 1 раздел»). */
 function scopeText(p: PromotionBrief): string {
   if (p.all_products) return "весь каталог";
-  if (p.brands_count)
-    return `${p.brands_count} ${plural(p.brands_count, "бренд", "бренда", "брендов")}`;
-  return `${p.products_count} ${plural(p.products_count, "товар", "товара", "товаров")}`;
+  const parts = [];
+  if (p.brands_count) {
+    parts.push(`${p.brands_count} ${plural(p.brands_count, "бренд", "бренда", "брендов")}`);
+  }
+  if (p.categories_count) {
+    parts.push(
+      `${p.categories_count} ${plural(p.categories_count, "раздел", "раздела", "разделов")}`,
+    );
+  }
+  if (p.products_count) {
+    parts.push(`${p.products_count} ${plural(p.products_count, "товар", "товара", "товаров")}`);
+  }
+  return parts.join(", ") || "0 товаров";
 }
 
 export default function PromotionsScreen() {
@@ -41,6 +55,56 @@ export default function PromotionsScreen() {
 
 function Promotions() {
   const list = useApi<PromotionBrief[]>("/admin/promotions");
+  const queryClient = useQueryClient();
+  const [busy, setBusy] = useState<number | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  // A switch moved and not answered yet stays where the finger put it (no flicker back).
+  const [moving, setMoving] = useState<Record<number, boolean>>({});
+
+  // The home page's banners and every price a promotion touches change with it.
+  const refresh = () =>
+    queryClient.invalidateQueries({
+      predicate: (q) =>
+        typeof q.queryKey[0] === "string" && !q.queryKey[0].startsWith("/admin/orders"),
+    });
+  const run = async (id: number, action: () => Promise<void>) => {
+    setBusy(id);
+    setMsg(null);
+    try {
+      await action();
+    } catch (e) {
+      setMsg(errorText(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+  const toggle = async (p: PromotionBrief, on: boolean) => {
+    // A discount switched on changes prices for buyers at once: ask first. Off is one tap.
+    if (
+      on &&
+      p.discount_percent !== null &&
+      !(await confirm(
+        `Включить акцию ${percentOff(p.discount_percent)}?`,
+        `«${p.title}»: ${percentOff(p.discount_percent)} — ${scopeText(p)}. Цены на сайте, в приложении и на кассе изменятся сразу (в дни акции).`,
+        "Включить",
+      ))
+    ) {
+      return;
+    }
+    setMoving((m) => ({ ...m, [p.id]: on }));
+    await run(p.id, async () => {
+      await api(`/admin/promotions/${p.id}`, { method: "PATCH", body: { is_active: on } });
+      await refresh();
+    });
+    setMoving(({ [p.id]: _, ...rest }) => rest);
+  };
+  const duplicate = (p: PromotionBrief) =>
+    run(p.id, async () => {
+      const copy = await api<Promotion>(`/admin/promotions/${p.id}/duplicate`, { method: "POST" });
+      await refresh();
+      router.push({ pathname: "/admin/promotions/[id]", params: { id: copy.id } });
+    });
+
   if (list.error && !list.data)
     return <ErrorState message={list.error.message} onRetry={() => void list.refetch()} />;
   if (!list.data) return <Loader />;
@@ -80,8 +144,10 @@ function Promotions() {
           </View>
           <Muted style={{ fontSize: 13 }}>
             Баннер на главной и, если указан процент, скидка от розничной цены на весь каталог,
-            бренды или отдельные товары.
+            бренды, разделы или отдельные товары. «Дублировать» создаёт выключенную акцию с теми же
+            условиями — поправьте даты и включите.
           </Muted>
+          {msg && <Notice tone="error">{msg}</Notice>}
         </View>
       }
       ListEmptyComponent={
@@ -117,8 +183,27 @@ function Promotions() {
                 : "только баннер · "}
               {scopeText(p)} · {promotionDates(p)}
             </Muted>
-            <Pill label={PROMOTION_STATUS_LABELS[p.status]} tone={STATUS_TONES[p.status]} />
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <Pill label={PROMOTION_STATUS_LABELS[p.status]} tone={STATUS_TONES[p.status]} />
+              <Button
+                small
+                kind="outline"
+                title="Дублировать"
+                accessibilityLabel={`Дублировать акцию ${p.title}`}
+                disabled={busy === p.id}
+                onPress={() => void duplicate(p)}
+              />
+            </View>
           </View>
+          <Switch
+            testID={`promotion-switch-${p.id}`}
+            value={moving[p.id] ?? p.is_active}
+            disabled={busy === p.id}
+            onValueChange={(on) => void toggle(p, on)}
+            trackColor={{ true: colors.gold, false: colors.line }}
+            thumbColor={colors.white}
+            accessibilityLabel={`Включена: ${p.title}`}
+          />
         </Pressable>
       )}
     />

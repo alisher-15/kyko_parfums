@@ -2,7 +2,8 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { useQueryClient } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from "react-native";
+import { Linking, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from "react-native";
+import { DatePicker } from "@/components/admin/date-picker";
 import {
   AdminScreen,
   Block,
@@ -15,7 +16,14 @@ import {
 import { ScanField, useScanCamera, type ScanResult } from "@/components/admin/scan";
 import { ProductImage, QuantityStepper } from "@/components/product";
 import { Button, Chip, Field, KeyboardAvoid, Muted, Notice, Txt } from "@/components/ui";
-import type { AdminOrder, AdminUser, StoreQuote, VariantSearchItem } from "@/lib/admin-types";
+import type {
+  AdminOrder,
+  AdminUser,
+  ShiftSummary,
+  StoreQuote,
+  StoreSummary,
+  VariantSearchItem,
+} from "@/lib/admin-types";
 import { ApiError, api, errorText, newNonce, requestKey } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import {
@@ -26,8 +34,10 @@ import {
   itemLabel,
   tenge,
 } from "@/lib/format";
+import { customerChat, phoneDigits, receiptMessage } from "@/lib/order-messages";
 import { useApi } from "@/lib/queries";
 import { prefs } from "@/lib/storage";
+import { changeDue } from "@/lib/till";
 import type { Page, PaymentMethod, PriceTier } from "@/lib/types";
 import { colors, fonts, radius } from "@/theme";
 
@@ -77,6 +87,11 @@ function Pos() {
   const nonce = useRef<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<AdminOrder | null>(null);
+  // Cash: what the buyer handed over, for the change (worked out here, not sent).
+  const [received, setReceived] = useState("");
+  // «Покупатель и скидка» folded under «Ещё»: opens by itself while anything in it is filled.
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [shiftOpen, setShiftOpen] = useState(false);
   const [results, setResults] = useState<VariantSearchItem[]>([]);
   const [costOn, setCostOn] = useState(false);
   const showCost = owner && costOn;
@@ -216,6 +231,8 @@ function Pos() {
     setCustomerName("");
     setCustomerPhone("");
     setPayment("cash");
+    setReceived("");
+    setMoreOpen(false);
     setComment("");
     setDiscountAll("");
     setError(null);
@@ -260,6 +277,16 @@ function Pos() {
   const costedCost = costed.reduce((s, l) => s + (l.cost_price ?? 0) * l.quantity, 0);
   const costedTotal = costed.reduce((s, l) => s + l.line_total, 0);
   const uncosted = (quote?.lines.length ?? 0) - costed.length;
+  const filled =
+    customer !== null ||
+    customerName.trim() !== "" ||
+    customerPhone.trim() !== "" ||
+    discountAll.trim() !== "" ||
+    comment.trim() !== "";
+  const more = moreOpen || filled;
+  const change =
+    payment === "cash" && lines.length > 0 ? changeDue(quote?.total ?? 0, received) : null;
+  const doneDigits = done ? phoneDigits(done.contact_phone) : null;
 
   return (
     <KeyboardAvoid>
@@ -275,15 +302,28 @@ function Pos() {
                 {done.payment_method ? ` · ${PAYMENT_LABELS[done.payment_method]}` : ""}. Остатки
                 списаны.
               </Txt>
-              <Button
-                small
-                kind="outline"
-                title="Открыть продажу"
-                style={{ alignSelf: "flex-start" }}
-                onPress={() =>
-                  router.push({ pathname: "/admin/orders/[id]", params: { id: done.id } })
-                }
-              />
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                {doneDigits && (
+                  <Button
+                    small
+                    icon="logo-whatsapp"
+                    title="Отправить чек в WhatsApp"
+                    style={{ backgroundColor: "#0f7b3f" }}
+                    testID="pos-whatsapp-receipt"
+                    onPress={() =>
+                      void Linking.openURL(customerChat(doneDigits, receiptMessage(done)))
+                    }
+                  />
+                )}
+                <Button
+                  small
+                  kind="outline"
+                  title="Открыть продажу"
+                  onPress={() =>
+                    router.push({ pathname: "/admin/orders/[id]", params: { id: done.id } })
+                  }
+                />
+              </View>
             </View>
           </Notice>
         )}
@@ -458,23 +498,6 @@ function Pos() {
           )}
         </Block>
 
-        <CustomerPicker customer={customer} onChange={setCustomer} />
-        {!customer && (
-          <Block>
-            <Field
-              label="Имя покупателя (необязательно)"
-              value={customerName}
-              onChangeText={setCustomerName}
-            />
-            <Field
-              label="Телефон (необязательно)"
-              value={customerPhone}
-              onChangeText={(t) => setCustomerPhone(formatPhone(t))}
-              keyboardType="phone-pad"
-            />
-          </Block>
-        )}
-
         <Block>
           <Txt style={styles.label}>Цена</Txt>
           <View style={styles.chips}>
@@ -505,26 +528,68 @@ function Pos() {
               />
             ))}
           </View>
-          <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end" }}>
-            <Field
-              label={`Скидка на весь чек (до ${maxDiscount}%)`}
-              value={discountAll}
-              onChangeText={(t) => setDiscountAll(t.replace(/[^\d.,]/g, ""))}
-              keyboardType="decimal-pad"
-              placeholder="0"
-              style={{ flex: 1 }}
-            />
-            <Button
-              small
-              kind="outline"
-              title="Применить"
-              disabled={lines.length === 0}
-              style={{ minHeight: 48 }}
-              onPress={() => commit(linesRef.current.map((l) => ({ ...l, discount: discountAll })))}
-            />
-          </View>
-          <Field label="Комментарий" value={comment} onChangeText={setComment} />
         </Block>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: more }}
+          disabled={filled}
+          onPress={() => setMoreOpen(!moreOpen)}
+          style={styles.more}
+          testID="pos-more"
+        >
+          <Txt style={{ fontFamily: fonts.sansSemi, fontSize: 14 }}>
+            Ещё: покупатель и скидка
+            {filled ? <Txt style={{ color: colors.gold }}> · заполнено</Txt> : null}
+          </Txt>
+          {!filled && (
+            <Ionicons name={more ? "chevron-up" : "chevron-down"} size={18} color={colors.muted} />
+          )}
+        </Pressable>
+        {more && (
+          <>
+            <CustomerPicker customer={customer} onChange={setCustomer} />
+            <Block>
+              {!customer && (
+                <>
+                  <Field
+                    label="Имя покупателя (необязательно)"
+                    value={customerName}
+                    onChangeText={setCustomerName}
+                  />
+                  <Field
+                    label="Телефон (необязательно)"
+                    hint="Чтобы отправить чек в WhatsApp после продажи"
+                    value={customerPhone}
+                    onChangeText={(t) => setCustomerPhone(formatPhone(t))}
+                    keyboardType="phone-pad"
+                  />
+                </>
+              )}
+              <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end" }}>
+                <Field
+                  label={`Скидка на весь чек (до ${maxDiscount}%)`}
+                  value={discountAll}
+                  onChangeText={(t) => setDiscountAll(t.replace(/[^\d.,]/g, ""))}
+                  keyboardType="decimal-pad"
+                  placeholder="0"
+                  style={{ flex: 1 }}
+                />
+                <Button
+                  small
+                  kind="outline"
+                  title="Применить"
+                  disabled={lines.length === 0}
+                  style={{ minHeight: 48 }}
+                  onPress={() =>
+                    commit(linesRef.current.map((l) => ({ ...l, discount: discountAll })))
+                  }
+                />
+              </View>
+              <Field label="Комментарий" value={comment} onChangeText={setComment} />
+            </Block>
+          </>
+        )}
 
         <Block style={fresh || lines.length === 0 ? undefined : { opacity: 0.6 }}>
           <KV label="По прайсу" value={tenge(quote?.subtotal ?? 0)} />
@@ -540,10 +605,54 @@ function Pos() {
           {quote && quote.errors.length > 0 && lines.length > 0 && (
             <Notice tone="error">{quote.errors.join("\n")}</Notice>
           )}
+          {payment === "cash" && lines.length > 0 && (
+            <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 10 }}>
+              <Field
+                label="Получено наличными"
+                value={received}
+                onChangeText={(t) => setReceived(t.replace(/[^\d\s.,]/g, ""))}
+                keyboardType="decimal-pad"
+                placeholder={String(quote?.total ?? "")}
+                style={{ flex: 1 }}
+                testID="pos-received"
+              />
+              {change && (
+                <Txt
+                  style={{
+                    fontFamily: fonts.sansBold,
+                    fontSize: 16,
+                    paddingBottom: 12,
+                    color: "short" in change ? colors.danger : colors.ink,
+                  }}
+                  testID="pos-change"
+                >
+                  {"short" in change
+                    ? `Не хватает ${tenge(change.short)}`
+                    : `Сдача ${tenge(change.change)}`}
+                </Txt>
+              )}
+            </View>
+          )}
           <Muted style={{ fontSize: 12, textAlign: "center" }}>
             Остатки спишутся сразу. Фискальный чек пробейте на кассе.
           </Muted>
         </Block>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: shiftOpen }}
+          onPress={() => setShiftOpen(!shiftOpen)}
+          style={styles.more}
+          testID="pos-shift"
+        >
+          <Txt style={{ fontFamily: fonts.sansSemi, fontSize: 14 }}>Итоги смены</Txt>
+          <Ionicons
+            name={shiftOpen ? "chevron-up" : "chevron-down"}
+            size={18}
+            color={colors.muted}
+          />
+        </Pressable>
+        {shiftOpen && <Shift owner={owner} />}
       </ScrollView>
       {/* Pinned at the bottom: the sum to pay and «Провести» stay in sight however long the
           receipt, beside the camera. */}
@@ -592,6 +701,67 @@ function Pos() {
         </View>
       </View>
     </KeyboardAvoid>
+  );
+}
+
+/** «Итоги смены»: a day's store sales and the refunds given that day (site orders' too: a parcel
+ * brought back is paid from the drawer) by payment method; the owner also sees everyone's. */
+function Shift({ owner }: { owner: boolean }) {
+  const [day, setDay] = useState("");
+  const summary = useApi<StoreSummary>(
+    "/admin/store/summary",
+    { date: day || undefined },
+    { keepPrevious: true },
+  );
+  const d = summary.data;
+  return (
+    <Block title="Итоги смены">
+      <DatePicker label="День" value={day || d?.date || ""} onChange={setDay} clearable={false} />
+      {summary.error && <Notice tone="error">{summary.error.message}</Notice>}
+      {d && (
+        <>
+          <ShiftLines title={owner ? "Мои продажи" : "Ваши продажи"} summary={d.mine} />
+          {d.everyone && <ShiftLines title="Все кассиры" summary={d.everyone} />}
+        </>
+      )}
+      <Button
+        small
+        kind="ghost"
+        title="Обновить"
+        style={{ alignSelf: "flex-start", paddingHorizontal: 0 }}
+        onPress={() => void summary.refetch()}
+      />
+    </Block>
+  );
+}
+
+function ShiftLines({ title, summary }: { title: string; summary: ShiftSummary }) {
+  return (
+    <View style={{ gap: 4 }}>
+      <Txt style={{ fontFamily: fonts.sansSemi }}>
+        {title} · {summary.sales} прод.
+      </Txt>
+      {summary.by_payment.length === 0 ? (
+        <Muted style={{ fontSize: 13 }}>Продаж и возвратов нет</Muted>
+      ) : (
+        <>
+          {summary.by_payment.map((p) => (
+            <KV
+              key={p.method ?? "none"}
+              label={`${p.method ? PAYMENT_LABELS[p.method] : "Не указано"}${p.refunds_total ? ` · возвраты −${tenge(p.refunds_total)}` : ""}`}
+              value={tenge(p.net_total)}
+            />
+          ))}
+          <KV label="Всего" value={tenge(summary.net_total)} strong />
+          {(summary.online_refunds_total ?? 0) > 0 && (
+            <Muted style={{ fontSize: 12 }}>
+              В возвратах — {tenge(summary.online_refunds_total ?? 0)} по заказам с сайта и из
+              приложения ({summary.online_refunds} шт.)
+            </Muted>
+          )}
+        </>
+      )}
+    </View>
   );
 }
 
@@ -655,6 +825,17 @@ function CustomerPicker({
 }
 
 const styles = StyleSheet.create({
+  more: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: radius.lg,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
   switchRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   line: {
     gap: 10,

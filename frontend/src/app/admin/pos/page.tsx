@@ -11,8 +11,10 @@ import { ApiError, api, newNonce, requestKey } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { readPosDraft, writePosDraft } from "@/lib/pos-draft";
 import { PAYMENT_LABELS, ROLE_LABELS, TIER_LABELS, formatPhone, money, itemLabel } from "@/lib/format";
+import { customerChat, phoneDigits, receiptMessage } from "@/lib/order-messages";
 import { hasCyrillic, fromRussianLayout } from "@/lib/scan-code";
 import { scanFeedback, unlockAudio } from "@/lib/scan-feedback";
+import { useApi } from "@/lib/use-api";
 import { useMedia } from "@/lib/use-media";
 import { useScannerCapture } from "@/lib/use-scanner-capture";
 import type {
@@ -21,7 +23,9 @@ import type {
   Page,
   PaymentMethod,
   PriceTier,
+  ShiftSummary,
   StoreQuote,
+  StoreSummary,
   VariantSearchItem,
 } from "@/lib/types";
 
@@ -124,6 +128,9 @@ export default function PosPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<AdminOrder | null>(null);
+  // Cash: what the buyer handed over, to show the change (nothing is sent to the server).
+  const [received, setReceived] = useState("");
+  const [shift, setShift] = useState(false);
   // The cost and margin are the owner's: a cashier's till gets no cost from the API either.
   const owner = useAuth().user?.role === "admin";
   const showCost = useSyncExternalStore(subscribeShowCost, readShowCost, () => false) && owner;
@@ -275,6 +282,7 @@ export default function PosPage() {
     setCustomerName("");
     setCustomerPhone("");
     setPayment("cash");
+    setReceived("");
     setComment("");
     setError(null);
     focusSearch();
@@ -314,7 +322,15 @@ export default function PosPage() {
 
   return (
     <>
-      <AdminHeader title="Касса" />
+      <AdminHeader
+        title="Касса"
+        actions={
+          <button type="button" className="btn btn-outline btn-sm" onClick={() => setShift(!shift)}>
+            {shift ? "Скрыть итоги смены" : "Итоги смены"}
+          </button>
+        }
+      />
+      {shift && <ShiftPanel owner={owner} />}
       {done && (
         <div className="mb-4">
           <SuccessBox>
@@ -324,9 +340,21 @@ export default function PosPage() {
                 {done.payment_method ? ` · ${PAYMENT_LABELS[done.payment_method]}` : ""}. Остатки
                 списаны.
               </span>
-              <Link href={`/admin/orders/${done.id}`} className="font-semibold underline">
-                Открыть продажу
-              </Link>
+              <span className="flex flex-wrap items-center gap-3">
+                {phoneDigits(done.contact_phone) && (
+                  <a
+                    href={customerChat(phoneDigits(done.contact_phone)!, receiptMessage(done))}
+                    target="_blank"
+                    rel="noopener"
+                    className="btn btn-sm bg-[#0f7b3f] text-white hover:bg-[#0b6532]"
+                  >
+                    Отправить чек в WhatsApp
+                  </a>
+                )}
+                <Link href={`/admin/orders/${done.id}`} className="font-semibold underline">
+                  Открыть продажу
+                </Link>
+              </span>
             </div>
           </SuccessBox>
         </div>
@@ -537,6 +565,9 @@ export default function PosPage() {
               <span>К оплате</span>
               <span>{money(quote?.total ?? 0)}</span>
             </div>
+            {payment === "cash" && lines.length > 0 && (
+              <CashChange total={quote?.total ?? 0} received={received} onReceived={setReceived} />
+            )}
             {showCost && costed.length > 0 && (
               <div className="mt-2 text-right text-xs text-muted">
                 Себестоимость {money(costedCost)} · {marginText(costedTotal, costedCost)}
@@ -570,6 +601,123 @@ export default function PosPage() {
         </aside>
       </div>
     </>
+  );
+}
+
+/** Cash: «Получено» → «Сдача», worked out here only (the sale records the total). */
+function CashChange({
+  total,
+  received,
+  onReceived,
+}: {
+  total: number;
+  received: string;
+  onReceived: (v: string) => void;
+}) {
+  const got = Number(received.replace(/\s/g, "").replace(",", "."));
+  const known = received.trim() !== "" && Number.isFinite(got);
+  return (
+    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm">
+      <label className="flex items-center gap-2">
+        <span className="text-muted">Получено</span>
+        <input
+          className="input w-32 py-1"
+          inputMode="decimal"
+          aria-label="Получено наличными"
+          value={received}
+          onChange={(e) => onReceived(e.target.value)}
+        />
+      </label>
+      {known && (
+        <span className={`font-semibold ${got < total ? "text-red-600" : ""}`}>
+          {got < total ? `Не хватает ${money(total - got)}` : `Сдача ${money(got - total)}`}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** «Итоги смены»: the day's store sales and the refunds given that day (site orders' too: a
+ * parcel brought back is paid from the drawer) by payment method; the owner also sees
+ * everyone's (GET /admin/store/summary). */
+function ShiftPanel({ owner }: { owner: boolean }) {
+  const [day, setDay] = useState("");
+  const { data, error, reload } = useApi<StoreSummary>("/admin/store/summary", {
+    query: { date: day || undefined },
+  });
+  return (
+    <div className="card mb-4 space-y-4 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-serif text-2xl font-semibold">Итоги смены</h2>
+        <div className="flex items-center gap-2">
+          <input
+            type="date"
+            className="input w-auto py-1"
+            aria-label="День"
+            value={day || data?.date || ""}
+            onChange={(e) => setDay(e.target.value)}
+          />
+          <button type="button" className="btn btn-outline btn-sm" onClick={reload}>
+            Обновить
+          </button>
+        </div>
+      </div>
+      {error && <ErrorBox>{error.message}</ErrorBox>}
+      {data && (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <ShiftTable title={owner ? "Мои продажи" : "Ваши продажи"} summary={data.mine} />
+          {data.everyone && <ShiftTable title="Все кассиры" summary={data.everyone} />}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ShiftTable({ title, summary }: { title: string; summary: ShiftSummary }) {
+  return (
+    <div>
+      <div className="mb-2 font-semibold">
+        {title} · {summary.sales} прод.
+      </div>
+      {summary.by_payment.length === 0 ? (
+        <p className="text-sm text-muted">Продаж и возвратов нет</p>
+      ) : (
+        <table className="table-base">
+          <thead>
+            <tr>
+              <th>Оплата</th>
+              <th className="text-right">Продажи</th>
+              <th className="text-right">Возвраты</th>
+              <th className="text-right">Итого</th>
+            </tr>
+          </thead>
+          <tbody>
+            {summary.by_payment.map((p) => (
+              <tr key={p.method ?? "none"}>
+                <td>{p.method ? PAYMENT_LABELS[p.method] : "Не указано"}</td>
+                <td className="text-right">{money(p.sales_total)}</td>
+                <td className="text-right text-red-600">{p.refunds_total ? `−${money(p.refunds_total)}` : "—"}</td>
+                <td className="text-right font-semibold">{money(p.net_total)}</td>
+              </tr>
+            ))}
+            <tr>
+              <td className="font-semibold">Всего</td>
+              <td className="text-right">{money(summary.sales_total)}</td>
+              <td className="text-right text-red-600">
+                {summary.refunds_total ? `−${money(summary.refunds_total)}` : "—"}
+              </td>
+              <td className="text-right font-bold">{money(summary.net_total)}</td>
+            </tr>
+          </tbody>
+        </table>
+      )}
+      {(summary.online_refunds_total ?? 0) > 0 && (
+        <p className="mt-1 text-xs text-muted">
+          В возвратах — {money(summary.online_refunds_total ?? 0)} по заказам с сайта и из
+          приложения ({summary.online_refunds} шт.)
+        </p>
+      )}
+    </div>
   );
 }
 

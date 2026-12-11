@@ -12,6 +12,7 @@ import { api, downloadFile } from "@/lib/api";
 import { CHANNEL_LABELS, PAYMENT_LABELS, ROLE_LABELS, STATUS_LABELS, dateTime } from "@/lib/format";
 import type { AdminOrder, OrderStatus } from "@/lib/types";
 import { customerChat, orderMessages, phoneDigits } from "@/lib/order-messages";
+import { useOrdersListHref } from "@/lib/orders-list";
 import { useApi } from "@/lib/use-api";
 
 // Mirrors backend TRANSITIONS (app/services/orders.py).
@@ -35,7 +36,8 @@ export function OrderAdmin({ id }: { id: number }) {
   const [confirmCancel, setConfirmCancel] = useState(false);
   // «Доставлен» is final (the server never moves an order out of it): asked once more.
   const [confirmDeliver, setConfirmDeliver] = useState(false);
-  const [panel, setPanel] = useState<"edit" | "return" | "pick" | null>(null);
+  const [panel, setPanel] = useState<"edit" | "return" | "pick" | "contacts" | null>(null);
+  const listHref = useOrdersListHref();
 
   if (error) return <ErrorBox>{error.message}</ErrorBox>;
   if (!order) return <Spinner />;
@@ -84,7 +86,7 @@ export function OrderAdmin({ id }: { id: number }) {
 
   return (
     <div className="space-y-6">
-      <Link href="/admin/orders" className="text-sm text-muted hover:text-ink">
+      <Link href={listHref} className="text-sm text-muted hover:text-ink">
         ← Все заказы
       </Link>
       <AdminHeader
@@ -175,6 +177,13 @@ export function OrderAdmin({ id }: { id: number }) {
           onClose={() => setPanel(null)}
         />
       )}
+      {panel === "contacts" && (
+        <ContactsPanel
+          order={order}
+          onDone={panelDone("Данные покупателя сохранены")}
+          onClose={() => setPanel(null)}
+        />
+      )}
       {panel === "return" && (
         <ReturnPanel
           order={order}
@@ -252,6 +261,17 @@ export function OrderAdmin({ id }: { id: number }) {
           {order.channel === "online" && !order.user_email && (
             <div className="mt-2 text-xs text-muted">Без регистрации · розничные цены</div>
           )}
+          {order.status !== "cancelled" && (
+            <button
+              type="button"
+              className="btn btn-outline btn-sm mt-2"
+              onClick={() => setPanel("contacts")}
+            >
+              {!isStore && (order.status === "new" || order.status === "processing")
+                ? "Изменить имя, телефон и адрес"
+                : "Изменить имя и телефон"}
+            </button>
+          )}
           {order.user_email && (
             <>
               <div className="mt-2 text-xs text-muted">
@@ -302,6 +322,100 @@ export function OrderAdmin({ id }: { id: number }) {
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** The buyer's name, phone and (until the parcel leaves) the delivery address, as the manager
+ * fixes them; the change goes to the order's history. */
+function ContactsPanel({
+  order,
+  onDone,
+  onClose,
+}: {
+  order: AdminOrder;
+  onDone: () => void;
+  onClose: () => void;
+}) {
+  const address = order.channel === "online" && (order.status === "new" || order.status === "processing");
+  const [form, setForm] = useState({
+    contact_name: order.contact_name ?? "",
+    contact_phone: order.contact_phone ?? "",
+    delivery_city: order.delivery_city ?? "",
+    delivery_address: order.delivery_address ?? "",
+  });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const set = (key: keyof typeof form) => (e: { target: { value: string } }) =>
+    setForm({ ...form, [key]: e.target.value });
+
+  // Only what was changed goes (as in the app): a blank field stays as it was on the server.
+  const body: Record<string, string> = {};
+  const keys: (keyof typeof form)[] = address
+    ? ["contact_name", "contact_phone", "delivery_city", "delivery_address"]
+    : ["contact_name", "contact_phone"];
+  for (const k of keys) {
+    const v = form[k].trim();
+    if (v && v !== (order[k] ?? "").trim()) body[k] = v;
+  }
+
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/admin/orders/${order.id}`, { method: "PATCH", body });
+      onDone();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="card space-y-3 border-amber-300 p-4">
+      <div className="font-semibold">Данные покупателя</div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="block">
+          <span className="label">Имя</span>
+          <input className="input" value={form.contact_name} onChange={set("contact_name")} />
+        </label>
+        <label className="block">
+          <span className="label">Телефон</span>
+          <input className="input" type="tel" value={form.contact_phone} onChange={set("contact_phone")} />
+        </label>
+        {address && (
+          <>
+            <label className="block">
+              <span className="label">Город</span>
+              <input className="input" value={form.delivery_city} onChange={set("delivery_city")} />
+            </label>
+            <label className="block">
+              <span className="label">Адрес доставки</span>
+              <input className="input" value={form.delivery_address} onChange={set("delivery_address")} />
+            </label>
+          </>
+        )}
+      </div>
+      {!address && order.channel === "online" && (
+        <p className="text-xs text-muted">Заказ уже отправлен — адрес доставки не меняется.</p>
+      )}
+      <p className="text-xs text-muted">
+        Пустое поле останется как было. Изменения попадут в историю заказа.
+      </p>
+      <div className="flex gap-2">
+        <button
+          className="btn btn-primary btn-sm"
+          disabled={busy || Object.keys(body).length === 0}
+          onClick={save}
+        >
+          Сохранить
+        </button>
+        <button className="btn btn-outline btn-sm" onClick={onClose}>
+          Отмена
+        </button>
+      </div>
+      {error && <ErrorBox>{error}</ErrorBox>}
     </div>
   );
 }

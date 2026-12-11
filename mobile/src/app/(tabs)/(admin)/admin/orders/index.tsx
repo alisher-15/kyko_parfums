@@ -2,12 +2,14 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { router, useLocalSearchParams } from "expo-router";
 import { useMemo, useState } from "react";
 import { FlatList, Pressable, RefreshControl, StyleSheet, View } from "react-native";
+import { DateRangePicker } from "@/components/admin/date-picker";
 import { AdminScreen, Pill, SearchBox, Segmented } from "@/components/admin/kit";
 import { StatusBadge } from "@/components/shop";
-import { Button, EmptyState, ErrorState, Loader, Muted, Txt } from "@/components/ui";
-import type { AdminOrderBrief } from "@/lib/admin-types";
+import { Button, Chip, EmptyState, ErrorState, Loader, Muted, Txt } from "@/components/ui";
+import type { AdminOrderBrief, OrderCounts } from "@/lib/admin-types";
+import { PERIODS, isPeriod, periodDates, shopDate, type Period } from "@/lib/admin-periods";
 import { PAYMENT_LABELS, ROLE_LABELS, STATUS_LABELS, dateTime, tenge } from "@/lib/format";
-import { usePages } from "@/lib/queries";
+import { useApi, usePages } from "@/lib/queries";
 import type { OrderChannel, OrderStatus } from "@/lib/types";
 import { colors, fonts, radius } from "@/theme";
 
@@ -19,14 +21,52 @@ export default function AdminOrdersScreen() {
   );
 }
 
+type PeriodChoice = Period | "" | "custom";
+
+/**
+ * The orders list, as on the website: channel, status (with counts), a period in the shop's days,
+ * «С возвратами», and one buyer's orders (`user_id`, from «Пользователи»). The screen stays in
+ * the stack under an opened order, so Back returns to the same filters.
+ */
 function Orders() {
-  const params = useLocalSearchParams<{ status?: string; channel?: string }>();
+  const params = useLocalSearchParams<{
+    status?: string;
+    channel?: string;
+    period?: string;
+    has_returns?: string;
+    user_id?: string;
+    user?: string;
+  }>();
   const [status, setStatus] = useState<OrderStatus | "">((params.status as OrderStatus) ?? "");
   const [channel, setChannel] = useState<OrderChannel | "">((params.channel as OrderChannel) ?? "");
+  const [period, setPeriod] = useState<PeriodChoice>(isPeriod(params.period) ? params.period : "");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [returns, setReturns] = useState(params.has_returns === "true");
+  const [buyer, setBuyer] = useState<{ id: string; name: string } | null>(
+    params.user_id && /^\d+$/.test(params.user_id)
+      ? { id: params.user_id, name: params.user ?? `№ ${params.user_id}` }
+      : null,
+  );
   const [q, setQ] = useState("");
-  const orders = usePages<AdminOrderBrief>("/admin/orders", { status, channel, q });
+  const dates =
+    period === "custom"
+      ? { date_from: from || undefined, date_to: to || undefined }
+      : period
+        ? periodDates(period, shopDate())
+        : {};
+  const filters = {
+    channel,
+    q,
+    ...dates,
+    has_returns: returns || undefined,
+    user_id: buyer?.id,
+  };
+  const orders = usePages<AdminOrderBrief>("/admin/orders", { ...filters, status });
+  // The status buttons keep their numbers while a new filter's arrive.
+  const counts = useApi<OrderCounts>("/admin/orders/counts", filters, { keepPrevious: true });
   const items = useMemo(() => orders.data?.pages.flatMap((p) => p.items) ?? [], [orders.data]);
-  const total = orders.data?.pages[0]?.total;
+  const byStatus = counts.data?.by_status;
 
   return (
     <View style={{ flex: 1 }}>
@@ -52,20 +92,43 @@ function Orders() {
             { value: "store", label: "Магазин" },
           ]}
         />
+        <Segmented<PeriodChoice>
+          value={period}
+          onChange={setPeriod}
+          options={[
+            { value: "", label: "За всё время" },
+            ...PERIODS.map((p) => ({ value: p.key as PeriodChoice, label: p.label })),
+            { value: "custom", label: "Период" },
+          ]}
+        />
+        {period === "custom" && (
+          // One compact field; the days are picked in a sheet, one full-width month at a time.
+          <View style={{ paddingHorizontal: 16 }}>
+            <DateRangePicker
+              from={from}
+              to={to}
+              onChange={(f, t) => {
+                setFrom(f);
+                setTo(t);
+              }}
+            />
+          </View>
+        )}
+        <View style={{ paddingHorizontal: 16, flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+          <Chip label="С возвратами" active={returns} onPress={() => setReturns(!returns)} />
+          {buyer && (
+            <Chip label={`Покупатель: ${buyer.name} ✕`} active onPress={() => setBuyer(null)} />
+          )}
+        </View>
         <Segmented
           value={status}
           onChange={setStatus}
           options={[
-            {
-              value: "" as OrderStatus | "",
-              label: total !== undefined && status === "" ? `Все · ${total}` : "Все",
-            },
+            { value: "" as OrderStatus | "", label: "Все", count: counts.data?.total },
             ...(Object.keys(STATUS_LABELS) as OrderStatus[]).map((s) => ({
               value: s,
-              label:
-                s === status && total !== undefined
-                  ? `${STATUS_LABELS[s]} · ${total}`
-                  : STATUS_LABELS[s],
+              label: STATUS_LABELS[s],
+              count: byStatus?.[s],
             })),
           ]}
         />

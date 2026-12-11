@@ -5,18 +5,29 @@ import {
   ADMIN_SECTIONS,
   CUSTOMER_ROLES,
   groupedSections,
+  hireNote,
+  isPriceSwitch,
   isStaff,
   roleChoices,
 } from "../src/lib/staff.ts";
 
 const ALL = ["retail", "wholesale", "bulk_wholesale", "admin", "cashier", "warehouse"];
 
-test("a customer's card offers only the customer roles", () => {
+test("a customer's card offers the customer roles and cashier or warehouse, never the owner's", () => {
   for (const role of CUSTOMER_ROLES) {
     const choices = roleChoices(role, ALL);
-    assert.deepEqual(choices, ["retail", "wholesale", "bulk_wholesale"]);
-    assert.equal(choices.some(isStaff), false);
+    assert.deepEqual(choices, ["retail", "wholesale", "bulk_wholesale", "cashier", "warehouse"]);
+    assert.equal(choices.includes("admin"), false);
   }
+});
+
+test("moving a customer between retail and wholesale is a price switch; to staff is not", () => {
+  assert.equal(isPriceSwitch("retail", "wholesale"), true);
+  assert.equal(isPriceSwitch("bulk_wholesale", "retail"), true);
+  assert.equal(isPriceSwitch("retail", "retail"), false);
+  assert.equal(isPriceSwitch("retail", "cashier"), false);
+  assert.equal(isPriceSwitch("cashier", "retail"), false);
+  assert.equal(isStaff("cashier"), true);
 });
 
 test("a staff member's card offers every role", () => {
@@ -61,4 +72,13 @@ test("«Баннеры и сторис» is a button on «Акции», not a se
     ADMIN_SECTIONS.some((s) => s.href === "/admin/creatives"),
     false,
   );
+});
+
+test("taking a customer on as staff says what happens to their prices and request", () => {
+  assert.equal(hireNote("cashier", false), "");
+  assert.equal(hireNote("retail", false), " Покупатель станет сотрудником.");
+  const wholesale = hireNote("wholesale", true);
+  assert.match(wholesale, /Оптовые цены для этого аккаунта больше не действуют/);
+  assert.match(wholesale, /Заявка на опт закроется/);
+  assert.match(hireNote("bulk_wholesale", false), /Оптовые цены/);
 });

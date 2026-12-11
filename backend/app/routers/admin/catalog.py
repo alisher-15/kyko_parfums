@@ -303,8 +303,9 @@ def product_filters(
     no_barcode: bool = False,
     price_check: PriceCheck | None = None,
     # Volumes by what is left: «few» 1–5 (the shop's «мало»), «out» none, «minus» owed to
-    # customers (the same as backordered).
-    stock_state: Literal["few", "out", "minus"] | None = None,
+    # customers (the same as backordered), «in» some in stock (what «Склад по себестоимости»
+    # counts).
+    stock_state: Literal["few", "out", "minus", "in"] | None = None,
     # In stock but without a cost: the margin of their sales is unknown.
     no_cost: bool = False,
     # A node of the catalog tree with everything under it; 0: products not placed yet.
@@ -373,6 +374,8 @@ def product_filters(
         conds.append(Product.variants.any(active & (ProductVariant.stock == 0)))
     elif stock_state == "minus":
         conds.append(Product.variants.any(ProductVariant.stock < 0))
+    elif stock_state == "in":
+        conds.append(Product.variants.any(ProductVariant.stock > 0))
     if no_cost:
         conds.append(
             Product.variants.any(

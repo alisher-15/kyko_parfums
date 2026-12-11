@@ -117,6 +117,9 @@ def update_user(
     ):
         # The upgrade request has been granted.
         changes["wholesale_requested"] = False
+    if user.wholesale_requested and new_role is not None and new_role not in ROLE_RANK:
+        # Taken on as staff: staff buy at retail prices, so the request has nothing left to grant.
+        changes["wholesale_requested"] = False
     if changes.get("wholesale_requested") is False:
         user.requested_role = None
         user.upgrade_request_note = None

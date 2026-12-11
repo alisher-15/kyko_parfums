@@ -20,11 +20,14 @@ export default function NewProductPage() {
 }
 
 /** /admin/products/new, or ?like=12 («Создать похожий»): the form starts with that product's
- * brand, section, type, gender, group, longevity, notes and description. */
+ * brand, section, type, gender, group, longevity, notes and description; `?name=` starts it with
+ * that name («Завести товар» from «Искали, но не нашли»). */
 function NewProduct() {
   const router = useRouter();
   const listHref = useProductsListHref();
-  const like = useSearchParams().get("like");
+  const params = useSearchParams();
+  const like = params.get("like");
+  const name = params.get("name")?.trim().slice(0, 255) ?? "";
   // «?like=abc»: not a product number; said, and the form starts empty.
   const likeId = like && /^\d+$/.test(like) ? like : null;
   const source = useApi<AdminProduct>(likeId ? `/admin/products/${likeId}` : null);
@@ -46,7 +49,11 @@ function NewProduct() {
       ) : (
         <ProductForm
           key={source.data?.id ?? "new"}
-          initial={source.data ? likeForm(source.data) : undefined}
+          initial={
+            source.data || name
+              ? { ...(source.data ? likeForm(source.data) : {}), ...(name ? { name } : {}) }
+              : undefined
+          }
           onDirtyChange={setDirty}
           onSaved={(p) => {
             setDirty(false);

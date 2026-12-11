@@ -366,7 +366,8 @@ const PICKER_SHOWN = 24;
  * One choice out of a few, as chips that wrap: a brand, a gender, a supplier. Over a dozen options
  * it gets a search and shows the first `shown` matches; the chosen one always stays in sight, and
  * with `clearable` it carries a × that clears it. An option's `search` is what the search looks in
- * when the label has more («Chanel · 42»).
+ * when the label has more («Chanel · 42»). `pinned` options stay right after `allowNone`, outside
+ * the search and the limit («Без раздела»).
  */
 export function ChipPicker<T extends string | number>({
   label,
@@ -374,6 +375,7 @@ export function ChipPicker<T extends string | number>({
   options,
   onChange,
   allowNone,
+  pinned = [],
   shown: limit = PICKER_SHOWN,
   placeholder,
   clearable = false,
@@ -383,6 +385,7 @@ export function ChipPicker<T extends string | number>({
   options: PickerOption<T>[];
   onChange: (value: T | null) => void;
   allowNone?: string;
+  pinned?: PickerOption<T>[];
   /** How many matches to show before «Ещё N — уточните поиск». */
   shown?: number;
   placeholder?: string;
@@ -411,6 +414,14 @@ export function ChipPicker<T extends string | number>({
         {allowNone && !needle && (
           <Chip label={allowNone} active={value === null} onPress={() => onChange(null)} />
         )}
+        {pinned.map((o) => (
+          <Chip
+            key={`pinned-${String(o.value)}`}
+            label={o.label}
+            active={o.value === value}
+            onPress={() => onChange(o.value)}
+          />
+        ))}
         {picked.shown.map((o) =>
           clearable && o.value === value ? (
             <Pressable

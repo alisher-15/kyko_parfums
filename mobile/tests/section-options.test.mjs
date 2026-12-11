@@ -1,7 +1,13 @@
 // The admin's section pickers (lib/section-options.ts): only sections with products, with counts.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { sectionChoices, showAllLabel, subtreeIds } from "../src/lib/section-options.ts";
+import {
+  moveQuestion,
+  sectionCascade,
+  sectionChoices,
+  showAllLabel,
+  subtreeIds,
+} from "../src/lib/section-options.ts";
 
 const node = (id, name, product_count, parent_id = null) => ({
   id,
@@ -60,4 +66,63 @@ test("a node's subtree: itself and every group below, whatever the order", () =>
   assert.deepEqual([...subtreeIds(TREE, 2)], [2]);
   const shuffled = [node(9, "Вид", 0, 4), ...TREE];
   assert.deepEqual([...subtreeIds(shuffled, 3)].sort(), [3, 4, 5, 9]);
+});
+
+test("an option's path is what a search looks in, never the count", () => {
+  const { options } = sectionChoices(TREE);
+  assert.equal(options[3].path, "Уход за телом / Для рук");
+});
+
+test("the product card's cascade: non-empty nodes per level, the product's own node always", () => {
+  // No section yet: the sections with products only.
+  const [top, ...rest] = sectionCascade(TREE);
+  assert.deepEqual(rest, []);
+  assert.deepEqual(
+    top.options.map((o) => o.label),
+    ["Парфюмерия · 1635", "Наборы · 1", "Уход за телом · 2"],
+  );
+  assert.equal(top.hidden, 1);
+  // In «Уход за телом / Для рук»: its section's groups, the empty one left out.
+  const levels = sectionCascade(TREE, { value: 7 });
+  assert.deepEqual(
+    levels.map((l) => [l.parentId, l.selected, l.options.map((o) => o.name), l.hidden]),
+    [
+      [null, 6, ["Парфюмерия", "Наборы", "Уход за телом"], 1],
+      [6, 7, ["Для рук"], 1],
+    ],
+  );
+  // A product in an empty group: its section and group are listed, even empty.
+  const lips = sectionCascade(TREE, { value: 4 });
+  assert.deepEqual(
+    lips.map((l) => l.options.map((o) => o.name)),
+    [["Парфюмерия", "Наборы", "Макияж", "Уход за телом"], ["Губы"]],
+  );
+  assert.equal(lips[1].hidden, 1);
+  // «Показать все разделы» for one level shows its empty nodes, without counts.
+  const all = sectionCascade(TREE, { value: 3, showEmpty: [3] });
+  assert.deepEqual(
+    all[1].options.map((o) => o.label),
+    ["Губы", "Глаза"],
+  );
+  // A section without groups has no second level.
+  assert.equal(sectionCascade(TREE, { value: 1 }).length, 1);
+});
+
+test("the move question: the path without the count, a warning when the kind changes", () => {
+  const tree = [
+    { ...node(1, "Парфюмерия", 900), kind: "perfume" },
+    { ...node(2, "Для неё", 409, 1), kind: "perfume" },
+    { ...node(3, "Макияж", 5), kind: "cosmetics" },
+    { ...node(4, "Губы", 5, 3), kind: "cosmetics" },
+    { ...node(5, "Наборы", 0), kind: "perfume" },
+  ];
+  const label = (k) => ({ perfume: "Парфюмерия", cosmetics: "Косметика" })[k];
+  assert.equal(
+    moveQuestion(tree, { from: 5, to: 2, count: 1, kindLabel: label }),
+    "Перенести 1 товар из «Наборы» в «Парфюмерия / Для неё»?",
+  );
+  const q = moveQuestion(tree, { from: 4, to: 2, count: 5, kindLabel: label });
+  assert.ok(q.startsWith("Перенести 5 товаров из «Макияж / Губы» в «Парфюмерия / Для неё»?"));
+  assert.match(q, /станут «Парфюмерия»/);
+  assert.doesNotMatch(q, /·/);
 });

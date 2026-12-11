@@ -50,19 +50,17 @@ export default function SettingsScreen() {
 
 // ---------- Prices, thresholds, discounts ----------
 
-/** The body PUT /admin/settings/pricing takes, from saved settings. */
-function bodyOf(s: PricingSettings) {
-  return {
-    mode: s.mode,
-    wholesale_min_order_amount: s.wholesale_min_order_amount,
-    bulk_min_order_amount: s.bulk_min_order_amount,
-    wholesale_min_item_qty: s.wholesale_min_item_qty,
-    bulk_min_item_qty: s.bulk_min_item_qty,
-    max_store_discount_percent: s.max_store_discount_percent,
-    show_next_tier: s.show_next_tier,
-    show_decants: s.show_decants ?? true,
-    next_tier_terms: s.next_tier_terms ?? null,
-  };
+/** What the decants switch changes for customers: the catalog, products, home, the cart. */
+function refreshShop(queryClient: ReturnType<typeof useQueryClient>) {
+  void queryClient.invalidateQueries({
+    predicate: (q) => {
+      const path = q.queryKey[0];
+      return (
+        typeof path === "string" &&
+        /^\/(products|filters|home|categories|brands|promotions|cart|admin\/products)/.test(path)
+      );
+    },
+  });
 }
 
 function Pricing() {
@@ -76,11 +74,10 @@ function Pricing() {
   if (!settings.data) return <Loader />;
   return (
     <>
-      <Decants settings={settings.data} onSaved={() => void settings.refetch()} />
+      <Decants settings={settings.data} />
       <PricingForm
         key={version}
         initial={settings.data}
-        showDecants={settings.data.show_decants ?? true}
         saved={saved}
         onSaved={() => {
           setSaved(true);
@@ -91,28 +88,40 @@ function Pricing() {
   );
 }
 
-/** The everyday switch: saves the moment it is flipped, keeping every other saved setting. */
-function Decants({ settings, onSaved }: { settings: PricingSettings; onSaved: () => void }) {
+/**
+ * The everyday switch: saves the moment it is flipped, and only itself (PATCH), so it never
+ * resends thresholds or the till's discount read before a save of the form below. Turning it off
+ * hides every decant from customers, so that asks first.
+ */
+function Decants({ settings }: { settings: PricingSettings }) {
   const queryClient = useQueryClient();
-  const [on, setOn] = useState(settings.show_decants ?? true);
-  const [busy, setBusy] = useState(false);
+  // The flip being saved; the saved value otherwise (so a refetch shows what the server has).
+  const [pending, setPending] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const on = pending ?? settings.show_decants ?? true;
   const flip = async (value: boolean) => {
-    setOn(value);
-    setBusy(true);
+    if (
+      !value &&
+      !(await confirm(
+        "Скрыть все распивы?",
+        "Покупатели на сайте и в приложении перестанут их видеть. В админке и на кассе они останутся.",
+        "Скрыть",
+      ))
+    )
+      return;
+    setPending(value);
     setError(null);
     try {
-      await api("/admin/settings/pricing", {
-        method: "PUT",
-        body: { ...bodyOf(settings), show_decants: value },
+      const fresh = await api<PricingSettings>("/admin/settings/pricing", {
+        method: "PATCH",
+        body: { show_decants: value },
       });
-      void queryClient.invalidateQueries();
-      onSaved();
+      queryClient.setQueryData(["/admin/settings/pricing", null], fresh);
+      refreshShop(queryClient);
     } catch (e) {
-      setOn(!value);
       setError(errorText(e));
     } finally {
-      setBusy(false);
+      setPending(null);
     }
   };
   return (
@@ -122,7 +131,7 @@ function Decants({ settings, onSaved }: { settings: PricingSettings; onSaved: ()
         hint="На сайте и в приложении. Обычно включено; выключите, чтобы разом убрать все распивы у покупателей (в админке и на кассе они остаются). Сохраняется сразу."
         value={on}
         onChange={(v) => {
-          if (!busy) void flip(v);
+          if (pending === null) void flip(v);
         }}
         testID="settings-show-decants"
       />
@@ -133,13 +142,10 @@ function Decants({ settings, onSaved }: { settings: PricingSettings; onSaved: ()
 
 function PricingForm({
   initial,
-  showDecants,
   saved,
   onSaved,
 }: {
   initial: PricingSettings;
-  /** As saved by the switch above: this form doesn't edit it. */
-  showDecants: boolean;
   saved: boolean;
   onSaved: () => void;
 }) {
@@ -174,7 +180,7 @@ function PricingForm({
           bulk_min_item_qty: num(form.bulk_min_item_qty, 1),
           max_store_discount_percent: num(form.max_store_discount_percent, 0),
           show_next_tier: form.show_next_tier,
-          show_decants: showDecants,
+          // show_decants left out: the server keeps it, as the switch above saved it.
           next_tier_terms: form.next_tier_terms.trim() || null,
         },
       });

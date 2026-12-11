@@ -59,6 +59,10 @@ test("the chosen option is always in sight, in front", () => {
   const { shown } = pickerShown(many, { selected: "25", limit: 10 });
   assert.equal(shown[0].value, "25");
   assert.equal(shown.length, 11);
+  // It is shown, so «Ещё N» doesn't count it: 30 − 10 shown − the chosen one.
+  assert.equal(pickerShown(many, { selected: "25", limit: 10 }).hidden, 19);
+  // Chosen but not matching the search: the matches left out are as before.
+  assert.equal(pickerShown(many, { query: "Бренд 1", selected: "30", limit: 5 }).hidden, 6);
   const found = pickerShown(many, { query: "Бренд 1", selected: "30", limit: 10 });
   assert.equal(found.shown[0].value, "30");
   // Already among the first: not twice.

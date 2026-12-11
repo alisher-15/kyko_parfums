@@ -1,15 +1,19 @@
 import { useState } from "react";
-import { Text, View } from "react-native";
+import { View } from "react-native";
+import { ChipPicker } from "@/components/admin/kit";
 import { Chip } from "@/components/ui";
 import type { AdminCategory } from "@/lib/admin-types";
-import { sectionChoices, showAllLabel } from "@/lib/categories";
-import { colors, fonts } from "@/theme";
+import { sectionCascade, showAllLabel } from "@/lib/section-options";
+
+const LEVEL_LABELS = ["Раздел", "Группа", "Вид"];
+const LEVEL_NONE = [undefined, "Весь раздел", "Вся группа"];
 
 /**
- * «Раздел» in the product card and the card from a price line, as on the website
- * (`SectionSelect`): the sections that have products, as their paths with counts («Парфюмерия /
- * Для неё · 409»), and a last chip «Показать все разделы (N пустых)» for the first product of an
- * empty one. The chosen section is always listed, even empty.
+ * «Раздел» in the product card and the card from a price line: step by step, the section, then
+ * its group, then the group's kind, as chips with their counts («Для неё · 409»). Each step
+ * lists only the nodes with products (the product's own node always) and, when some are empty,
+ * a chip «Показать все разделы (N пустых)» for the first product of a new one. The website's
+ * `SectionSelect` is one select with the same nodes.
  */
 export function SectionPicker({
   all,
@@ -25,34 +29,44 @@ export function SectionPicker({
   /** A first chip for «no section» (the server's default), when there is one. */
   none?: string;
 }) {
-  const [showAll, setShowAll] = useState(false);
-  const { options, hidden } = sectionChoices(all, { showAll, selected: value });
-  const empty = all.filter((c) => c.product_count === 0).length;
+  // The levels whose empty nodes are shown, by their parent (null: the sections).
+  const [showEmpty, setShowEmpty] = useState<(number | null)[]>([]);
+  const levels = sectionCascade(all, { value, showEmpty });
   return (
-    <View style={{ gap: 6 }}>
-      <Text
-        style={{
-          fontFamily: fonts.sansSemi,
-          fontSize: 12,
-          letterSpacing: 0.4,
-          color: colors.muted,
-        }}
-      >
-        {label}
-      </Text>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-        {none && <Chip label={none} active={value === null} onPress={() => onChange(null)} />}
-        {options.map((o) => (
-          <Chip key={o.id} label={o.label} active={o.id === value} onPress={() => onChange(o.id)} />
-        ))}
-        {(hidden > 0 || showAll) && empty > 0 && (
-          <Chip
-            label={showAll ? "Только с товарами" : showAllLabel(empty)}
-            onPress={() => setShowAll(!showAll)}
-            style={{ borderStyle: "dashed" }}
-          />
-        )}
-      </View>
+    <View style={{ gap: 12 }}>
+      {levels.map((level, depth) => {
+        const open = showEmpty.includes(level.parentId);
+        return (
+          <View key={level.parentId ?? "root"} style={{ gap: 6 }}>
+            <ChipPicker
+              label={depth === 0 ? label : LEVEL_LABELS[depth]}
+              value={level.selected}
+              allowNone={depth === 0 ? none : LEVEL_NONE[depth]}
+              options={level.options.map((o) => ({ value: o.id, label: o.label, search: o.name }))}
+              onChange={(id) => {
+                if (id !== null) onChange(id);
+                // «Весь раздел» / «Вся группа»: the level above; «По умолчанию»: none.
+                else onChange(level.parentId);
+              }}
+            />
+            {(level.hidden > 0 || open) && (
+              <View style={{ flexDirection: "row" }}>
+                <Chip
+                  label={open ? "Только с товарами" : showAllLabel(level.hidden)}
+                  onPress={() =>
+                    setShowEmpty(
+                      open
+                        ? showEmpty.filter((p) => p !== level.parentId)
+                        : [...showEmpty, level.parentId],
+                    )
+                  }
+                  style={{ borderStyle: "dashed" }}
+                />
+              </View>
+            )}
+          </View>
+        );
+      })}
     </View>
   );
 }

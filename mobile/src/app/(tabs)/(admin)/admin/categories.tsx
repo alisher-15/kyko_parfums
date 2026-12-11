@@ -26,6 +26,7 @@ import {
   subtreeIds,
 } from "@/lib/categories";
 import { plural } from "@/lib/format";
+import { moveQuestion } from "@/lib/section-options";
 import { useApi } from "@/lib/queries";
 import type { CategoryKind } from "@/lib/types";
 import type { IconName } from "@/components/ui";
@@ -303,6 +304,7 @@ function Node({
               key={a.label}
               accessibilityRole="button"
               disabled={a.danger && !empty}
+              accessibilityState={{ disabled: a.danger && !empty }}
               onPress={() => {
                 setMenu(false);
                 a.onPress();
@@ -386,14 +388,13 @@ function MoveProducts({
   const go = async () => {
     const to = targets.find((c) => c.id === target);
     if (!to) return;
-    if (
-      !(await confirm(
-        "Перенести товары?",
-        `${what} из «${node.name}» в «${to.label}»`,
-        "Перенести",
-      ))
-    )
-      return;
+    const question = moveQuestion(all, {
+      from: node.id,
+      to: to.id,
+      count,
+      kindLabel: (k) => KIND_LABELS[k as CategoryKind] ?? k,
+    });
+    if (!(await confirm("Перенести товары?", question, "Перенести"))) return;
     const ok = await run(() =>
       api(`/admin/categories/${node.id}/move-products`, { body: { target_id: to.id } }),
     );
@@ -404,7 +405,7 @@ function MoveProducts({
       <ChipPicker
         label={`Перенести ${what}${childrenOf(all, node.id).length ? " (с группами)" : ""} в`}
         value={target}
-        options={targets.map((c) => ({ value: c.id, label: c.label }))}
+        options={targets.map((c) => ({ value: c.id, label: c.label, search: c.path }))}
         onChange={setTarget}
       />
       <View style={styles.actions}>

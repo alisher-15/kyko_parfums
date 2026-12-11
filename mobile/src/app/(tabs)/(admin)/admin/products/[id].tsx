@@ -437,7 +437,6 @@ function HistoryLine({ left, right, sub }: { left: string; right: ReactNode; sub
   );
 }
 
-/** Stock journal of the product: every sale, return, receipt, count, edit and import. */
 /** How many existing values a field suggests under it. */
 const SUGGESTED = 8;
 
@@ -478,6 +477,7 @@ function Suggestions({
   );
 }
 
+/** Stock journal of the product: every sale, return, receipt, count, edit and import. */
 function StockHistory({ productId }: { productId: number }) {
   const { data, error } = useApi<StockMovement[]>(`/admin/products/${productId}/stock-movements`);
   const { shown, more } = useShowAll(data);

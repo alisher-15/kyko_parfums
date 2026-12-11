@@ -17,6 +17,9 @@ import { colors, fonts, radius } from "@/theme";
  * strip of today's numbers from the overview (GET /admin/stats). Rows carry what waits: new
  * orders, wholesale requests, receipts and counts still in draft.
  */
+/** Drafts only (the server filters), so an old one isn't lost behind the newest hundred. */
+const DRAFTS = { status: "draft", limit: 500 };
+
 export default function AdminHome() {
   const tabInset = useTabBarInset();
   const { user } = useAuth();
@@ -28,8 +31,8 @@ export default function AdminHome() {
     page_size: 1,
   });
   const stats = useApi<Stats>(owner ? "/admin/stats" : null);
-  const receipts = useApi<ReceiptBrief[]>(may(role, "stock") ? "/admin/receipts" : null);
-  const counts = useApi<CountBrief[]>(may(role, "stock") ? "/admin/counts" : null);
+  const receipts = useApi<ReceiptBrief[]>(may(role, "stock") ? "/admin/receipts" : null, DRAFTS);
+  const counts = useApi<CountBrief[]>(may(role, "stock") ? "/admin/counts" : null, DRAFTS);
   if (!user || !isStaff(user.role)) {
     return <EmptyState icon="lock-closed-outline" title="Только для сотрудников магазина" />;
   }
@@ -43,7 +46,8 @@ export default function AdminHome() {
     "/admin/receipts": { count: drafts(receipts.data), label: "черн." },
     "/admin/counts": { count: drafts(counts.data), label: "черн." },
   };
-  const refreshing = fresh.isRefetching || stats.isRefetching;
+  const refreshing =
+    fresh.isRefetching || stats.isRefetching || receipts.isRefetching || counts.isRefetching;
   const refresh = () => {
     if (may(role, "orders")) void fresh.refetch();
     if (owner) void stats.refetch();

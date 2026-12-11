@@ -22,6 +22,13 @@ export function pickerShown<T>(
     : options;
   const first = matching.slice(0, limit);
   const chosen = selected === null ? undefined : options.find((o) => o.value === selected);
-  const shown = chosen && !first.includes(chosen) ? [chosen, ...first] : first;
-  return { shown, matching: matching.length, hidden: Math.max(matching.length - limit, 0) };
+  const pulled = chosen !== undefined && !first.includes(chosen);
+  const shown = pulled ? [chosen, ...first] : first;
+  // A chosen option pulled in front from beyond the limit is shown, so not among the hidden.
+  const beyond = pulled && matching.includes(chosen) ? 1 : 0;
+  return {
+    shown,
+    matching: matching.length,
+    hidden: Math.max(matching.length - limit - beyond, 0),
+  };
 }

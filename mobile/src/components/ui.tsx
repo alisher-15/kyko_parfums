@@ -1,9 +1,18 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { LinearGradient } from "expo-linear-gradient";
-import { Children, useState, type ComponentProps, type ReactNode } from "react";
+import {
+  Children,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ComponentRef,
+  type ReactNode,
+} from "react";
 import {
   ActivityIndicator,
   Animated,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -36,6 +45,32 @@ export function Title({ style, ...props }: TextProps) {
 /** Brand names and small caps labels: "CHANEL", "ОБЪЁМ". */
 export function Eyebrow({ style, ...props }: TextProps) {
   return <Text {...props} style={[styles.eyebrow, style]} />;
+}
+
+/**
+ * A screen whose bottom bar (a pinned «Подтвердить заказ», «Провести продажу») must stay above
+ * the keyboard. KeyboardAvoidingView measures itself against its parent, so under a stack header
+ * it stops short by the header's height: this one finds where it sits in the window and passes
+ * that as the offset.
+ */
+export function KeyboardAvoid({ children }: { children: ReactNode }) {
+  const ref = useRef<ComponentRef<typeof View>>(null);
+  const [top, setTop] = useState(0);
+  return (
+    <View
+      ref={ref}
+      style={{ flex: 1 }}
+      onLayout={() => ref.current?.measureInWindow((_x, y) => setTop(y))}
+    >
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        keyboardVerticalOffset={top}
+      >
+        {children}
+      </KeyboardAvoidingView>
+    </View>
+  );
 }
 
 export function Muted({ style, ...props }: TextProps) {

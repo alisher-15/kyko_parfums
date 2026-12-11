@@ -7,11 +7,19 @@ import { ErrorBox, Spinner, SuccessBox } from "@/components/ui";
 import { api } from "@/lib/api";
 import { AUDIENCE_LABELS, homeBlockName } from "@/lib/home-blocks";
 import type { AdminHomeBlock, HomeBlockAudience } from "@/lib/types";
+import { useLeaveGuard } from "@/lib/leave-guard";
 import { useApi } from "@/lib/use-api";
 
 const AUDIENCES = Object.keys(AUDIENCE_LABELS) as HomeBlockAudience[];
 
 const labelOf = (b: AdminHomeBlock) => homeBlockName(b.key, b.default_title);
+
+/** Where a block's content is made: a link beside it in the list. */
+const SOURCES: Partial<Record<string, { href: string; label: string }>> = {
+  promotions: { href: "/admin/promotions", label: "Акции →" },
+  choice: { href: "/admin/products?is_new=true", label: "Товары «Выбор Kyko» →" },
+  brands: { href: "/admin/brands", label: "Бренды →" },
+};
 
 /** What the server takes: every block once, in the new order; empty texts and dates are none. */
 function payload(rows: AdminHomeBlock[]) {
@@ -28,6 +36,11 @@ function payload(rows: AdminHomeBlock[]) {
   };
 }
 
+/** Whether two lists of rows would be saved the same. */
+function sameBody(a: AdminHomeBlock[], b: AdminHomeBlock[]) {
+  return JSON.stringify(payload(a)) === JSON.stringify(payload(b));
+}
+
 /**
  * «Главная страница»: the order of the home page's blocks, which are shown, their headings and
  * hints, the days they run and who sees them. The site and the app read it from GET /api/home;
@@ -37,22 +50,26 @@ export default function AdminHomePage() {
   const { data, error } = useApi<AdminHomeBlock[]>("/admin/home-blocks");
   // The owner's edits until they are saved; the saved rows otherwise.
   const [draft, setDraft] = useState<AdminHomeBlock[] | null>(null);
+  // The rows as last saved (or reset); the loaded rows until then.
+  const [saved, setSaved] = useState<AdminHomeBlock[] | null>(null);
   const [busy, setBusy] = useState(false);
-  const [dirty, setDirty] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const rows = draft ?? data;
+  const base = saved ?? data;
+  // Unsaved means what would be sent differs from what is saved: an edit undone by hand is not one.
+  const dirty = draft !== null && base !== undefined && !sameBody(draft, base);
+  // Unsaved changes: the browser asks before a reload, and a link of the site asks too.
+  useLeaveGuard(dirty);
 
   if (error) return <ErrorBox>{error.message}</ErrorBox>;
   if (!rows) return <Spinner />;
 
   const edit = (key: string, change: Partial<AdminHomeBlock>) => {
     setMsg(null);
-    setDirty(true);
     setDraft(rows.map((b) => (b.key === key ? { ...b, ...change } : b)));
   };
   const move = (index: number, by: -1 | 1) => {
     setMsg(null);
-    setDirty(true);
     const next = rows.slice();
     [next[index], next[index + by]] = [next[index + by], next[index]];
     setDraft(next);
@@ -62,8 +79,9 @@ export default function AdminHomePage() {
     setBusy(true);
     setMsg(null);
     try {
-      setDraft(await request());
-      setDirty(false);
+      const rows = await request();
+      setDraft(rows);
+      setSaved(rows);
       setMsg({ ok: true, text: done });
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : String(err) });
@@ -128,6 +146,11 @@ export default function AdminHomePage() {
                   <span aria-hidden className={`min-w-40 flex-1 font-serif text-lg font-semibold ${b.hidden ? "text-muted" : ""}`}>
                     {label}
                   </span>
+                  {SOURCES[b.key] && (
+                    <Link href={SOURCES[b.key]!.href} className="text-sm text-muted underline-offset-2 hover:text-ink hover:underline">
+                      {SOURCES[b.key]!.label}
+                    </Link>
+                  )}
                   <label className="flex items-center gap-2 text-sm">
                     <input type="checkbox" checked={!b.hidden} onChange={(e) => edit(b.key, { hidden: !e.target.checked })} />
                     Показывать
@@ -213,7 +236,12 @@ export default function AdminHomePage() {
         })}
       </ol>
 
-      <div className="flex flex-wrap items-center gap-2">
+      {/* While something is unsaved, «Сохранить» stays at the bottom of the screen. */}
+      <div
+        className={`flex flex-wrap items-center gap-2 ${
+          dirty ? "sticky bottom-0 z-10 -mx-2 rounded-t-xl border border-line bg-white/95 p-3 shadow-lg backdrop-blur" : ""
+        }`}
+      >
         <button type="button" className="btn btn-primary" disabled={busy} onClick={save}>
           Сохранить
         </button>

@@ -423,7 +423,7 @@ def import_catalog(
             section = categories.find(tree, section_name) if section_name else None
             if section_name and section is None:
                 raise ValueError(
-                    f"раздел «{section_name}» не найден: создайте его в админке («Категории») "
+                    f"раздел «{section_name}» не найден: создайте его в админке («Разделы») "
                     f"или укажите путь, например «Макияж / Губы»"
                 )
             # A photo that came with the code is in the bucket now (services/bottles.py).

@@ -10,10 +10,10 @@ import {
 } from "@/components/admin/CardSuggestionPanel";
 import { ErrorBox, Field, Spinner } from "@/components/ui";
 import { api } from "@/lib/api";
-import { categoryOptions } from "@/lib/categories";
 import { GENDER_LABELS } from "@/lib/format";
 import type { AdminCategory, CardDraft, CardSuggestion, Gender, NewCardResult } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
+import { SectionSelect } from "./SectionSelect";
 
 const TYPES = ["EDP", "EDT", "Parfum", "Extrait", "EDC"];
 
@@ -122,8 +122,6 @@ function Form({
     // Asked once, when the form opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  const sections = tree.data ? categoryOptions(tree.data) : [];
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -235,17 +233,13 @@ function Form({
             }}
           />
         </Field>
-        <Field label="Раздел" hint="Без раздела карточка попадёт в первый раздел парфюмерии">
-          <select className="input" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
-            <option value="">— по умолчанию —</option>
-            {sections.map((c) => (
-              <option key={c.id} value={c.id}>
-                {"   ".repeat(c.depth)}
-                {c.label.trim()}
-              </option>
-            ))}
-          </select>
-        </Field>
+        <SectionSelect
+          tree={tree.data}
+          value={categoryId}
+          onChange={setCategoryId}
+          placeholder="— по умолчанию —"
+          hint="Без раздела карточка попадёт в первый раздел парфюмерии"
+        />
         <Field label="Тип">
           <input className="input" list="card-types" value={type} onChange={(e) => setType(e.target.value)} />
           <datalist id="card-types">

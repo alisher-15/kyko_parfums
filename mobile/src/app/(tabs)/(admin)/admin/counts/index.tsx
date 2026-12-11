@@ -11,7 +11,7 @@ import { colors, fonts, radius } from "@/theme";
 
 export default function CountsScreen() {
   return (
-    <AdminScreen title="Инвентаризация" area="stock">
+    <AdminScreen title="Пересчёт" area="stock">
       <Counts />
     </AdminScreen>
   );
@@ -52,7 +52,7 @@ function Counts() {
       ListHeaderComponent={
         <View style={{ gap: 10, marginBottom: 4 }}>
           <Button
-            title="Новая инвентаризация"
+            title="Новый пересчёт"
             icon="add"
             loading={busy}
             onPress={() => void create()}
@@ -65,7 +65,7 @@ function Counts() {
           {error && <Notice tone="error">{error}</Notice>}
         </View>
       }
-      ListEmptyComponent={<EmptyState icon="clipboard-outline" title="Инвентаризаций пока нет" />}
+      ListEmptyComponent={<EmptyState icon="clipboard-outline" title="Пересчётов пока нет" />}
       renderItem={({ item: c }) => (
         <Pressable
           accessibilityRole="button"
@@ -73,7 +73,7 @@ function Counts() {
           style={({ pressed }) => [styles.card, pressed && { backgroundColor: colors.cream }]}
         >
           <View style={styles.row}>
-            <Txt style={{ fontFamily: fonts.sansBold }}>Инвентаризация № {c.id}</Txt>
+            <Txt style={{ fontFamily: fonts.sansBold }}>Пересчёт № {c.id}</Txt>
             <Pill
               tone={c.status === "draft" ? "gold" : "muted"}
               label={c.status === "draft" ? "Идёт пересчёт" : "Проведена"}

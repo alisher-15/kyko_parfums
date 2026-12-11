@@ -31,6 +31,7 @@ from app.schemas.admin import (
     ImportReport,
     PricingSettingsIO,
     PricingSettingsOut,
+    PricingSettingsPatch,
     StatsOut,
     UploadOut,
 )
@@ -63,6 +64,16 @@ def update_pricing(data: PricingSettingsIO, db: Session = Depends(get_db)):
         # Left out by an older client: the switch for decants stays as it is.
         if k == "show_decants" and v is None:
             continue
+        setattr(s, k, v)
+    db.commit()
+    db.refresh(s)
+    return s
+
+
+@router.patch("/settings/pricing", response_model=PricingSettingsOut)
+def patch_pricing(data: PricingSettingsPatch, db: Session = Depends(get_db)):
+    s = get_pricing_settings(db)
+    for k, v in data.model_dump(exclude_unset=True).items():
         setattr(s, k, v)
     db.commit()
     db.refresh(s)

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { AdminHeader } from "@/components/admin/AdminHeader";
 import { CreativeMaker } from "@/components/admin/CreativeMaker";
 
@@ -7,6 +8,9 @@ import { CreativeMaker } from "@/components/admin/CreativeMaker";
 export default function CreativesPage() {
   return (
     <div className="max-w-6xl space-y-4">
+      <Link href="/admin/promotions" className="text-sm text-muted hover:text-ink">
+        ← Акции
+      </Link>
       <AdminHeader title="Баннеры и сторис" />
       <p className="max-w-3xl text-sm text-muted">
         Картинка по шаблону магазина: заголовок, плашка со скидкой, дата и до трёх настоящих флаконов

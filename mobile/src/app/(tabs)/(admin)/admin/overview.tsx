@@ -41,7 +41,7 @@ function Overview() {
     >
       <View style={{ flexDirection: "row", gap: 10 }}>
         <Button
-          title="Продажа"
+          title="Касса"
           icon="cart-outline"
           style={{ flex: 1 }}
           onPress={() => router.push("/admin/pos")}
@@ -114,10 +114,10 @@ function Overview() {
           href={{ pathname: "/admin/products", params: { no_cost: "true" } }}
         />
         <Tile
-          label={`Заказать у поставщика · ${d.units_backordered} шт.`}
+          label={`Нужно заказать у поставщика · ${d.units_backordered} шт.`}
           value={String(d.variants_backordered)}
           accent={d.variants_backordered > 0}
-          href={{ pathname: "/admin/products", params: { backordered: "true" } }}
+          href={{ pathname: "/admin/products", params: { stock_state: "minus" } }}
         />
         {d.variants_few === undefined ? (
           <Tile label="Мало на складе (≤ 3 шт.)" value={String(d.variants_low_stock)} />

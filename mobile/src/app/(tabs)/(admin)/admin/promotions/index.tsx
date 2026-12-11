@@ -58,14 +58,26 @@ function Promotions() {
       }
       ListHeaderComponent={
         <View style={{ gap: 10, marginBottom: 4 }}>
-          <Button
-            title="Новая акция"
-            icon="add"
-            testID="promotion-new"
-            onPress={() =>
-              router.push({ pathname: "/admin/promotions/[id]", params: { id: "new" } })
-            }
-          />
+          <View style={{ flexDirection: "row", gap: 10 }}>
+            <Button
+              title="Новая акция"
+              icon="add"
+              testID="promotion-new"
+              style={{ flex: 1 }}
+              onPress={() =>
+                router.push({ pathname: "/admin/promotions/[id]", params: { id: "new" } })
+              }
+            />
+            {/* «Баннеры и сторис» is not a section of the admin home: it is made for promotions. */}
+            <Button
+              kind="outline"
+              title="Баннеры и сторис"
+              icon="image-outline"
+              testID="promotion-creatives"
+              style={{ flex: 1 }}
+              onPress={() => router.push("/admin/creatives")}
+            />
+          </View>
           <Muted style={{ fontSize: 13 }}>
             Баннер на главной и, если указан процент, скидка от розничной цены на весь каталог,
             бренды или отдельные товары.

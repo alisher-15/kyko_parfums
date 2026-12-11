@@ -9,10 +9,10 @@ import {
   type SuggestionChoice,
 } from "@/components/admin/card-suggestion";
 import { ChipPicker, Toggle, parseMoney } from "@/components/admin/kit";
+import { SectionPicker } from "@/components/admin/section-picker";
 import { Button, ErrorState, Field, Loader, Muted, Notice, Txt } from "@/components/ui";
 import type { AdminCategory, CardDraft, CardSuggestion, NewCardResult } from "@/lib/admin-types";
 import { api, errorText } from "@/lib/api";
-import { fullName } from "@/lib/categories";
 import { GENDER_LABELS } from "@/lib/format";
 import type { Gender } from "@/lib/types";
 import { colors, fonts, radius } from "@/theme";
@@ -138,11 +138,6 @@ function Form({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const sections = (tree.data ?? []).map((c) => ({
-    value: c.id,
-    label: fullName(tree.data ?? [], c.id),
-  }));
-
   const submit = async () => {
     setBusy(true);
     setError(null);
@@ -266,12 +261,11 @@ function Form({
             : undefined
         }
       />
-      <ChipPicker
-        label="Раздел"
+      <SectionPicker
+        all={tree.data ?? []}
         value={categoryId}
-        options={sections}
         onChange={setCategoryId}
-        allowNone="По умолчанию"
+        none="По умолчанию"
       />
       <ChipPicker
         label="Тип"

@@ -3,19 +3,23 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useMemo, useState } from "react";
 import { FlatList, Pressable, RefreshControl, StyleSheet, Switch, View } from "react-native";
 import { Sheet } from "@/components/catalog";
-import { AdminScreen, Pill, SearchBox } from "@/components/admin/kit";
+import { AdminScreen, ChipPicker, Pill, SearchBox } from "@/components/admin/kit";
 import { CameraScanner, normalizeScan, type ScanResult } from "@/components/admin/scan";
 import { ProductImage } from "@/components/product";
 import { Button, Chip, EmptyState, ErrorState, Loader, Muted, Notice, Txt } from "@/components/ui";
 import type { AdminCategory, AdminProduct } from "@/lib/admin-types";
 import { errorText } from "@/lib/api";
-import { fullName } from "@/lib/categories";
+import { brandChoices } from "@/lib/brand-options";
+import { fullName, sectionChoices } from "@/lib/categories";
 import { XLSX, saveAndShare } from "@/lib/files";
 import { emptyDecantsNote, isEmptyDecant, tenge, volumeLabel } from "@/lib/format";
 import { useApi, usePages } from "@/lib/queries";
 import { findScanned, type ScanHit } from "@/lib/scan-summary";
 import type { Brand } from "@/lib/types";
 import { colors, fonts, radius } from "@/theme";
+
+/** Brands in the filter before «Ещё N — уточните поиск». */
+const BRANDS_SHOWN = 10;
 
 type PriceCheck = "" | "below_cost" | "markup_down" | "markup_up";
 
@@ -29,7 +33,6 @@ interface Filters {
   stock_state: "" | "few" | "out" | "minus";
   no_cost: boolean;
   no_variants: boolean;
-  backordered: boolean;
   is_new: boolean;
   no_photo: boolean;
   no_barcode: boolean;
@@ -43,23 +46,28 @@ const EMPTY: Filters = {
   stock_state: "",
   no_cost: false,
   no_variants: false,
-  backordered: false,
   is_new: false,
   no_photo: false,
   no_barcode: false,
 };
 
 const TOGGLES: {
-  key: "no_variants" | "backordered" | "is_new" | "no_photo" | "no_barcode" | "no_cost";
+  key: "no_variants" | "is_new" | "no_photo" | "no_barcode" | "no_cost";
   label: string;
 }[] = [
-  { key: "backordered", label: "Нужно заказать у поставщика" },
   { key: "no_cost", label: "В наличии без себестоимости" },
   { key: "no_variants", label: "Без цен / объёмов" },
   { key: "is_new", label: "Выбор Kyko" },
   { key: "no_photo", label: "Без фото" },
   { key: "no_barcode", label: "Без штрихкода" },
 ];
+
+/** How many of the folded filters («Ещё фильтры») are set. */
+function rareFilters(f: Filters): number {
+  return [f.is_active, f.stock_state, f.price_check, ...TOGGLES.map((t) => f[t.key])].filter(
+    Boolean,
+  ).length;
+}
 
 export default function ProductsAdminScreen() {
   return (
@@ -76,6 +84,8 @@ function Products() {
     category_id?: string;
     stock_state?: string;
     no_cost?: string;
+    /** «Выбор Kyko» (the home page's block of that name links here). */
+    is_new?: string;
     /** A search to open with (a code several products carry, from the scan summary). */
     q?: string;
   }>();
@@ -89,10 +99,13 @@ function Products() {
   }
   const [filters, setFilters] = useState<Filters>({
     ...EMPTY,
-    backordered: params.backordered === "true",
     no_variants: params.no_variants === "true",
     no_cost: params.no_cost === "true",
-    stock_state: (["few", "out", "minus"] as const).find((v) => v === params.stock_state) ?? "",
+    is_new: params.is_new === "true",
+    // «Нужно заказать» is the «minus» of the stock filter; older links say backordered=true.
+    stock_state:
+      (["few", "out", "minus"] as const).find((v) => v === params.stock_state) ??
+      (params.backordered === "true" ? "minus" : ""),
     category_id: params.category_id ?? "",
   });
   const [open, setOpen] = useState(false);
@@ -110,7 +123,6 @@ function Products() {
       stock_state: filters.stock_state,
       no_cost: filters.no_cost,
       no_variants: filters.no_variants,
-      backordered: filters.backordered,
       is_new: filters.is_new,
       no_photo: filters.no_photo,
       no_barcode: filters.no_barcode,
@@ -359,8 +371,15 @@ function FiltersSheet({
   onApply: (f: Filters) => void;
 }) {
   const [draft, setDraft] = useState(value);
-  const { data: brands } = useApi<Brand[]>("/admin/brands");
+  // Brands counted within the chosen section (its subtree; "0": products not placed).
+  const { data: brands } = useApi<Brand[]>(
+    "/admin/brands",
+    draft.category_id ? { category_id: draft.category_id } : undefined,
+  );
   const { data: tree } = useApi<AdminCategory[]>("/admin/categories");
+  // The rarer filters are folded; open when one of them is set.
+  const rareSet = rareFilters(draft);
+  const [more, setMore] = useState(rareFilters(value) > 0);
   return (
     <Sheet
       visible
@@ -379,120 +398,123 @@ function FiltersSheet({
       }
     >
       <View style={{ gap: 16 }}>
-        <View style={{ gap: 8 }}>
-          <Txt style={styles.group}>На сайте</Txt>
-          <View style={styles.chips}>
-            {(
-              [
-                ["", "На сайте и скрытые"],
-                ["true", "Опубликованные"],
-                ["false", "Скрытые"],
-              ] as const
-            ).map(([v, l]) => (
-              <Chip
-                key={v}
-                label={l}
-                active={draft.is_active === v}
-                onPress={() => setDraft({ ...draft, is_active: v })}
-              />
-            ))}
-          </View>
-        </View>
-        <View style={{ gap: 8 }}>
-          <Txt style={styles.group}>Остаток</Txt>
-          <View style={styles.chips}>
-            {(
-              [
-                ["", "Любой"],
-                ["few", "Мало (1–5 шт.)"],
-                ["out", "Нет в наличии"],
-                ["minus", "В минусе (под заказ)"],
-              ] as const
-            ).map(([v, l]) => (
-              <Chip
-                key={v}
-                label={l}
-                active={draft.stock_state === v}
-                onPress={() => setDraft({ ...draft, stock_state: v })}
-              />
-            ))}
-          </View>
-        </View>
-        <View style={{ gap: 8 }}>
-          <Txt style={styles.group}>Проверка цен</Txt>
-          <View style={styles.chips}>
-            {(
-              [
-                ["", "Все"],
-                ["below_cost", "Ниже себестоимости"],
-                ["markup_down", "Наценка упала"],
-                ["markup_up", "Наценка выросла"],
-              ] as const
-            ).map(([v, l]) => (
-              <Chip
-                key={v}
-                label={l}
-                active={draft.price_check === v}
-                onPress={() => setDraft({ ...draft, price_check: v })}
-              />
-            ))}
-          </View>
-        </View>
-        {TOGGLES.map((t) => (
-          <View key={t.key} style={styles.toggle}>
-            <Txt style={{ flex: 1 }}>{t.label}</Txt>
-            <Switch
-              value={draft[t.key]}
-              onValueChange={(v) => setDraft({ ...draft, [t.key]: v })}
-              trackColor={{ true: colors.gold, false: colors.line }}
-              thumbColor={colors.white}
-              accessibilityLabel={t.label}
-            />
-          </View>
-        ))}
+        {/* «Раздел» and «Бренд» first: the brand search stays near the top, above the keyboard. */}
         {!!tree?.length && (
           <View style={{ gap: 8 }}>
             <Txt style={styles.group}>Раздел</Txt>
-            <View style={styles.chips}>
-              <Chip
-                label="Все"
-                active={!draft.category_id}
-                onPress={() => setDraft({ ...draft, category_id: "" })}
-              />
-              {tree.map((c) => (
-                <Chip
-                  key={c.id}
-                  label={fullName(tree, c.id)}
-                  active={draft.category_id === String(c.id)}
-                  onPress={() => setDraft({ ...draft, category_id: String(c.id) })}
-                />
-              ))}
-              <Chip
-                label="Без раздела"
-                active={draft.category_id === "0"}
-                onPress={() => setDraft({ ...draft, category_id: "0" })}
-              />
-            </View>
+            {/* Only the sections with products, with their counts, as on the website. */}
+            <ChipPicker
+              value={draft.category_id || null}
+              allowNone="Все"
+              pinned={[{ value: "0", label: "Без раздела" }]}
+              placeholder="Найти раздел"
+              options={sectionChoices(tree, {
+                selected: Number(draft.category_id) || null,
+              }).options.map((c) => ({ value: String(c.id), label: c.label, search: c.path }))}
+              onChange={(v) => setDraft({ ...draft, category_id: v ?? "" })}
+            />
           </View>
         )}
         {!!brands?.length && (
           <View style={{ gap: 8 }}>
             <Txt style={styles.group}>Бренд</Txt>
-            <View style={styles.chips}>
-              <Chip
-                label="Все"
-                active={!draft.brand_id}
-                onPress={() => setDraft({ ...draft, brand_id: "" })}
-              />
-              {brands.map((b) => (
-                <Chip
-                  key={b.id}
-                  label={b.name}
-                  active={draft.brand_id === String(b.id)}
-                  onPress={() => setDraft({ ...draft, brand_id: String(b.id) })}
-                />
-              ))}
+            {/* Hundreds of brands: only those with products (in the chosen section), the most
+                first, «Chanel · 42»; a search and the first ten, not a wall of chips. */}
+            <ChipPicker
+              value={draft.brand_id || null}
+              allowNone="Все"
+              clearable
+              shown={BRANDS_SHOWN}
+              placeholder="Найти бренд"
+              options={brandChoices(brands, { selected: Number(draft.brand_id) || null })}
+              onChange={(v) => setDraft({ ...draft, brand_id: v ?? "" })}
+            />
+          </View>
+        )}
+        <Pressable
+          onPress={() => setMore(!more)}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: more }}
+          style={styles.more}
+        >
+          <Txt style={{ flex: 1, fontFamily: fonts.sansSemi }}>
+            Ещё фильтры{rareSet > 0 ? ` · ${rareSet}` : ""}
+          </Txt>
+          <Ionicons name={more ? "chevron-up" : "chevron-down"} size={18} color={colors.muted} />
+        </Pressable>
+        {more && (
+          <View style={{ gap: 16 }}>
+            <View style={{ gap: 8 }}>
+              <Txt style={styles.group}>На сайте</Txt>
+              <View style={styles.chips}>
+                {(
+                  [
+                    ["", "На сайте и скрытые"],
+                    ["true", "На сайте"],
+                    ["false", "Скрытые"],
+                  ] as const
+                ).map(([v, l]) => (
+                  <Chip
+                    key={v}
+                    label={l}
+                    active={draft.is_active === v}
+                    onPress={() => setDraft({ ...draft, is_active: v })}
+                  />
+                ))}
+              </View>
             </View>
+            <View style={{ gap: 8 }}>
+              <Txt style={styles.group}>Остаток</Txt>
+              <View style={styles.chips}>
+                {(
+                  [
+                    ["", "Любой"],
+                    ["few", "Мало (1–5 шт.)"],
+                    ["out", "Нет в наличии"],
+                    ["minus", "Нужно заказать (в минусе)"],
+                  ] as const
+                ).map(([v, l]) => (
+                  <Chip
+                    key={v}
+                    label={l}
+                    active={draft.stock_state === v}
+                    onPress={() => setDraft({ ...draft, stock_state: v })}
+                  />
+                ))}
+              </View>
+            </View>
+            <View style={{ gap: 8 }}>
+              <Txt style={styles.group}>Проверка цен</Txt>
+              <View style={styles.chips}>
+                {(
+                  [
+                    ["", "Все"],
+                    ["below_cost", "Ниже себестоимости"],
+                    ["markup_down", "Наценка упала"],
+                    ["markup_up", "Наценка выросла"],
+                  ] as const
+                ).map(([v, l]) => (
+                  <Chip
+                    key={v}
+                    label={l}
+                    active={draft.price_check === v}
+                    onPress={() => setDraft({ ...draft, price_check: v })}
+                  />
+                ))}
+              </View>
+            </View>
+            {TOGGLES.map((t) => (
+              <View key={t.key} style={styles.toggle}>
+                <Txt style={{ flex: 1 }}>{t.label}</Txt>
+                <Switch
+                  value={draft[t.key]}
+                  onValueChange={(v) => setDraft({ ...draft, [t.key]: v })}
+                  trackColor={{ true: colors.gold, false: colors.line }}
+                  thumbColor={colors.white}
+                  accessibilityLabel={t.label}
+                />
+              </View>
+            ))}
           </View>
         )}
       </View>
@@ -520,6 +542,13 @@ const styles = StyleSheet.create({
   },
   thumb: { width: 64, height: 64, borderRadius: radius.sm, overflow: "hidden" },
   group: { fontFamily: fonts.sansBold, fontSize: 13, color: colors.muted },
+  more: {
+    flexDirection: "row",
+    alignItems: "center",
+    minHeight: 44,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.line,
+  },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   toggle: {
     flexDirection: "row",

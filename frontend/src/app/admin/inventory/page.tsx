@@ -31,10 +31,10 @@ export default function InventoryPage() {
   return (
     <>
       <AdminHeader
-        title="Инвентаризация"
+        title="Пересчёт"
         actions={
           <button className="btn btn-primary btn-sm" disabled={busy} onClick={create}>
-            + Новая инвентаризация
+            + Новый пересчёт
           </button>
         }
       />
@@ -46,7 +46,7 @@ export default function InventoryPage() {
       {createError && <ErrorBox>{createError}</ErrorBox>}
       {error && <ErrorBox>{error.message}</ErrorBox>}
       {!data && !error && <Spinner />}
-      {data && data.length === 0 && <Empty title="Инвентаризаций пока не было" />}
+      {data && data.length === 0 && <Empty title="Пересчётов пока не было" />}
       {data && data.length > 0 && (
         <ul className="space-y-2">
           {data.map((c) => (
@@ -55,7 +55,7 @@ export default function InventoryPage() {
                 href={`/admin/inventory/${c.id}`}
                 className="card flex flex-wrap items-center gap-x-4 gap-y-1 p-4 hover:border-ink"
               >
-                <span className="font-semibold">Инвентаризация № {c.id}</span>
+                <span className="font-semibold">Пересчёт № {c.id}</span>
                 <span className={`chip ${c.status === "draft" ? "border-gold text-gold" : ""}`}>
                   {c.status === "draft" ? "Идёт пересчёт" : "Проведена"}
                 </span>

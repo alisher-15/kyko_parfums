@@ -11,7 +11,7 @@ import { colors, fonts, radius } from "@/theme";
 
 export default function ImportScreen() {
   return (
-    <AdminScreen title="Импорт Excel" area={null}>
+    <AdminScreen title="Импорт" area={null}>
       <Import />
     </AdminScreen>
   );

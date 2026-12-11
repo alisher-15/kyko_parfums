@@ -24,7 +24,7 @@ async function scan(page: Page, placeholder: string, code: string) {
   await input.press("Enter");
 }
 
-test("склад: штрихкоды, приёмка, инвентаризация, сборка заказа, касса", async ({ page, openPage }) => {
+test("склад: штрихкоды, приёмка, пересчёт, сборка заказа, касса", async ({ page, openPage }) => {
   const admin = await adminToken();
   let coco = await product(admin, "coco");
   const sauvage = await product(admin, "sauvage");
@@ -96,9 +96,9 @@ test("склад: штрихкоды, приёмка, инвентаризаци
     expect(after.cost_price).toBeCloseTo((stock50 * 30000 + 2 * 36000) / (stock50 + 2), 2);
   });
 
-  await test.step("инвентаризация: остаток = посчитанному", async () => {
+  await test.step("пересчёт: остаток = посчитанному", async () => {
     await page.goto("/admin/inventory");
-    await page.getByRole("button", { name: "+ Новая инвентаризация" }).click();
+    await page.getByRole("button", { name: "+ Новый пересчёт" }).click();
     await page.waitForURL(/\/admin\/inventory\/\d+/);
     const countId = Number(page.url().split("/").pop());
     for (let i = 0; i < 3; i++) await scan(page, "Отсканируйте штрихкод", codeA);
@@ -118,7 +118,7 @@ test("склад: штрихкоды, приёмка, инвентаризаци
     const inOrders = (variantId: number) =>
       draft.items.find((i: { variant_id: number }) => i.variant_id === variantId).reserved as number;
     const aventus100 = volume(await product(admin, "aventus"), 100);
-    await page.getByRole("button", { name: "Провести инвентаризацию" }).click();
+    await page.getByRole("button", { name: "Провести пересчёт" }).click();
     // Counted far from the system (the demo stock is bigger): «Да, провести» waits for a check.
     const check = page.getByLabel("Проверил, расхождения верные");
     if (await check.isVisible()) {
@@ -126,7 +126,7 @@ test("склад: штрихкоды, приёмка, инвентаризаци
       await check.check();
     }
     await page.getByRole("button", { name: "Да, провести" }).click();
-    await expect(page.getByText("Инвентаризация проведена, остатки исправлены")).toBeVisible();
+    await expect(page.getByText("Пересчёт проведён, остатки исправлены")).toBeVisible();
     expect(volume(await product(admin, "coco"), 50).stock).toBe(3 - inOrders(coco50.id));
     expect(volume(await product(admin, "aventus"), 100).stock).toBe(1 - inOrders(aventus100.id));
   });
@@ -134,7 +134,7 @@ test("склад: штрихкоды, приёмка, инвентаризаци
   await test.step("журнал остатков ссылается на документы", async () => {
     await page.goto(`/admin/products/${coco.id}`);
     await expect(page.getByText("Движение склада")).toBeVisible();
-    await expect(page.locator("td", { hasText: "Инвентаризация" }).first()).toBeVisible();
+    await expect(page.locator("td", { hasText: "Пересчёт" }).first()).toBeVisible();
     await expect(page.locator("td", { hasText: "Приёмка" }).first()).toBeVisible();
     expect(await page.getByRole("link", { name: "документ" }).count()).toBeGreaterThan(0);
   });

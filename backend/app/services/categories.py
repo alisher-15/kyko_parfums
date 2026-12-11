@@ -8,7 +8,7 @@ shows the products of all its groups, a product page shows the path to its group
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models import Category, CategoryKind, Product
@@ -116,6 +116,15 @@ def product_counts(db: Session, tree: Tree, active_only: bool) -> dict[int, int]
         stmt = stmt.where(Product.is_active)
     direct = dict(db.execute(stmt).all())
     return {cid: sum(direct.get(i, 0) for i in tree.subtree_ids(cid)) for cid in tree.by_id}
+
+
+def is_perfume():
+    """SQL: the product is a perfume (`Product.kind` as a condition: placed in a perfume node, or
+    not placed yet). Olfactory groups and longevity belong to perfumes only."""
+    return or_(
+        Product.category_id.is_(None),
+        Product.category_id.in_(select(Category.id).where(Category.kind == CategoryKind.perfume)),
+    )
 
 
 def kind_of(product: Product) -> CategoryKind:

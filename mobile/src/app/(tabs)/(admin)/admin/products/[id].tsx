@@ -4,17 +4,19 @@ import { useState, type ReactNode } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { ImageUpload } from "@/components/admin/image-upload";
 import { AdminScreen, Block, ChipPicker, Toggle, confirm } from "@/components/admin/kit";
+import { SectionPicker } from "@/components/admin/section-picker";
 import { VariantsEditor } from "@/components/admin/variants";
 import { Button, ErrorState, Field, Loader, Muted, Notice, Txt } from "@/components/ui";
 import type {
   AdminCategory,
   AdminProduct,
+  FieldValues,
+  NameCount,
   PriceChange,
   PriceField,
   StockMovement,
 } from "@/lib/admin-types";
 import { api, errorText } from "@/lib/api";
-import { childrenOf, pathOf } from "@/lib/categories";
 import { GENDER_LABELS, STOCK_REASON_LABELS, dateTime, tenge, volumeLabel } from "@/lib/format";
 import { useApi } from "@/lib/queries";
 import type { Brand, Gender } from "@/lib/types";
@@ -220,6 +222,8 @@ function ProductForm({
 }) {
   const brands = useApi<Brand[]>("/admin/brands");
   const tree = useApi<AdminCategory[]>("/admin/categories");
+  // The groups and longevities other products have: one spelling instead of three.
+  const values = useApi<FieldValues>("/admin/products/field-values");
   const [form, setForm] = useState<FormState>(() => toForm(product));
   // A new product starts in the first perfume section, as the shop is mostly perfumes.
   const defaultSection = tree.data?.find((c) => c.parent_id === null && c.kind === "perfume");
@@ -292,6 +296,7 @@ function ProductForm({
       {tree.error && <Notice tone="error">{tree.error.message}</Notice>}
       {tree.data && (
         <SectionPicker
+          label="Раздел *"
           all={tree.data}
           value={categoryId}
           onChange={(id) => setForm({ ...form, category_id: id })}
@@ -328,18 +333,32 @@ function ProductForm({
       />
       {perfume && (
         <>
-          <Field
-            label="Олфактивная группа"
-            value={form.category}
-            onChangeText={set("category")}
-            placeholder="Восточные, цветочные…"
-          />
-          <Field
-            label="Стойкость"
-            value={form.longevity}
-            onChangeText={set("longevity")}
-            placeholder="8–10 часов"
-          />
+          <View style={{ gap: 6 }}>
+            <Field
+              label="Группа ароматов"
+              value={form.category}
+              onChangeText={set("category")}
+              placeholder="Восточные, цветочные…"
+            />
+            <Suggestions
+              values={values.data?.groups}
+              current={form.category}
+              onPick={(v) => setForm({ ...form, category: v })}
+            />
+          </View>
+          <View style={{ gap: 6 }}>
+            <Field
+              label="Стойкость"
+              value={form.longevity}
+              onChangeText={set("longevity")}
+              placeholder="8–10 часов"
+            />
+            <Suggestions
+              values={values.data?.longevity}
+              current={form.longevity}
+              onPick={(v) => setForm({ ...form, longevity: v })}
+            />
+          </View>
           <Field
             label="Верхние ноты"
             value={form.top_notes}
@@ -418,50 +437,47 @@ function HistoryLine({ left, right, sub }: { left: string; right: ReactNode; sub
   );
 }
 
-/** Stock journal of the product: every sale, return, receipt, count, edit and import. */
+/** How many existing values a field suggests under it. */
+const SUGGESTED = 8;
+
 /**
- * Where the product is in the catalog: the section, then (if it has any) its group and the
- * group's kind, as chips. The website's form has one indented list; this is the same tree.
+ * Values other products already have, the commonest first, as taps under the field: the
+ * typed text narrows them, a tap puts the value in, so the catalog keeps one spelling.
  */
-function SectionPicker({
-  all,
-  value,
-  onChange,
+function Suggestions({
+  values,
+  current,
+  onPick,
 }: {
-  all: AdminCategory[];
-  value: number | null;
-  onChange: (id: number) => void;
+  values: NameCount[] | undefined;
+  current: string;
+  onPick: (value: string) => void;
 }) {
-  const path = value === null ? [] : pathOf(all, value);
-  const levels: { label: string; parent: AdminCategory | null; none?: string }[] = [
-    { label: "Раздел *", parent: null },
-  ];
-  if (path[0] && childrenOf(all, path[0].id).length > 0)
-    levels.push({ label: "Группа", parent: path[0], none: "Весь раздел" });
-  if (path[1] && childrenOf(all, path[1].id).length > 0)
-    levels.push({ label: "Вид", parent: path[1], none: "Вся группа" });
+  const needle = current.trim().toLowerCase();
+  const shown = (values ?? [])
+    .filter((v) => v.name !== current.trim() && (!needle || v.name.toLowerCase().includes(needle)))
+    .slice(0, SUGGESTED);
+  if (shown.length === 0) return null;
   return (
-    <>
-      {levels.map((level, depth) => (
-        <ChipPicker
-          key={level.parent?.id ?? "root"}
-          label={level.label}
-          value={path[depth]?.id ?? null}
-          allowNone={level.none}
-          options={childrenOf(all, level.parent?.id ?? null).map((c) => ({
-            value: c.id,
-            label: c.name,
-          }))}
-          onChange={(id) => {
-            if (id !== null) onChange(id);
-            else if (level.parent) onChange(level.parent.id);
-          }}
-        />
+    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+      {shown.map((v) => (
+        <Pressable
+          key={v.name}
+          onPress={() => onPick(v.name)}
+          hitSlop={4}
+          accessibilityRole="button"
+          accessibilityLabel={`${v.name}, товаров: ${v.count}`}
+        >
+          <Text style={{ color: colors.goldDark, fontFamily: fonts.sansSemi }}>
+            {v.name} <Text style={{ color: colors.muted, fontFamily: fonts.sans }}>{v.count}</Text>
+          </Text>
+        </Pressable>
       ))}
-    </>
+    </View>
   );
 }
 
+/** Stock journal of the product: every sale, return, receipt, count, edit and import. */
 function StockHistory({ productId }: { productId: number }) {
   const { data, error } = useApi<StockMovement[]>(`/admin/products/${productId}/stock-movements`);
   const { shown, more } = useShowAll(data);

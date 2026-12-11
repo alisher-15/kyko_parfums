@@ -13,7 +13,7 @@ import { colors, fonts, radius } from "@/theme";
 
 export default function AdminOrdersScreen() {
   return (
-    <AdminScreen title="Заказы и продажи" area="orders">
+    <AdminScreen title="Заказы" area="orders">
       <Orders />
     </AdminScreen>
   );
@@ -38,7 +38,7 @@ function Orders() {
           <Button
             small
             icon="add"
-            title="Продажа"
+            title="Касса"
             onPress={() => router.push("/admin/pos")}
             style={{ minHeight: 46 }}
           />

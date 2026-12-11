@@ -22,7 +22,8 @@ test.describe("Админка", () => {
 
   test("дашборд", async ({ page }) => {
     await expect(page).toHaveURL(/\/admin$/);
-    await expect(page.getByText("Обзор").first()).toBeVisible();
+    // The page's own title: on a computer the phone's «Меню · Обзор» button is hidden.
+    await expect(page.getByRole("heading", { level: 1, name: "Обзор" })).toBeVisible();
     const stats = await api("GET", "/admin/stats", await adminToken());
     expect(stats.products_total).toBeGreaterThan(0);
     for (const key of ["revenue_total", "pending_total", "gross_profit", "stock_value", "orders_by_status"]) {
@@ -91,7 +92,11 @@ test.describe("Админка", () => {
 
     // No photo was added: the filter «Без фото» finds it, and loses it once a photo is set.
     await page.goto("/admin/products");
+    // The rarer filters are folded under «Ещё фильтры».
+    await expect(page.getByLabel("Без фото")).toBeHidden();
+    await page.locator("summary", { hasText: "Ещё фильтры" }).click();
     await page.getByLabel("Без фото").check();
+    await expect(page.locator("summary", { hasText: "Ещё фильтры · 1" })).toBeVisible();
     await page.getByPlaceholder("Название, бренд, артикул, штрихкод").fill(name);
     await page.getByRole("button", { name: "Найти" }).click();
     await expect(page.getByRole("heading", { name: "Товары · 1" })).toBeVisible();
@@ -139,6 +144,7 @@ test.describe("Админка", () => {
     await page.goto("/admin/products");
     await page.getByPlaceholder("Название, бренд, артикул, штрихкод").fill(name);
     await page.getByRole("button", { name: "Найти" }).click();
+    await page.locator("summary", { hasText: "Ещё фильтры" }).click();
     await page.getByLabel("Без штрихкода").check();
     await expect(page).toHaveURL(/no_barcode=true/);
     await expect(page.getByRole("heading", { name: "Товары · 1" })).toBeVisible();
@@ -149,7 +155,12 @@ test.describe("Админка", () => {
       page.getByRole("button", { name: "Экспорт в Excel" }).click(),
     ]);
     expect(download.suggestedFilename()).toMatch(/^catalog_\d{4}-\d{2}-\d{2}_filtered\.xlsx$/);
-    await page.getByRole("link", { name: "Импорт", exact: true }).click();
+    // The list's own «Импорт» beside the export, not the menu's.
+    await page
+      .getByRole("heading", { name: "Товары · 1" })
+      .locator("..")
+      .getByRole("link", { name: "Импорт", exact: true })
+      .click();
     await page.waitForURL("/admin/import");
     await page.setInputFiles("input[type=file]", {
       name: "catalog.xlsx",
@@ -253,7 +264,17 @@ test.describe("Админка", () => {
   test("настройки цен сохраняются", async ({ page }) => {
     const admin = await adminToken();
     await page.goto("/admin/settings");
+    await expect(page.getByRole("heading", { level: 1, name: "Настройки" })).toBeVisible();
+    // The everyday switches come first; the price thresholds are folded under «Дополнительно».
+    await expect(page.getByText("По сумме заказа")).toBeHidden();
+    await page.getByText("Дополнительно: пороги оптовых цен").click();
     await expect(page.getByText("По сумме заказа")).toBeVisible();
+    // Saving the settings keeps a dollar rate typed but not saved yet.
+    const rate = page.getByRole("form", { name: "Курс доллара" }).getByPlaceholder("например, 505");
+    await rate.fill("777");
+    await page.getByRole("button", { name: "Сохранить", exact: true }).first().click();
+    await expect(page.getByText("Настройки сохранены — новые правила уже действуют на сайте.")).toHaveCount(1);
+    await expect(rate).toHaveValue("777");
     const { updated_at: _, ...settings } = await api("GET", "/admin/settings/pricing", admin);
     try {
       await api("PUT", "/admin/settings/pricing", admin, { ...settings, max_store_discount_percent: 15 });
@@ -275,13 +296,15 @@ test.describe("Админка", () => {
   });
 
   test("разделы склада и кассы открываются", async ({ page }) => {
-    for (const [path, heading] of [
-      ["/admin/receipts", "Приёмка"],
-      ["/admin/inventory", "Инвентаризация"],
-      ["/admin/pos", "Продажа"],
+    const menu = page.getByRole("complementary", { name: "Меню админки" }).getByRole("navigation");
+    for (const [path, item, heading] of [
+      ["/admin/receipts", "Приёмка", "Приёмка товара"],
+      ["/admin/inventory", "Пересчёт", "Пересчёт"],
+      ["/admin/pos", "Касса", "Касса"],
     ]) {
       await page.goto(path);
-      await expect(page.getByText(heading).first()).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: heading, exact: true })).toBeVisible();
+      await expect(menu.getByRole("link", { name: item, exact: true })).toHaveAttribute("aria-current", "page");
     }
   });
 });

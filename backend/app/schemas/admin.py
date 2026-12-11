@@ -175,6 +175,9 @@ class ProductIn(BaseModel):
     is_new: bool = False
     variants: list[VariantIn] = Field(default_factory=list)
 
+    # One spelling per group: «Цветочные » is «Цветочные», a blank one is none.
+    _trim = field_validator("category", "longevity", mode="before")(_blank_to_none)
+
 
 class ProductUpdate(BaseModel):
     brand_id: int | None = None
@@ -193,6 +196,8 @@ class ProductUpdate(BaseModel):
     image_url: str | None = Field(default=None, max_length=1024)
     is_active: bool | None = None
     is_new: bool | None = None
+
+    _trim = field_validator("category", "longevity", mode="before")(_blank_to_none)
 
 
 class AdminBrandBrief(ORMModel):
@@ -492,6 +497,13 @@ class PricingSettingsIO(ORMModel):
         return self
 
 
+class PricingSettingsPatch(BaseModel):
+    """PATCH /admin/settings/pricing: one switch, the rest of the settings as they are (the app's
+    «Показывать распивы» saves on its own, so it must not resend thresholds it read earlier)."""
+
+    show_decants: bool
+
+
 class PricingSettingsOut(BaseModel):
     mode: PricingMode
     wholesale_min_order_amount: Money
@@ -573,3 +585,16 @@ class StatsOut(BaseModel):
     # with none; each tile of the overview opens the products list filtered the same way.
     variants_few: int = 0
     variants_out: int = 0
+
+
+class FieldValue(BaseModel):
+    name: str
+    count: int
+
+
+class FieldValuesOut(BaseModel):
+    """What the product form suggests: values the catalog already has, the commonest first."""
+
+    # Olfactory groups (Product.category).
+    groups: list[FieldValue]
+    longevity: list[FieldValue]

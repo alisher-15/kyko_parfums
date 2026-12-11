@@ -293,7 +293,7 @@ export default function PosPage() {
 
   return (
     <>
-      <AdminHeader title="Продажа в магазине" />
+      <AdminHeader title="Касса" />
       {done && (
         <div className="mb-4">
           <SuccessBox>
@@ -715,7 +715,7 @@ function ProductSearch({
       {scanResult && <ScanResultCard key={scanResult.seq} result={scanResult.value} />}
       {camera && (
         <CameraScanner
-          title="Продажа в магазине"
+          title="Касса"
           onScan={scan}
           onClose={() => {
             setCamera(false);

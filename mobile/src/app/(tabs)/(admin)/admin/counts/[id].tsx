@@ -55,8 +55,7 @@ function CountView({ id }: { id: number }) {
   };
   /** A line is taken out only after asking: a stray tap would lose what was counted. */
   const removeLine = async (line: { id: number; label: string }) => {
-    if (!(await confirm("Убрать строку?", `${line.label} уйдёт из инвентаризации.`, "Убрать")))
-      return;
+    if (!(await confirm("Убрать строку?", `${line.label} уйдёт из пересчёта.`, "Убрать"))) return;
     await run(() => api<StockCount>(`${base}/lines/${line.id}`, { method: "DELETE" }));
   };
 

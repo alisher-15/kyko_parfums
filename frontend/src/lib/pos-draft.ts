@@ -1,4 +1,4 @@
-// The till's receipt being rung up («Продажа в магазине»), kept in this tab's sessionStorage so
+// The till's receipt being rung up («Касса»), kept in this tab's sessionStorage so
 // a reload or a stray click doesn't lose it. It carries the sale's idempotency nonce, made with
 // the first line: a reload, or a duplicated tab (the browser copies sessionStorage), sends the
 // same request_key for the same receipt, so the server records it once. Dropped once the sale is

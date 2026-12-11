@@ -322,8 +322,10 @@ function ReceiptHeader({ receipt, onSaved }: { receipt: Receipt; onSaved: (r: Re
         <div className="block">
           <label className="block">
             <span className="label">Поставщик</span>
+            {/* aria-label: the label wraps the options too, so its text alone isn't the name. */}
             <select
               className="input"
+              aria-label="Поставщик"
               value={choice}
               onChange={(e) => {
                 const v = e.target.value;
@@ -384,10 +386,12 @@ function ReceiptHeader({ receipt, onSaved }: { receipt: Receipt; onSaved: (r: Re
   );
 }
 
-/** «Канат: 9 000 ₸ · Эрик: —»: what each supplier's price list asks for the volume. */
+/** «Канат: 9 000 ₸ · Эрик: 9 500 ₸»: what each supplier's price list asks for the volume. */
 function supplierPrices(line: ReceiptLine): string {
   return line.supplier_prices
-    .map((p) => `${p.supplier}: ${p.price === null ? "—" : money(p.price)}`)
+    // Only the suppliers with a price for this volume: a long list of «—» says nothing.
+    .filter((p) => p.price !== null)
+    .map((p) => `${p.supplier}: ${money(p.price!)}`)
     .join(" · ");
 }
 

@@ -5,7 +5,14 @@
 FROM node:22-bookworm-slim AS frontend
 WORKDIR /app
 COPY frontend/package.json frontend/package-lock.json ./
-RUN npm ci
+# npm silently skips an optional package whose download fails, and Next's native compiler is one:
+# without it `next build` stops ("Turbopack is not supported on this platform"). Fetch it again
+# when it is missing, and stop here if it is still not there.
+RUN npm ci \
+    && swc="@next/swc-linux-$(node -p process.arch)-gnu" \
+    && (node -e "require.resolve('$swc/package.json')" 2>/dev/null \
+        || npm install --no-save "$swc@$(node -p "require('next/package.json').version")") \
+    && node -e "require.resolve('$swc/package.json')"
 COPY frontend/ .
 # Render passes the service's env vars as build args; these are baked into the build.
 ARG NEXT_PUBLIC_CURRENCY=₸

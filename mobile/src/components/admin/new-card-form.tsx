@@ -260,7 +260,11 @@ function Form({
           setName(t);
           setNameTouched(true);
         }}
-        hint={name !== draft.name ? `Из прайса: ${draft.name}` : undefined}
+        hint={
+          name !== draft.name
+            ? `${fromScan ? "Из описания" : "Из прайса"}: ${draft.name}`
+            : undefined
+        }
       />
       <ChipPicker
         label="Раздел"
@@ -302,14 +306,15 @@ function Form({
       />
       <Toggle label="Тестер" value={tester} onChange={setTester} />
       <Muted style={{ fontSize: 12 }}>
-        Себестоимость возьмётся из этого прайса, когда вы его примените. Остаток 0: товар появится
-        после приёмки.
+        {fromScan
+          ? "Себестоимость придёт с прайсом поставщика или приёмкой. Остаток 0: товар появится после приёмки."
+          : "Себестоимость возьмётся из этого прайса, когда вы его примените. Остаток 0: товар появится после приёмки."}
       </Muted>
       {error && <Notice tone="error">{error}</Notice>}
       <View style={{ flexDirection: "row", gap: 8 }}>
         <Button
           small
-          title="Создать и привязать"
+          title={fromScan ? "Создать" : "Создать и привязать"}
           disabled={busy || !brand.trim() || !name.trim()}
           onPress={() => void submit()}
         />

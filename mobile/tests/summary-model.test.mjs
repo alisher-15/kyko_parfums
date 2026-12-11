@@ -95,12 +95,12 @@ test("a volume the product no longer has shows none", () => {
 
 test("a cashier's summary has no cost and keeps only this product's volumes", () => {
   const siblings = [item(1, { stock: 2 }), item(2, { volume_ml: 100 }), item(9, { product_id: 8 })];
-  const d = fromSearchItems(item(1, { cost_price: 25000 }), "4600000000001", siblings);
+  const d = fromSearchItems(item(1, { cost_price: 25000, stock: 3 }), "4600000000001", siblings);
   assert.equal(d.owner, false);
   assert.equal(d.volume.id, 1);
   assert.equal(d.volume.cost_price, null);
-  // The search's fresher copy of the scanned volume wins.
-  assert.equal(d.volume.stock, 2);
+  // The barcode lookup's copy of the scanned volume wins over the search's.
+  assert.equal(d.volume.stock, 3);
   assert.deepEqual(d.volume.barcodes, ["4600000000001"]);
   assert.deepEqual(
     d.others.map((o) => o.id),

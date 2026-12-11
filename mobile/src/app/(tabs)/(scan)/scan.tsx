@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { router, useFocusEffect } from "expo-router";
 import { type ReactNode, useCallback, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
@@ -69,6 +70,8 @@ function Scanner({ owner }: { owner: boolean }) {
   const [scanning, setScanning] = useState(false);
   const [scanned, setScanned] = useState<ScanResult | null>(null);
   const [shown, setShown] = useState<Shown | null>(null);
+  const queryClient = useQueryClient();
+  const empty = shown === null;
   const seq = useRef(0);
   const show = (next: DistributiveOmit<Shown, "seq">) => {
     seq.current += 1;
@@ -79,13 +82,14 @@ function Scanner({ owner }: { owner: boolean }) {
     setScanned(null);
     setScanning(true);
   }, []);
-  // One tap: the camera opens whenever the tab is opened, and closes when another screen comes
+  // One tap: the camera opens when the tab is opened with nothing on it (back from the product
+  // card, the last summary or a half-filled card stays), and closes when another screen comes
   // over the tab (a notification opening an order), never left running on top of it.
   useFocusEffect(
     useCallback(() => {
-      scan();
+      if (empty) scan();
       return () => setScanning(false);
-    }, [scan]),
+    }, [scan, empty]),
   );
 
   const notFound = (code: string): ScanResult =>
@@ -109,6 +113,8 @@ function Scanner({ owner }: { owner: boolean }) {
         const item = await findScannedVolume(code);
         if (!item) return notFound(code);
         setScanning(false);
+        // The summary reads the scanned volume from here: what was just read, not an older copy.
+        queryClient.setQueryData([`/admin/barcodes/${encodeURIComponent(code)}`, null], item);
         show({ kind: "staff", item, code });
         return { ok: true, title: `${item.brand_name} ${item.product_name}` };
       }
@@ -200,6 +206,12 @@ function Scanner({ owner }: { owner: boolean }) {
   );
 }
 
+/**
+ * Each scan reads the server again: a cached copy (the app keeps answers a minute) would show
+ * the stock before a sale, or a product without the volume just made for it.
+ */
+const FRESH = { refetchOnMount: "always" } as const;
+
 /** The owner's summary: the product card and the suppliers' prices, as «Товары» shows it. */
 function OwnerSummary({
   productId,
@@ -214,8 +226,12 @@ function OwnerSummary({
   onPick: (variantId: number) => void;
   children: ReactNode;
 }) {
-  const product = useApi<AdminProduct>(`/admin/products/${productId}`);
-  const prices = useApi<VariantSupplierPrice[]>(`/admin/products/${productId}/supplier-prices`);
+  const product = useApi<AdminProduct>(`/admin/products/${productId}`, undefined, FRESH);
+  const prices = useApi<VariantSupplierPrice[]>(
+    `/admin/products/${productId}/supplier-prices`,
+    undefined,
+    FRESH,
+  );
   if (product.error && !product.data) {
     return <ErrorState message={errorText(product.error)} onRetry={() => void product.refetch()} />;
   }
@@ -263,9 +279,9 @@ function StaffSummary({
   const scanned = useApi<VariantSearchItem>(
     `/admin/barcodes/${encodeURIComponent(code)}`,
     undefined,
-    { initialData: item },
+    FRESH,
   );
-  const volumes = useApi<VariantSearchItem[]>("/admin/store/variants", volumesQuery(item));
+  const volumes = useApi<VariantSearchItem[]>("/admin/store/variants", volumesQuery(item), FRESH);
   const fresh = scanned.data?.variant_id === item.variant_id ? scanned.data : item;
   return (
     <ProductSummary

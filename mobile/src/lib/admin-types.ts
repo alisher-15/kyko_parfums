@@ -656,3 +656,6 @@ export interface CardSuggestion {
   card: SuggestedCard | null;
   error: string | null;
 }
+
+/** «Главная страница»: a row of GET /api/admin/home-blocks (lib/home-model.ts edits them). */
+export type { HomeAudience, HomeBlockRow } from "./home-model";

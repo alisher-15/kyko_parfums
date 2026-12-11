@@ -7,6 +7,7 @@ from app.routers.admin import (
     categories,
     creatives,
     currency,
+    home,
     orders,
     promotions,
     store,
@@ -32,6 +33,7 @@ router.include_router(warehouse.router, dependencies=[Depends(allow(Area.stock))
 # app's «Скан» tab need it as much as receipts and counts.
 router.include_router(warehouse.lookup_router, dependencies=[Depends(allow(Area.stock, Area.till))])
 router.include_router(promotions.router, dependencies=[Depends(allow())])
+router.include_router(home.router, dependencies=[Depends(allow())])
 router.include_router(creatives.router, dependencies=[Depends(allow())])
 router.include_router(currency.router, dependencies=[Depends(allow())])
 router.include_router(telegram.router, dependencies=[Depends(allow())])

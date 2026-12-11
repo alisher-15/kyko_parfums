@@ -136,6 +136,16 @@ class CategoryKind(enum.StrEnum):
     accessories = "accessories"
 
 
+class HomeAudience(enum.StrEnum):
+    """Who sees a home page block (services/home.py)."""
+
+    all = "all"
+    # Everyone but wholesale buyers: retail customers, guests and staff.
+    retail = "retail"
+    # Wholesale and bulk wholesale customers.
+    wholesale = "wholesale"
+
+
 class PricingMode(enum.StrEnum):
     # Tier is chosen once for the whole order by its total amount.
     order_total = "order_total"
@@ -1007,6 +1017,35 @@ class Promotion(TimestampMixin, Base):
     brands: Mapped[list[Brand]] = relationship(secondary=promotion_brands, order_by="Brand.name")
     products: Mapped[list[Product]] = relationship(
         secondary=promotion_products, order_by="Product.name"
+    )
+
+
+class HomeBlock(Base):
+    """The owner's settings of one home page block: its place, shown or not, a title and a hint
+    of their own, the dates it runs and who sees it (services/home.py).
+
+    The blocks themselves are drawn by the site and the app; `key` names one of them
+    (services/home.BLOCKS). A NULL title or subtitle means the block's own words.
+    """
+
+    __tablename__ = "home_blocks"
+    __table_args__ = (
+        CheckConstraint(
+            "audience IN ('all', 'retail', 'wholesale')", name="ck_home_block_audience"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String(32), unique=True)
+    position: Mapped[int] = mapped_column(Integer)
+    hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    title: Mapped[str | None] = mapped_column(String(120))
+    subtitle: Mapped[str | None] = mapped_column(String(200))
+    # Inclusive, in the shop's time zone; NULL = from now on / with no end.
+    starts_on: Mapped[date | None] = mapped_column(Date)
+    ends_on: Mapped[date | None] = mapped_column(Date)
+    audience: Mapped[str] = mapped_column(
+        String(16), default=HomeAudience.all.value, server_default=HomeAudience.all.value
     )
 
 

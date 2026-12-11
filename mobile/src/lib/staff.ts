@@ -47,6 +47,7 @@ export interface AdminSection {
     | "/admin/products"
     | "/admin/categories"
     | "/admin/promotions"
+    | "/admin/home"
     | "/admin/creatives"
     | "/admin/brands"
     | "/admin/users"
@@ -153,6 +154,14 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     title: "Акции",
     hint: "Баннеры и скидки",
     icon: "megaphone-outline",
+    area: null,
+    group: "marketing",
+  },
+  {
+    href: "/admin/home",
+    title: "Главная страница",
+    hint: "Порядок блоков и заголовки",
+    icon: "home-outline",
     area: null,
     group: "marketing",
   },

@@ -15,6 +15,15 @@ export function searchCatalog(text: string) {
 }
 
 /**
+ * Opens the catalog tab on its sections (the tree), as the site's «Все категории» opens
+ * /categories. The tab keeps the params of a search opened earlier, so they are cleared here:
+ * empty ones are none to the catalog screen.
+ */
+export function openCatalogSections() {
+  router.navigate({ pathname: "/catalog", params: { q: "", at: "", focus: "" } });
+}
+
+/**
  * The stage: a compact velvet-into-cherry band with the light logo and the search (what the
  * shop promises is said right below, in the trust row). `top`: the status bar's room, painted
  * by the stage. `header`: the logo row. The search field opens the search screen (`/search`),

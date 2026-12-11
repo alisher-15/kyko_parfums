@@ -8,19 +8,22 @@ import { plural } from "@/lib/format";
 import { photo } from "@/lib/images";
 import type { Category } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
+import { CategoryTree } from "./category-tree";
 
 /**
- * The catalog tree step by step, as Kaspi's «Категории»: the sections as cards (the name at the
- * top left, the picture at the bottom right, three in a row on phones); a section with groups
- * opens its groups the same way (`?parent=`), with «Все товары» of the section first; a node
- * without groups opens its products in the catalog. «Все категории» on the home page leads here.
+ * «Категории». The root is the catalog's first level (category-tree.tsx: «Для кого», the perfume
+ * rows, the other sections folded). Below it the tree goes step by step, as Kaspi's: a section
+ * with groups opens its groups as cards (`?parent=`; the name at the top left, the picture at the
+ * bottom right, three in a row on phones), with «Все товары» of the section first; a node without
+ * groups opens its products in the catalog. «Все категории» on the home page leads here.
  */
 export function CategoriesView() {
   const params = useSearchParams();
   const { data, error } = useApi<Category[]>("/categories");
   const parentId = Number(params.get("parent")) || null;
   const parent = parentId && data ? data.find((c) => c.id === parentId) : undefined;
-  // A link to a node that is gone (or has no products now) shows the sections.
+  // A link to a node that is gone (or has no products now) shows the root.
+  if (!parentId || (data && !parent)) return <CategoryTree tree={data} error={error} />;
   const nodes = data ? childrenOf(data, parent ? parent.id : null) : [];
   const path = parent && data ? pathOf(data, parent.id) : [];
 

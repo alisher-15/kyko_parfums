@@ -23,34 +23,89 @@ export function may(role: UserRole | null | undefined, area: Area | null): boole
   return area !== null && !!role && (ACCESS[role] ?? []).includes(area);
 }
 
-export const ADMIN_NAV: { href: string; label: string; area: Area | null }[] = [
-  { href: "/admin", label: "Обзор", area: null },
-  { href: "/admin/analytics", label: "Аналитика", area: null },
-  { href: "/admin/pos", label: "Продажа в магазине", area: "till" },
-  { href: "/admin/orders", label: "Заказы и продажи", area: "orders" },
-  { href: "/admin/receipts", label: "Приёмка", area: "stock" },
-  { href: "/admin/inventory", label: "Инвентаризация", area: "stock" },
-  { href: "/admin/products", label: "Товары", area: null },
-  { href: "/admin/categories", label: "Категории", area: null },
-  { href: "/admin/promotions", label: "Акции", area: null },
-  { href: "/admin/home", label: "Главная страница", area: null },
-  { href: "/admin/creatives", label: "Баннеры и сторис", area: null },
-  { href: "/admin/brands", label: "Бренды", area: null },
-  { href: "/admin/users", label: "Пользователи", area: null },
-  { href: "/admin/import", label: "Импорт Excel", area: null },
-  { href: "/admin/suppliers", label: "Поставщики", area: null },
-  { href: "/admin/settings", label: "Настройки", area: null },
+export type AdminNavItem = { href: string; label: string; area: Area | null };
+
+/**
+ * The menu, in groups (the app's admin home has the same, mobile/src/lib/staff.ts). A group
+ * whose items the role may not open is left out; «Настройки» is a group of one, with no heading.
+ */
+export const ADMIN_NAV_GROUPS: { title: string; items: AdminNavItem[] }[] = [
+  {
+    title: "Сегодня",
+    items: [
+      { href: "/admin", label: "Обзор", area: null },
+      { href: "/admin/pos", label: "Касса", area: "till" },
+      { href: "/admin/orders", label: "Заказы", area: "orders" },
+    ],
+  },
+  {
+    title: "Склад",
+    items: [
+      { href: "/admin/receipts", label: "Приёмка", area: "stock" },
+      { href: "/admin/inventory", label: "Пересчёт", area: "stock" },
+    ],
+  },
+  {
+    title: "Каталог",
+    items: [
+      { href: "/admin/products", label: "Товары", area: null },
+      { href: "/admin/categories", label: "Разделы", area: null },
+      { href: "/admin/brands", label: "Бренды", area: null },
+      { href: "/admin/suppliers", label: "Поставщики", area: null },
+      { href: "/admin/import", label: "Импорт", area: null },
+    ],
+  },
+  {
+    title: "Витрина",
+    items: [
+      { href: "/admin/home", label: "Главная страница", area: null },
+      { href: "/admin/promotions", label: "Акции", area: null },
+    ],
+  },
+  { title: "Покупатели", items: [{ href: "/admin/users", label: "Пользователи", area: null }] },
+  { title: "Отчёты", items: [{ href: "/admin/analytics", label: "Аналитика", area: null }] },
+  { title: "Настройки", items: [{ href: "/admin/settings", label: "Настройки", area: null }] },
 ];
 
+export const ADMIN_NAV: AdminNavItem[] = ADMIN_NAV_GROUPS.flatMap((g) => g.items);
+
+/**
+ * Pages that are not in the menu: opened from another page, they belong to its item (the
+ * highlighted item, and who may open them).
+ */
+const ADMIN_SUBPAGES: { href: string; label: string; of: string }[] = [
+  // «Баннеры и сторис» is a button on «Акции».
+  { href: "/admin/creatives", label: "Баннеры и сторис", of: "/admin/promotions" },
+];
+
+/** The menu's groups this role sees, with only the items it may open. */
+export function navGroupsFor(role: UserRole | null | undefined) {
+  return ADMIN_NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((n) => may(role, n.area)) })).filter(
+    (g) => g.items.length > 0,
+  );
+}
+
 /** The menu item a page belongs to. */
-export function navItemOf(pathname: string) {
+export function navItemOf(pathname: string): AdminNavItem {
+  const sub = ADMIN_SUBPAGES.find((p) => pathname.startsWith(p.href));
+  if (sub) return ADMIN_NAV.find((n) => n.href === sub.of) ?? ADMIN_NAV[0];
   return (
     ADMIN_NAV.filter((n) => (n.href === "/admin" ? pathname === n.href : pathname.startsWith(n.href)))
       .sort((a, b) => b.href.length - a.href.length)[0] ?? ADMIN_NAV[0]
   );
 }
 
-/** Where a member of staff starts: the first part of the panel that is theirs. */
+/** The current page's name for the phone's «Меню» button: a sub-page's own, else its item's. */
+export function pageLabelOf(pathname: string): string {
+  return ADMIN_SUBPAGES.find((p) => pathname.startsWith(p.href))?.label ?? navItemOf(pathname).label;
+}
+
+/**
+ * Where a member of staff starts: the owner on «Обзор», a cashier at the till, the warehouse on the
+ * orders (fixed here rather than read off the menu's order, which may change).
+ */
+const LANDING = ["/admin", "/admin/pos", "/admin/orders", "/admin/receipts", "/admin/inventory"];
+
 export function staffHome(role: UserRole | null | undefined): string {
-  return ADMIN_NAV.find((n) => may(role, n.area))?.href ?? "/";
+  return LANDING.find((href) => may(role, navItemOf(href).area)) ?? "/";
 }

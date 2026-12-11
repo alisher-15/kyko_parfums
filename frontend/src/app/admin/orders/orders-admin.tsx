@@ -38,10 +38,10 @@ export function OrdersAdmin({
   return (
     <>
       <AdminHeader
-        title={`Заказы и продажи${data ? ` · ${data.total}` : ""}`}
+        title={`Заказы${data ? ` · ${data.total}` : ""}`}
         actions={
           <Link href="/admin/pos" className="btn btn-primary btn-sm">
-            + Продажа в магазине
+            Касса
           </Link>
         }
       />

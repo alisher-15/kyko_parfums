@@ -7,11 +7,19 @@ import { ErrorBox, Spinner, SuccessBox } from "@/components/ui";
 import { api } from "@/lib/api";
 import { AUDIENCE_LABELS, homeBlockName } from "@/lib/home-blocks";
 import type { AdminHomeBlock, HomeBlockAudience } from "@/lib/types";
+import { useLeaveGuard } from "@/lib/leave-guard";
 import { useApi } from "@/lib/use-api";
 
 const AUDIENCES = Object.keys(AUDIENCE_LABELS) as HomeBlockAudience[];
 
 const labelOf = (b: AdminHomeBlock) => homeBlockName(b.key, b.default_title);
+
+/** Where a block's content is made: a link beside it in the list. */
+const SOURCES: Partial<Record<string, { href: string; label: string }>> = {
+  promotions: { href: "/admin/promotions", label: "Акции →" },
+  choice: { href: "/admin/products?is_new=true", label: "Товары «Выбор Kyko» →" },
+  brands: { href: "/admin/brands", label: "Бренды →" },
+};
 
 /** What the server takes: every block once, in the new order; empty texts and dates are none. */
 function payload(rows: AdminHomeBlock[]) {
@@ -41,6 +49,8 @@ export default function AdminHomePage() {
   const [dirty, setDirty] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const rows = draft ?? data;
+  // Unsaved changes: the browser asks before a reload, and a link of the site asks too.
+  useLeaveGuard(dirty);
 
   if (error) return <ErrorBox>{error.message}</ErrorBox>;
   if (!rows) return <Spinner />;
@@ -128,6 +138,11 @@ export default function AdminHomePage() {
                   <span aria-hidden className={`min-w-40 flex-1 font-serif text-lg font-semibold ${b.hidden ? "text-muted" : ""}`}>
                     {label}
                   </span>
+                  {SOURCES[b.key] && (
+                    <Link href={SOURCES[b.key]!.href} className="text-sm text-muted underline-offset-2 hover:text-ink hover:underline">
+                      {SOURCES[b.key]!.label}
+                    </Link>
+                  )}
                   <label className="flex items-center gap-2 text-sm">
                     <input type="checkbox" checked={!b.hidden} onChange={(e) => edit(b.key, { hidden: !e.target.checked })} />
                     Показывать
@@ -213,7 +228,12 @@ export default function AdminHomePage() {
         })}
       </ol>
 
-      <div className="flex flex-wrap items-center gap-2">
+      {/* While something is unsaved, «Сохранить» stays at the bottom of the screen. */}
+      <div
+        className={`flex flex-wrap items-center gap-2 ${
+          dirty ? "sticky bottom-0 z-10 -mx-2 rounded-t-xl border border-line bg-white/95 p-3 shadow-lg backdrop-blur" : ""
+        }`}
+      >
         <button type="button" className="btn btn-primary" disabled={busy} onClick={save}>
           Сохранить
         </button>

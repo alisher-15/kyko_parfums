@@ -132,7 +132,7 @@ def test_admin_builds_the_tree(client, auth, db, tree):
     # Names are unique among siblings, whatever the case; other sections may reuse them.
     r = client.post("/api/admin/categories", json={"name": "губы", "parent_id": makeup}, headers=h)
     assert r.status_code == 409
-    assert r.json()["detail"] == "Такая категория здесь уже есть"
+    assert r.json()["detail"] == "Такой раздел здесь уже есть"
     r = client.post(
         "/api/admin/categories", json={"name": "Губы", "parent_id": niche["id"]}, headers=h
     )
@@ -221,7 +221,7 @@ def test_delete_only_empty_categories(client, auth, db, tree):
 
     r = client.delete(f"/api/admin/categories/{makeup.id}", headers=h)
     assert r.status_code == 409
-    assert "подкатегории" in r.json()["detail"]
+    assert "группы" in r.json()["detail"]
     r = client.delete(f"/api/admin/categories/{lips.id}", headers=h)
     assert r.status_code == 409
     assert "товары" in r.json()["detail"]

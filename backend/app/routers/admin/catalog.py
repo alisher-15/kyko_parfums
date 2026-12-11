@@ -337,7 +337,7 @@ def create_product(
         default = categories.default_perfume_section(db)
         data.category_id = default.id if default else None
     elif db.get(Category, data.category_id) is None:
-        raise HTTPException(422, "Категория не найдена")
+        raise HTTPException(422, "Раздел не найден")
     kind = _kind(db, data.category_id)
     keys = [(v.volume_ml, v.option.lower(), v.is_tester, v.is_decant) for v in data.variants]
     if len(keys) != len(set(keys)):
@@ -376,7 +376,7 @@ def update_product(
         if changes["category_id"] is None:
             changes.pop("category_id")  # a product stays placed
         elif db.get(Category, changes["category_id"]) is None:
-            raise HTTPException(422, "Категория не найдена")
+            raise HTTPException(422, "Раздел не найден")
     if "is_new" in changes:
         _mark_new(product, changes.pop("is_new"))
     new_photo = "image_url" in changes and changes["image_url"] != product.image_url

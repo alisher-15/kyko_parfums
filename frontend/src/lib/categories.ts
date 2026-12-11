@@ -1,6 +1,6 @@
 "use client";
 
-import type { Category, CategoryKind } from "./types";
+import type { AdminCategory, Category, CategoryKind } from "./types";
 import { useApi } from "./use-api";
 
 // The catalog tree: sections («Парфюмерия», «Наборы», «Макияж», …) and their groups («Губы»). The
@@ -63,4 +63,41 @@ export function categoryHref(all: Pick<Category, "id" | "parent_id">[], node: Pi
   return childrenOf(all, node.id).length
     ? `/categories?parent=${node.id}`
     : `/catalog?category_id=${node.id}`;
+}
+
+export type SectionOption = { id: number; label: string; depth: number; count: number };
+
+/**
+ * The admin's section pickers and filters: only the nodes that have products (a section counts
+ * its groups', so their ancestors are in), each as its path with the count, «Парфюмерия / Для неё
+ * · 409». `showAll` adds the empty ones (the first product of a new section goes there); the
+ * `selected` node is always in, even empty. `hidden` is how many empty nodes were left out.
+ */
+export function sectionChoices(
+  all: Pick<AdminCategory, "id" | "parent_id" | "name" | "product_count">[],
+  { showAll = false, selected = null }: { showAll?: boolean; selected?: number | null } = {},
+): { options: SectionOption[]; hidden: number } {
+  const options: SectionOption[] = [];
+  let hidden = 0;
+  for (const c of all) {
+    if (!showAll && c.product_count === 0 && c.id !== selected) {
+      hidden += 1;
+      continue;
+    }
+    const path = pathOf(all, c.id);
+    const name = path.map((n) => n.name).join(" / ");
+    options.push({
+      id: c.id,
+      label: c.product_count > 0 ? `${name} · ${c.product_count}` : name,
+      depth: path.length - 1,
+      count: c.product_count,
+    });
+  }
+  return { options, hidden };
+}
+
+/** «Показать все разделы (19 пустых)»: the toggle's words. */
+export function showAllLabel(empty: number): string {
+  const one = empty % 10 === 1 && empty % 100 !== 11;
+  return `Показать все разделы (${empty} ${one ? "пустой" : "пустых"})`;
 }

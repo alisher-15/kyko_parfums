@@ -178,7 +178,7 @@ export const STOCK_REASON_LABELS: Record<StockReason, string> = {
   order_edit: "Изменение заказа",
   return: "Возврат покупателя",
   receipt: "Приёмка",
-  inventory: "Инвентаризация",
+  inventory: "Пересчёт",
 };
 
 /** A Kazakhstan phone written in full: +7 and ten digits (8 and ten digits counts too). */

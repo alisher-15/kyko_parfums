@@ -3,11 +3,11 @@
 import { useState, type FormEvent } from "react";
 import { ErrorBox, Field, SuccessBox } from "@/components/ui";
 import { api } from "@/lib/api";
-import { categoryOptions } from "@/lib/categories";
 import { GENDER_LABELS } from "@/lib/format";
-import type { AdminCategory, AdminProduct, Brand, Gender } from "@/lib/types";
+import type { AdminCategory, AdminProduct, Brand, FieldValues, Gender } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 import { ImageUpload } from "./ImageUpload";
+import { SectionSelect } from "./SectionSelect";
 
 const TYPES = ["EDP", "EDT", "Parfum", "Extrait", "EDC"];
 
@@ -59,6 +59,8 @@ export function ProductForm({
 }) {
   const brands = useApi<Brand[]>("/admin/brands");
   const tree = useApi<AdminCategory[]>("/admin/categories");
+  // The groups and longevities other products have: one spelling instead of three.
+  const values = useApi<FieldValues>("/admin/products/field-values");
   const [form, setForm] = useState<FormState>(() => toForm(product));
   // Shown or hidden from outside the form (the edit page's «Показать на сайте»): take it over, so
   // the next «Сохранить изменения» doesn't hide the product again. Other unsaved edits stay.
@@ -143,18 +145,14 @@ export function ProductForm({
           <Field label="Название">
             <input className="input" required value={form.name} onChange={set("name")} />
           </Field>
-          <Field label="Раздел" hint="Где товар в каталоге: «Парфюмерия», «Наборы», «Макияж → Губы»…">
-            <select className="input" required value={categoryId} onChange={set("category_id")}>
-              <option value="">— выберите —</option>
-              {tree.data &&
-                categoryOptions(tree.data).map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {"\u00a0\u00a0\u00a0".repeat(c.depth)}
-                    {c.label.trim()}
-                  </option>
-                ))}
-            </select>
-          </Field>
+          <SectionSelect
+            tree={tree.data}
+            value={categoryId}
+            onChange={(id) => setForm({ ...form, category_id: id })}
+            placeholder="— выберите —"
+            hint="Где товар в каталоге: «Парфюмерия», «Наборы», «Макияж / Губы»…"
+            required
+          />
           {perfume && (
             <Field label="Тип">
               <input className="input" list="product-types" value={form.type} onChange={set("type")} />
@@ -177,11 +175,25 @@ export function ProductForm({
           </Field>
           {perfume && (
             <>
-              <Field label="Олфактивная группа">
-                <input className="input" value={form.category} onChange={set("category")} />
+              <Field label="Группа ароматов" hint="Выберите из списка, чтобы фильтр в каталоге не дробился">
+                <input className="input" list="product-groups" value={form.category} onChange={set("category")} />
+                <datalist id="product-groups">
+                  {values.data?.groups.map((v) => (
+                    <option key={v.name} value={v.name}>
+                      {`${v.count} шт.`}
+                    </option>
+                  ))}
+                </datalist>
               </Field>
               <Field label="Стойкость">
-                <input className="input" value={form.longevity} onChange={set("longevity")} />
+                <input className="input" list="product-longevity" value={form.longevity} onChange={set("longevity")} />
+                <datalist id="product-longevity">
+                  {values.data?.longevity.map((v) => (
+                    <option key={v.name} value={v.name}>
+                      {`${v.count} шт.`}
+                    </option>
+                  ))}
+                </datalist>
               </Field>
             </>
           )}

@@ -13,7 +13,7 @@ from app.services import categories
 
 router = APIRouter(prefix="/categories")
 
-TAKEN = "Такая категория здесь уже есть"
+TAKEN = "Такой раздел здесь уже есть"
 TOO_DEEP = (
     f"Не больше {categories.MAX_DEPTH} уровней: раздел, группа и вид (Макияж → Губы → Помада)"
 )
@@ -72,7 +72,7 @@ def create_category(data: CategoryIn, db: Session = Depends(get_db)):
     if data.parent_id is not None:
         parent = tree.by_id.get(data.parent_id)
         if parent is None:
-            raise HTTPException(404, "Категория не найдена")
+            raise HTTPException(404, "Раздел не найден")
         if tree.depth(parent.id) >= categories.MAX_DEPTH:
             raise HTTPException(422, TOO_DEEP)
         kind = parent.kind
@@ -94,7 +94,7 @@ def update_category(category_id: int, data: CategoryUpdate, db: Session = Depend
     tree = categories.load_tree(db)
     node = tree.by_id.get(category_id)
     if node is None:
-        raise HTTPException(404, "Категория не найдена")
+        raise HTTPException(404, "Раздел не найден")
     changes = data.model_dump(exclude_unset=True)
     if changes.get("name") is not None:
         node.name = changes["name"].strip()
@@ -105,9 +105,9 @@ def update_category(category_id: int, data: CategoryUpdate, db: Session = Depend
         if parent_id is not None:
             parent = tree.by_id.get(parent_id)
             if parent is None:
-                raise HTTPException(404, "Категория не найдена")
+                raise HTTPException(404, "Раздел не найден")
             if parent_id in tree.subtree_ids(node.id):
-                raise HTTPException(422, "Нельзя перенести категорию внутрь неё самой")
+                raise HTTPException(422, "Нельзя перенести раздел внутрь него самого")
             if tree.depth(parent_id) + tree.height(node.id) > categories.MAX_DEPTH:
                 raise HTTPException(422, TOO_DEEP)
         node.parent_id = parent_id
@@ -133,7 +133,7 @@ def move_category(
     tree = categories.load_tree(db)
     node = tree.by_id.get(category_id)
     if node is None:
-        raise HTTPException(404, "Категория не найдена")
+        raise HTTPException(404, "Раздел не найден")
     siblings = tree.children.get(node.parent_id, [])
     i = siblings.index(node)
     j = i - 1 if direction == "up" else i + 1
@@ -153,7 +153,7 @@ def move_products(category_id: int, data: MoveProductsIn, db: Session = Depends(
     its variants are not checked (moving only hides fields, categories.check_variant)."""
     tree = categories.load_tree(db)
     if category_id not in tree.by_id or data.target_id not in tree.by_id:
-        raise HTTPException(404, "Категория не найдена")
+        raise HTTPException(404, "Раздел не найден")
     subtree = tree.subtree_ids(category_id)
     if data.target_id in subtree:
         raise HTTPException(422, "Выберите раздел не внутри этого: туда товары не перенести")
@@ -172,15 +172,13 @@ def delete_category(category_id: int, db: Session = Depends(get_db)):
     tree = categories.load_tree(db)
     node = tree.by_id.get(category_id)
     if node is None:
-        raise HTTPException(404, "Категория не найдена")
+        raise HTTPException(404, "Раздел не найден")
     if tree.children.get(category_id):
-        raise HTTPException(
-            status.HTTP_409_CONFLICT, "В категории есть подкатегории: сначала удалите их"
-        )
+        raise HTTPException(status.HTTP_409_CONFLICT, "В разделе есть группы: сначала удалите их")
     if db.scalar(select(func.count(Product.id)).where(Product.category_id == category_id)):
         raise HTTPException(
             status.HTTP_409_CONFLICT,
-            "В категории есть товары: сначала перенесите их в другую категорию",
+            "В разделе есть товары: перенесите их кнопкой «Перенести все товары в…»",
         )
     db.delete(node)
     db.commit()

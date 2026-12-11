@@ -41,9 +41,15 @@ export default function PromotionsPage() {
       <AdminHeader
         title="Акции"
         actions={
-          <Link href="/admin/promotions/new" className="btn btn-primary btn-sm">
-            + Новая акция
-          </Link>
+          <>
+            {/* «Баннеры и сторис» is not in the menu: it is made for promotions. */}
+            <Link href="/admin/creatives" className="btn btn-outline btn-sm">
+              Баннеры и сторис
+            </Link>
+            <Link href="/admin/promotions/new" className="btn btn-primary btn-sm">
+              + Новая акция
+            </Link>
+          </>
         }
       />
       <p className="mb-4 text-sm text-muted">

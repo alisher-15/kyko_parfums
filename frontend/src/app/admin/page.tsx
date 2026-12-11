@@ -35,7 +35,7 @@ export default function AdminDashboard() {
               Приёмка
             </Link>
             <Link href="/admin/pos" className="btn btn-primary btn-sm">
-              + Продажа в магазине
+              Касса
             </Link>
           </>
         }
@@ -72,7 +72,7 @@ export default function AdminDashboard() {
         <Tile
           label={`Нужно заказать у поставщика · ${data.units_backordered} шт.`}
           value={data.variants_backordered}
-          href="/admin/products?backordered=true"
+          href="/admin/products?stock_state=minus"
           accent={data.variants_backordered > 0}
         />
         <Tile label="Мало на складе · 1–5 шт., объёмов" value={data.variants_few} href="/admin/products?stock_state=few" />

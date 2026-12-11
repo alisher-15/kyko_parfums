@@ -13,6 +13,8 @@ import type { Filters, ProductPage, PromotionPublic } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 
 const PAGE_SIZE = 24;
+// «Группа ароматов» shows the commonest groups, the rest behind «Ещё».
+const GROUPS_SHOWN = 8;
 
 const SORTS = [
   { value: "default", label: "По умолчанию" },
@@ -35,6 +37,8 @@ export function CatalogView() {
       brand_id: params.getAll("brand_id"),
       gender: params.getAll("gender"),
       type: params.getAll("type"),
+      // The olfactory group («Группа ароматов»), Product.category.
+      category: params.getAll("category"),
       min_price: params.get("min_price") ?? undefined,
       max_price: params.get("max_price") ?? undefined,
       is_new: params.get("is_new") === "true" || undefined,
@@ -105,6 +109,7 @@ export function CatalogView() {
     query.brand_id.length +
     query.gender.length +
     query.type.length +
+    query.category.length +
     (query.min_price ? 1 : 0) +
     (query.max_price ? 1 : 0) +
     (query.is_new ? 1 : 0) +
@@ -317,6 +322,7 @@ function FilterPanel({
     brand_id: string[];
     gender: string[];
     type: string[];
+    category: string[];
     min_price?: string;
     max_price?: string;
     is_new?: boolean;
@@ -330,6 +336,13 @@ function FilterPanel({
   activeCount: number;
 }) {
   const [brandSearch, setBrandSearch] = useState("");
+  const [allGroups, setAllGroups] = useState(false);
+  // The commonest groups first, eight until «Ещё»; an older server sends only the names.
+  const groups = filters.category_counts ?? filters.categories.map((name) => ({ name, count: 0 }));
+  const shownGroups =
+    allGroups || groups.length <= GROUPS_SHOWN
+      ? groups
+      : groups.filter((g, i) => i < GROUPS_SHOWN || query.category.includes(g.name));
   const [minPrice, setMinPrice] = useState(query.min_price ?? "");
   const [maxPrice, setMaxPrice] = useState(query.max_price ?? "");
 
@@ -429,6 +442,28 @@ function FilterPanel({
         </div>
       </FilterGroup>
 
+      {groups.length > 0 && (
+        <FilterGroup title="Группа ароматов">
+          {shownGroups.map((g) => (
+            <Check
+              key={g.name}
+              checked={query.category.includes(g.name)}
+              onChange={() => toggle("category", g.name)}
+            >
+              {g.name} {g.count > 0 && <span className="text-xs text-muted">{g.count}</span>}
+            </Check>
+          ))}
+          {groups.length > GROUPS_SHOWN && (
+            <button
+              type="button"
+              className="mt-1 text-sm text-gold-dark underline-offset-2 hover:underline"
+              onClick={() => setAllGroups(!allGroups)}
+            >
+              {allGroups ? "Свернуть" : `Ещё ${groups.length - shownGroups.length}`}
+            </button>
+          )}
+        </FilterGroup>
+      )}
 
       {filters.types.length > 0 && (
         <FilterGroup title="Тип">
@@ -462,6 +497,7 @@ function FilterPanel({
                   "brand_id",
                   "gender",
                   "type",
+                  "category",
                   "min_price",
                   "max_price",
                   "is_new",

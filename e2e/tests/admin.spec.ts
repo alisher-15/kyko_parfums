@@ -253,6 +253,10 @@ test.describe("Админка", () => {
   test("настройки цен сохраняются", async ({ page }) => {
     const admin = await adminToken();
     await page.goto("/admin/settings");
+    await expect(page.getByRole("heading", { level: 1, name: "Настройки" })).toBeVisible();
+    // The everyday switches come first; the price thresholds are folded under «Дополнительно».
+    await expect(page.getByText("По сумме заказа")).toBeHidden();
+    await page.getByText("Дополнительно: пороги оптовых цен").click();
     await expect(page.getByText("По сумме заказа")).toBeVisible();
     const { updated_at: _, ...settings } = await api("GET", "/admin/settings/pricing", admin);
     try {
@@ -277,8 +281,8 @@ test.describe("Админка", () => {
   test("разделы склада и кассы открываются", async ({ page }) => {
     for (const [path, heading] of [
       ["/admin/receipts", "Приёмка"],
-      ["/admin/inventory", "Инвентаризация"],
-      ["/admin/pos", "Продажа"],
+      ["/admin/inventory", "Пересчёт"],
+      ["/admin/pos", "Касса"],
     ]) {
       await page.goto(path);
       await expect(page.getByText(heading).first()).toBeVisible();

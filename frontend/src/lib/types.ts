@@ -231,9 +231,22 @@ export interface Filters {
   brands: (BrandBrief & { product_count: number })[];
   genders: Gender[];
   categories: string[];
+  /** The olfactory groups with their products, most common first (absent from older servers). */
+  category_counts?: NameCount[];
   types: string[];
   price_min: number | null;
   price_max: number | null;
+}
+
+export interface NameCount {
+  name: string;
+  count: number;
+}
+
+/** GET /admin/products/field-values: what the product form suggests, most common first. */
+export interface FieldValues {
+  groups: NameCount[];
+  longevity: NameCount[];
 }
 
 export interface PricingRules {

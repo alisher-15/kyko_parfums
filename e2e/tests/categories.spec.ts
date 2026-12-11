@@ -122,19 +122,26 @@ test.describe("Разделы каталога", () => {
     await expect(page.getByRole("region", { name: "Для кого" })).toHaveCount(0);
   });
 
-  test("админка: раздел у товара и группа в «Категориях»", async ({ page }) => {
+  test("админка: раздел у товара и группа в «Разделах»", async ({ page }) => {
     const admin = await adminToken();
     await loginAsAdmin(page);
 
     // A new product starts as a perfume; a cosmetics section hides the perfume fields.
     await page.goto("/admin/products/new");
     const section = page.getByLabel("Раздел");
-    await expect(section.locator("option:checked")).toHaveText("Парфюмерия");
-    await expect(page.getByLabel("Олфактивная группа")).toBeVisible();
-    await section.selectOption({ label: "   Губы" });
-    await expect(page.getByLabel("Олфактивная группа")).toHaveCount(0);
+    await expect(section.locator("option:checked")).toHaveText(/^Парфюмерия( · \d+)?$/);
+    await expect(page.getByLabel("Группа ароматов")).toBeVisible();
+    // Only the sections with products are offered, with their counts; the empty ones on request.
+    for (const option of await section.locator("option").allTextContents()) {
+      if (option.startsWith("—")) continue;
+      expect(option).toMatch(/ · \d+$/);
+    }
+    await page.getByLabel(/Показать все разделы/).check();
+    const lips = section.locator("option", { hasText: /^Макияж \/ Губы( · \d+)?$/ });
+    await section.selectOption((await lips.getAttribute("value"))!);
+    await expect(page.getByLabel("Группа ароматов")).toHaveCount(0);
 
-    // A group added in «Категории» can be renamed and deleted while it is empty.
+    // A group added in «Разделы» can be renamed and deleted while it is empty.
     const name = `Тушь ${Date.now()}`;
     await page.goto("/admin/categories");
     const makeup = page.locator(".card").filter({ hasText: "Макияж" }).first();

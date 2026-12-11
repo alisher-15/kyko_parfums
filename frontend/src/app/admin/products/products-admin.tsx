@@ -12,7 +12,7 @@ import { GENDER_LABELS, emptyDecantsNote, isEmptyDecant, money, volumeLabel } fr
 import { PRODUCTS_LIST, rememberProductsList } from "@/lib/products-list";
 import { normalizeScan } from "@/lib/scan-code";
 import { findScanned, summaryHref, type ScanHit } from "@/lib/scan-summary";
-import { categoryOptions, fullName } from "@/lib/categories";
+import { fullName, sectionChoices } from "@/lib/categories";
 import type { AdminCategory, AdminProduct, Brand, Page } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 
@@ -49,12 +49,12 @@ export function ProductsAdmin() {
   const categoryId = params.get("category_id") ?? "";
   const active = params.get("is_active") ?? "";
   const noVariants = params.get("no_variants") === "true";
-  const backordered = params.get("backordered") === "true";
   const onlyNew = params.get("is_new") === "true";
   const noPhoto = params.get("no_photo") === "true";
   const noBarcode = params.get("no_barcode") === "true";
   const priceCheck = params.get("price_check") ?? "";
-  const stockState = params.get("stock_state") ?? "";
+  // «Нужно заказать» is the «В минусе» of the stock filter; old links say backordered=true.
+  const stockState = params.get("stock_state") ?? (params.get("backordered") === "true" ? "minus" : "");
   const noCost = params.get("no_cost") === "true";
   const page = Math.max(1, Math.floor(Number(params.get("page"))) || 1);
 
@@ -110,7 +110,6 @@ export function ProductsAdmin() {
       category_id: categoryId,
       is_active: active,
       no_variants: noVariants || undefined,
-      backordered: backordered || undefined,
       is_new: onlyNew || undefined,
       no_photo: noPhoto || undefined,
       no_barcode: noBarcode || undefined,
@@ -174,10 +173,9 @@ export function ProductsAdmin() {
         >
           <option value="">Все разделы</option>
           {tree.data &&
-            categoryOptions(tree.data).map((c) => (
+            sectionChoices(tree.data, { selected: Number(categoryId) || null }).options.map((c) => (
               <option key={c.id} value={c.id}>
-                {"\u00a0\u00a0\u00a0".repeat(c.depth)}
-                {c.label.trim()}
+                {c.label}
               </option>
             ))}
           <option value="0">Без раздела</option>
@@ -189,7 +187,7 @@ export function ProductsAdmin() {
           aria-label="На сайте"
         >
           <option value="">На сайте и скрытые</option>
-          <option value="true">Опубликованные</option>
+          <option value="true">На сайте</option>
           <option value="false">Скрытые</option>
         </select>
         <select
@@ -207,13 +205,13 @@ export function ProductsAdmin() {
         <select
           className="input w-auto"
           value={stockState}
-          onChange={(e) => setFilters({ stock_state: e.target.value })}
+          onChange={(e) => setFilters({ stock_state: e.target.value, backordered: "" })}
           aria-label="Остаток"
         >
           <option value="">Остаток: любой</option>
           <option value="few">Мало (1–5 шт.)</option>
           <option value="out">Нет в наличии</option>
-          <option value="minus">В минусе (под заказ)</option>
+          <option value="minus">Нужно заказать (в минусе)</option>
         </select>
         <label className="flex items-center gap-2 text-sm">
           <input
@@ -232,15 +230,6 @@ export function ProductsAdmin() {
             onChange={(e) => setFilters({ no_variants: e.target.checked })}
           />
           Без цен/объёмов
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            className="accent-gold"
-            checked={backordered}
-            onChange={(e) => setFilters({ backordered: e.target.checked })}
-          />
-          Нужно заказать
         </label>
         <label className="flex items-center gap-2 text-sm">
           <input

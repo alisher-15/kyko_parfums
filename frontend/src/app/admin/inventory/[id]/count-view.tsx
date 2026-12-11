@@ -108,12 +108,12 @@ export function CountView({ id }: { id: number }) {
   return (
     <div className="space-y-5">
       <Link href="/admin/inventory" className="text-sm text-muted hover:text-ink">
-        ← Все инвентаризации
+        ← Все пересчёты
       </Link>
       <AdminHeader
         title={
           <>
-            Инвентаризация № {count.id}{" "}
+            Пересчёт № {count.id}{" "}
             <span className={`chip align-middle font-sans ${draft ? "border-gold text-gold" : ""}`}>
               {draft ? "Идёт пересчёт" : "Проведена"}
             </span>
@@ -126,7 +126,7 @@ export function CountView({ id }: { id: number }) {
         <div className="grid gap-4 lg:grid-cols-2">
           <div className="card p-4">
             <div className="label">Сканер</div>
-            <ScanField onScan={scan} cameraTitle={`Инвентаризация № ${count.id}`} />
+            <ScanField onScan={scan} cameraTitle={`Пересчёт № ${count.id}`} />
             <p className="mt-2 text-xs text-muted">
               Один скан — одна штука. Несколько одинаковых — впишите количество в строке.
             </p>
@@ -251,7 +251,7 @@ export function CountView({ id }: { id: number }) {
                   setConfirmPost(false);
                   run(
                     () => api<StockCount>(`${base}/post`, { method: "POST" }),
-                    "Инвентаризация проведена, остатки исправлены",
+                    "Пересчёт проведён, остатки исправлены",
                   );
                 }}
               >
@@ -274,13 +274,13 @@ export function CountView({ id }: { id: number }) {
                 disabled={busy || count.items.length === 0}
                 onClick={() => setConfirmPost(true)}
               >
-                Провести инвентаризацию
+                Провести пересчёт
               </button>
               <button
                 className="btn btn-danger"
                 disabled={busy}
                 onClick={() => {
-                  if (!confirm("Удалить эту инвентаризацию?")) return;
+                  if (!confirm("Удалить этот пересчёт?")) return;
                   run(async () => {
                     await api(base, { method: "DELETE" });
                     router.replace("/admin/inventory");

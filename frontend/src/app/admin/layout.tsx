@@ -2,11 +2,11 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { RequireAuth } from "@/components/RequireAuth";
 import { ErrorBox } from "@/components/ui";
 import { useAuth } from "@/lib/auth";
-import { ADMIN_NAV, STAFF_ROLES, may, navItemOf, staffHome } from "@/lib/staff";
+import { STAFF_ROLES, may, navGroupsFor, navItemOf, pageLabelOf, staffHome } from "@/lib/staff";
 
 
 export default function AdminLayout({ children }: { children: ReactNode }) {
@@ -19,11 +19,15 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (role && pathname === "/admin" && !allowed) router.replace(staffHome(role));
   }, [role, pathname, allowed, router]);
-  // Phones show the menu as a sideways strip: keep the open section in view.
-  const activeRef = useRef<HTMLAnchorElement>(null);
-  useEffect(() => {
-    activeRef.current?.scrollIntoView({ block: "nearest", inline: "center" });
-  }, [pathname]);
+  // Phones show a «Меню» button with the page's name; the grouped list opens under it.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuPath, setMenuPath] = useState(pathname);
+  if (menuPath !== pathname) {
+    // A page opened from the menu closes it.
+    setMenuPath(pathname);
+    setMenuOpen(false);
+  }
+  const current = navItemOf(pathname).href;
 
   return (
     <RequireAuth roles={STAFF_ROLES}>
@@ -44,23 +48,48 @@ export default function AdminLayout({ children }: { children: ReactNode }) {
               </button>
             </div>
           </div>
-          <nav className="flex gap-1 overflow-x-auto px-3 pb-3 text-sm lg:flex-col lg:overflow-visible">
-            {ADMIN_NAV.filter((n) => may(role, n.area)).map((n) => {
-              const active = n.href === "/admin" ? pathname === n.href : pathname.startsWith(n.href);
-              return (
-                <Link
-                  key={n.href}
-                  href={n.href}
-                  ref={active ? activeRef : undefined}
-                  aria-current={active ? "page" : undefined}
-                  className={`rounded-lg px-3 py-2 whitespace-nowrap ${
-                    active ? "bg-white/10 font-semibold text-white" : "hover:bg-white/5 hover:text-white"
-                  }`}
-                >
-                  {n.label}
-                </Link>
-              );
-            })}
+          <button
+            type="button"
+            className="mx-3 mb-3 flex w-[calc(100%-1.5rem)] items-center justify-between rounded-lg bg-white/10 px-3 py-2 text-sm text-white lg:hidden"
+            aria-expanded={menuOpen}
+            aria-controls="admin-menu"
+            onClick={() => setMenuOpen((o) => !o)}
+          >
+            <span>
+              <span className="text-stone-400">Меню · </span>
+              <span className="font-semibold">{pageLabelOf(pathname)}</span>
+            </span>
+            <span aria-hidden>{menuOpen ? "▲" : "▼"}</span>
+          </button>
+          <nav
+            id="admin-menu"
+            className={`${menuOpen ? "block" : "hidden"} max-h-[70vh] overflow-y-auto px-3 pb-3 text-sm lg:block lg:max-h-[calc(100vh-9rem)]`}
+          >
+            {navGroupsFor(role).map((g) => (
+              <div key={g.title} className="mb-2">
+                {/* A group of one with the item's own name needs no heading («Настройки»). */}
+                {!(g.items.length === 1 && g.items[0].label === g.title) && (
+                  <div className="px-3 pt-2 pb-1 text-[11px] font-semibold tracking-wider text-stone-500 uppercase">
+                    {g.title}
+                  </div>
+                )}
+                {g.items.map((n) => {
+                  const active = n.href === current;
+                  return (
+                    <Link
+                      key={n.href}
+                      href={n.href}
+                      aria-current={active ? "page" : undefined}
+                      className={`block rounded-lg px-3 py-1.5 whitespace-nowrap ${
+                        active ? "bg-white/10 font-semibold text-white" : "hover:bg-white/5 hover:text-white"
+                      }`}
+                    >
+                      {n.label}
+                    </Link>
+                  );
+                })}
+              </div>
+            ))}
           </nav>
           <div className="hidden px-6 py-4 text-xs lg:absolute lg:bottom-0 lg:block">
             <Link href="/" className="block py-1 hover:text-white">

@@ -6,7 +6,7 @@ import { AdminHeader } from "@/components/admin/AdminHeader";
 import { ImageUpload } from "@/components/admin/ImageUpload";
 import { ErrorBox, Spinner } from "@/components/ui";
 import { api } from "@/lib/api";
-import { KIND_LABELS, childrenOf, pathOf } from "@/lib/categories";
+import { KIND_LABELS, childrenOf, pathOf, sectionChoices } from "@/lib/categories";
 import { plural } from "@/lib/format";
 import type { AdminCategory, CategoryKind } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
@@ -27,6 +27,9 @@ export default function AdminCategoriesPage() {
   const [msg, setMsg] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [kind, setKind] = useState<CategoryKind>("cosmetics");
+  const [hideEmpty, setHideEmpty] = useState(false);
+  // Sections are folded: their groups open on «▸». `null`: as each section decides.
+  const [allOpen, setAllOpen] = useState<boolean | null>(null);
 
   const run: Run = async (fn) => {
     setMsg(null);
@@ -50,13 +53,13 @@ export default function AdminCategoriesPage() {
 
   return (
     <div className="max-w-4xl space-y-4">
-      <AdminHeader title="Категории" />
+      <AdminHeader title="Разделы" />
       <p className="text-sm text-muted">
         Разделы — это плитки вверху главной страницы (как в Kaspi) в этом порядке, группы внутри —
         подборки на странице раздела. Раздел или группа без товаров на сайте не показываются. У
         раздела можно задать картинку плитки: квадратную, предмет на белом или прозрачном фоне; без
         неё на плитке будет фото одного из его товаров. Тип раздела задаёт поля товара: у парфюмерии
-        есть концентрация (EDP, EDT), ноты и олфактивная группа, у косметики их нет. Уровней не
+        есть концентрация (EDP, EDT), ноты и группа ароматов, у косметики их нет. Уровней не
         больше трёх: раздел → группа → вид (Макияж → Губы → Помада).
       </p>
 
@@ -91,24 +94,70 @@ export default function AdminCategoriesPage() {
 
       {msg && <ErrorBox>{msg}</ErrorBox>}
 
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            className="accent-gold"
+            checked={hideEmpty}
+            onChange={(e) => setHideEmpty(e.target.checked)}
+          />
+          Скрыть пустые
+        </label>
+        <button type="button" className="btn btn-outline btn-sm" onClick={() => setAllOpen(true)}>
+          Развернуть все
+        </button>
+        <button type="button" className="btn btn-outline btn-sm" onClick={() => setAllOpen(false)}>
+          Свернуть все
+        </button>
+      </div>
+
       <div className="space-y-3">
-        {childrenOf(data, null).map((section) => (
-          <div key={section.id} className="card p-2">
-            <Node node={section} all={data} run={run} />
-          </div>
-        ))}
+        {childrenOf(data, null)
+          .filter((section) => !hideEmpty || section.product_count > 0)
+          .map((section) => (
+            <div key={section.id} className="card p-2">
+              <Node
+                node={section}
+                all={data}
+                run={run}
+                hideEmpty={hideEmpty}
+                allOpen={allOpen}
+                onToggle={() => setAllOpen(null)}
+              />
+            </div>
+          ))}
       </div>
     </div>
   );
 }
 
-function Node({ node, all, run }: { node: AdminCategory; all: AdminCategory[]; run: Run }) {
-  const [mode, setMode] = useState<"view" | "edit" | "add">("view");
+function Node({
+  node,
+  all,
+  run,
+  hideEmpty,
+  allOpen,
+  onToggle,
+}: {
+  node: AdminCategory;
+  all: AdminCategory[];
+  run: Run;
+  hideEmpty: boolean;
+  /** «Развернуть все» / «Свернуть все»; null: each section as the owner left it. */
+  allOpen: boolean | null;
+  onToggle: () => void;
+}) {
+  const [mode, setMode] = useState<"view" | "edit" | "add" | "move">("view");
+  const [ownOpen, setOwnOpen] = useState(false);
   const depth = pathOf(all, node.id).length;
-  const children = childrenOf(all, node.id);
+  // Only a section folds: its groups are few and shown whole once it is open.
+  const open = depth > 1 || (allOpen ?? ownOpen);
+  const allChildren = childrenOf(all, node.id);
+  const children = allChildren.filter((c) => !hideEmpty || c.product_count > 0);
   const siblings = childrenOf(all, node.parent_id);
   const index = siblings.findIndex((c) => c.id === node.id);
-  const empty = children.length === 0 && node.product_count === 0;
+  const empty = allChildren.length === 0 && node.product_count === 0;
 
   const move = (direction: "up" | "down") =>
     run(() =>
@@ -129,6 +178,21 @@ function Node({ node, all, run }: { node: AdminCategory; all: AdminCategory[]; r
         style={{ marginLeft: (depth - 1) * 24 }}
       >
         {depth === 1 && (
+          <button
+            type="button"
+            className="w-6 shrink-0 text-muted hover:text-ink disabled:opacity-30"
+            disabled={allChildren.length === 0}
+            aria-expanded={allChildren.length ? open : undefined}
+            aria-label={`${node.name}: ${open ? "свернуть" : "развернуть"} группы`}
+            onClick={() => {
+              setOwnOpen(!open);
+              onToggle();
+            }}
+          >
+            {open ? "▾" : "▸"}
+          </button>
+        )}
+        {depth === 1 && (
           <span className="h-12 w-12 shrink-0 overflow-hidden rounded-xl border border-line bg-white">
             {node.image_url && (
               <img src={node.image_url} alt="" className="h-full w-full object-contain" />
@@ -146,6 +210,11 @@ function Node({ node, all, run }: { node: AdminCategory; all: AdminCategory[]; r
           >
             {node.product_count} {plural(node.product_count, "товар", "товара", "товаров")}
           </Link>
+          {depth === 1 && !open && allChildren.length > 0 && (
+            <span className="ml-2 text-xs text-muted">
+              · {allChildren.length} {plural(allChildren.length, "группа", "группы", "групп")}
+            </span>
+          )}
         </div>
         <div className="flex flex-wrap gap-1">
           <button
@@ -174,6 +243,11 @@ function Node({ node, all, run }: { node: AdminCategory; all: AdminCategory[]; r
           <button type="button" className="btn btn-outline btn-sm" onClick={() => setMode("edit")}>
             Изменить
           </button>
+          {node.product_count > 0 && (
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => setMode("move")}>
+              Перенести все товары в…
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-danger btn-sm"
@@ -187,15 +261,39 @@ function Node({ node, all, run }: { node: AdminCategory; all: AdminCategory[]; r
       </div>
 
       {mode === "add" && (
-        <AddChild parent={node} run={run} onDone={() => setMode("view")} depth={depth} />
+        <AddChild
+          parent={node}
+          run={run}
+          onDone={(added) => {
+            setMode("view");
+            // The new group is shown: its section opens.
+            if (added) {
+              setOwnOpen(true);
+              onToggle();
+            }
+          }}
+          depth={depth}
+        />
+      )}
+      {mode === "move" && (
+        <MoveProducts node={node} all={all} run={run} onDone={() => setMode("view")} depth={depth} />
       )}
       {mode === "edit" && (
         <EditNode node={node} all={all} run={run} onDone={() => setMode("view")} depth={depth} />
       )}
 
-      {children.map((c) => (
-        <Node key={c.id} node={c} all={all} run={run} />
-      ))}
+      {open &&
+        children.map((c) => (
+          <Node
+            key={c.id}
+            node={c}
+            all={all}
+            run={run}
+            hideEmpty={hideEmpty}
+            allOpen={allOpen}
+            onToggle={onToggle}
+          />
+        ))}
     </div>
   );
 }
@@ -209,13 +307,13 @@ function AddChild({
   parent: AdminCategory;
   depth: number;
   run: Run;
-  onDone: () => void;
+  onDone: (added: boolean) => void;
 }) {
   const [name, setName] = useState("");
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const ok = await run(() => api("/admin/categories", { body: { name, parent_id: parent.id } }));
-    if (ok) onDone();
+    if (ok) onDone(true);
   };
   return (
     <form
@@ -234,7 +332,7 @@ function AddChild({
         onChange={(e) => setName(e.target.value)}
       />
       <button className="btn btn-primary btn-sm">Добавить</button>
-      <button type="button" className="btn btn-outline btn-sm" onClick={onDone}>
+      <button type="button" className="btn btn-outline btn-sm" onClick={() => onDone(false)}>
         Отмена
       </button>
     </form>
@@ -330,6 +428,71 @@ function EditNode({
         </div>
       )}
       <button className="btn btn-primary btn-sm">Сохранить</button>
+      <button type="button" className="btn btn-outline btn-sm" onClick={onDone}>
+        Отмена
+      </button>
+    </form>
+  );
+}
+
+/**
+ * «Перенести все товары в…»: the products of this node and of all its groups go to another node,
+ * so the section can be emptied and deleted. Not into itself or its own groups.
+ */
+function MoveProducts({
+  node,
+  all,
+  depth,
+  run,
+  onDone,
+}: {
+  node: AdminCategory;
+  all: AdminCategory[];
+  depth: number;
+  run: Run;
+  onDone: () => void;
+}) {
+  const [target, setTarget] = useState("");
+  const inside = new Set<number>();
+  const collect = (id: number) => {
+    inside.add(id);
+    childrenOf(all, id).forEach((c) => collect(c.id));
+  };
+  collect(node.id);
+  const targets = sectionChoices(all, { showAll: true }).options.filter((c) => !inside.has(c.id));
+  const count = node.product_count;
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    const to = targets.find((c) => String(c.id) === target);
+    if (!to) return;
+    const what = `${count} ${plural(count, "товар", "товара", "товаров")}`;
+    if (!confirm(`Перенести ${what} из «${node.name}» в «${to.label}»?`)) return;
+    const body = { target_id: Number(target) };
+    if (await run(() => api(`/admin/categories/${node.id}/move-products`, { body }))) onDone();
+  };
+  return (
+    <form
+      onSubmit={submit}
+      className="my-1 flex flex-wrap items-end gap-2 rounded-xl border border-line px-3 py-3"
+      style={{ marginLeft: (depth - 1) * 24 }}
+    >
+      <label className="min-w-56 flex-1">
+        <span className="label">
+          Перенести {count} {plural(count, "товар", "товара", "товаров")}
+          {childrenOf(all, node.id).length ? " (с группами)" : ""} в
+        </span>
+        <select className="input" required value={target} onChange={(e) => setTarget(e.target.value)}>
+          <option value="">— выберите раздел —</option>
+          {targets.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <button className="btn btn-primary btn-sm" disabled={!target}>
+        Перенести
+      </button>
       <button type="button" className="btn btn-outline btn-sm" onClick={onDone}>
         Отмена
       </button>

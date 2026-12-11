@@ -196,7 +196,11 @@ function Checkout({ user }: { user: User | null }) {
                 type="tel"
                 aria-invalid={!!form.contact_phone.trim() && !phoneOk}
                 value={form.contact_phone}
-                onChange={(e) => set("contact_phone")({ target: { value: formatPhone(e.target.value) } })}
+                onChange={(e) => {
+                  // A message about the phone goes once the number is being fixed.
+                  if (error?.startsWith("Укажите телефон")) setError(null);
+                  set("contact_phone")({ target: { value: formatPhone(e.target.value) } });
+                }}
                 placeholder="+7 ___ ___ __ __"
               />
             </Field>

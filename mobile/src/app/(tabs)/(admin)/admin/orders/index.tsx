@@ -38,7 +38,7 @@ function Orders() {
           <Button
             small
             icon="add"
-            title="Продажа"
+            title="Касса"
             onPress={() => router.push("/admin/pos")}
             style={{ minHeight: 46 }}
           />

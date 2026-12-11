@@ -3,6 +3,7 @@ import { useState } from "react";
 import { View } from "react-native";
 import { AdminScreen } from "@/components/admin/kit";
 import { ProductSummary } from "@/components/admin/product-summary";
+import { SummaryActions } from "@/components/admin/summary-actions";
 import { CameraScanner, normalizeScan, type ScanResult } from "@/components/admin/scan";
 import { Button, EmptyState, ErrorState, Loader } from "@/components/ui";
 import type { AdminProduct, VariantSupplierPrice } from "@/lib/admin-types";
@@ -96,11 +97,12 @@ function Summary({ productId, variantId }: { productId: number; variantId: numbe
   }
   if (!product.data) return <Loader />;
   const p = product.data;
+  const data = fromAdminProduct(p, variantId, prices.data ?? []);
 
   return (
     <View style={{ flex: 1 }}>
       <ProductSummary
-        data={fromAdminProduct(p, variantId, prices.data ?? [])}
+        data={data}
         onPickVolume={(id) => router.setParams({ product: String(p.id), variant: String(id) })}
         refreshing={product.isRefetching}
         onRefresh={() => {
@@ -108,6 +110,13 @@ function Summary({ productId, variantId }: { productId: number; variantId: numbe
           void prices.refetch();
         }}
       >
+        {data.volume && (
+          <SummaryActions
+            key={`${data.volume.id}-${data.volume.retail_price}-${data.volume.is_active}`}
+            volume={data.volume}
+            onSaved={() => void product.refetch()}
+          />
+        )}
         <Button
           title="Открыть карточку"
           icon="create-outline"

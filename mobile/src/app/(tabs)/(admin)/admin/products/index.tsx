@@ -1,72 +1,69 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { router, useLocalSearchParams } from "expo-router";
 import { useMemo, useState } from "react";
-import { FlatList, Pressable, RefreshControl, StyleSheet, Switch, View } from "react-native";
+import {
+  FlatList,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  View,
+} from "react-native";
 import { Sheet } from "@/components/catalog";
-import { AdminScreen, ChipPicker, Pill, SearchBox } from "@/components/admin/kit";
+import { AdminScreen, ChipPicker, Pill, SearchBox, confirm } from "@/components/admin/kit";
 import { CameraScanner, normalizeScan, type ScanResult } from "@/components/admin/scan";
 import { ProductImage } from "@/components/product";
 import { Button, Chip, EmptyState, ErrorState, Loader, Muted, Notice, Txt } from "@/components/ui";
-import type { AdminCategory, AdminProduct } from "@/lib/admin-types";
-import { errorText } from "@/lib/api";
+import type {
+  AdminCategory,
+  AdminProduct,
+  ProductsBulkAction,
+  ProductsBulkResult,
+} from "@/lib/admin-types";
+import { api, errorText } from "@/lib/api";
 import { brandChoices } from "@/lib/brand-options";
 import { fullName, sectionChoices } from "@/lib/categories";
 import { XLSX, saveAndShare } from "@/lib/files";
-import { emptyDecantsNote, isEmptyDecant, tenge, volumeLabel } from "@/lib/format";
+import { GENDER_LABELS, emptyDecantsNote, isEmptyDecant, tenge, volumeLabel } from "@/lib/format";
+import {
+  EMPTY_FILTERS,
+  MAX_PICK,
+  PICK_LIMIT_TEXT,
+  SORTS,
+  TOGGLES,
+  TYPES,
+  bulkQuestion,
+  costOf,
+  filterChips,
+  filtersQuery,
+  markupLabel,
+  pickAll,
+  pickOne,
+  withoutFilter,
+  type ProductFilters,
+} from "@/lib/product-admin";
 import { useApi, usePages } from "@/lib/queries";
 import { findScanned, type ScanHit } from "@/lib/scan-summary";
-import type { Brand } from "@/lib/types";
+import type { Brand, Gender } from "@/lib/types";
 import { colors, fonts, radius } from "@/theme";
+
+type Filters = ProductFilters;
+const EMPTY = EMPTY_FILTERS;
 
 /** Brands in the filter before «Ещё N — уточните поиск». */
 const BRANDS_SHOWN = 10;
 
-type PriceCheck = "" | "below_cost" | "markup_down" | "markup_up";
-
-interface Filters {
-  brand_id: string;
-  /** A section or group with everything in it; "0" = products not placed anywhere. */
-  category_id: string;
-  is_active: "" | "true" | "false";
-  price_check: PriceCheck;
-  /** «few» 1–5 left, «out» none, «minus» owed to customers. */
-  stock_state: "" | "few" | "out" | "minus";
-  no_cost: boolean;
-  no_variants: boolean;
-  is_new: boolean;
-  no_photo: boolean;
-  no_barcode: boolean;
-}
-
-const EMPTY: Filters = {
-  brand_id: "",
-  category_id: "",
-  is_active: "",
-  price_check: "",
-  stock_state: "",
-  no_cost: false,
-  no_variants: false,
-  is_new: false,
-  no_photo: false,
-  no_barcode: false,
-};
-
-const TOGGLES: {
-  key: "no_variants" | "is_new" | "no_photo" | "no_barcode" | "no_cost";
-  label: string;
-}[] = [
-  { key: "no_cost", label: "В наличии без себестоимости" },
-  { key: "no_variants", label: "Без цен / объёмов" },
-  { key: "is_new", label: "Выбор Kyko" },
-  { key: "no_photo", label: "Без фото" },
-  { key: "no_barcode", label: "Без штрихкода" },
-];
-
 /** How many of the folded filters («Ещё фильтры») are set. */
 function rareFilters(f: Filters): number {
-  return [f.is_active, f.stock_state, f.price_check, ...TOGGLES.map((t) => f[t.key])].filter(
-    Boolean,
-  ).length;
+  return [
+    f.is_active,
+    f.stock_state,
+    f.price_check,
+    f.gender,
+    f.type,
+    ...TOGGLES.map((t) => f[t.key]),
+  ].filter(Boolean).length;
 }
 
 export default function ProductsAdminScreen() {
@@ -84,8 +81,11 @@ function Products() {
     category_id?: string;
     stock_state?: string;
     no_cost?: string;
+    not_sold?: string;
     /** «Выбор Kyko» (the home page's block of that name links here). */
     is_new?: string;
+    /** A brand's products («Товары бренда» in «Бренды»). */
+    brand_id?: string;
     /** A search to open with (a code several products carry, from the scan summary). */
     q?: string;
   }>();
@@ -97,48 +97,74 @@ function Products() {
     setSearchParam(params.q);
     if (params.q) setQ(params.q);
   }
-  const [filters, setFilters] = useState<Filters>({
+  const fromParams = (): Filters => ({
     ...EMPTY,
     no_variants: params.no_variants === "true",
     no_cost: params.no_cost === "true",
+    not_sold: params.not_sold === "true",
     is_new: params.is_new === "true",
     // «Нужно заказать» is the «minus» of the stock filter; older links say backordered=true.
     stock_state:
       (["few", "out", "minus"] as const).find((v) => v === params.stock_state) ??
       (params.backordered === "true" ? "minus" : ""),
     category_id: params.category_id ?? "",
+    brand_id: params.brand_id ?? "",
   });
+  const [filters, setFilters] = useState<Filters>(fromParams);
+  // Opened again from another screen with other filters (a tile, a brand): they replace these.
+  const paramsKey = JSON.stringify([
+    params.backordered,
+    params.no_variants,
+    params.no_cost,
+    params.not_sold,
+    params.is_new,
+    params.stock_state,
+    params.category_id,
+    params.brand_id,
+  ]);
+  const [openedWith, setOpenedWith] = useState(paramsKey);
+  if (paramsKey !== openedWith) {
+    setOpenedWith(paramsKey);
+    setFilters(fromParams());
+  }
   const [open, setOpen] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [scanned, setScanned] = useState<ScanResult | null>(null);
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const query = useMemo(
-    () => ({
-      q,
-      brand_id: filters.brand_id,
-      category_id: filters.category_id,
-      is_active: filters.is_active,
-      price_check: filters.price_check,
-      stock_state: filters.stock_state,
-      no_cost: filters.no_cost,
-      no_variants: filters.no_variants,
-      is_new: filters.is_new,
-      no_photo: filters.no_photo,
-      no_barcode: filters.no_barcode,
-    }),
-    [q, filters],
-  );
+  const query = useMemo(() => ({ q, ...filtersQuery(filters) }), [q, filters]);
   const products = usePages<AdminProduct>("/admin/products", query);
   const items = useMemo(() => products.data?.pages.flatMap((p) => p.items) ?? [], [products.data]);
   const total = products.data?.pages[0]?.total;
-  const active =
-    (filters.brand_id ? 1 : 0) +
-    (filters.category_id ? 1 : 0) +
-    (filters.is_active ? 1 : 0) +
-    (filters.price_check ? 1 : 0) +
-    (filters.stock_state ? 1 : 0) +
-    TOGGLES.filter((t) => filters[t.key]).length;
+  const brands = useApi<Brand[]>("/admin/brands");
+  const chips = filterChips(filters, {
+    brand: brands.data?.find((b) => String(b.id) === filters.brand_id)?.name,
+    section:
+      filters.category_id && tree.data
+        ? fullName(tree.data, Number(filters.category_id))
+        : undefined,
+  });
+  const active = chips.length;
+  // Long press starts picking products for the bulk actions; a tap then ticks or unticks one.
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [selectedFor, setSelectedFor] = useState(JSON.stringify(query));
+  if (selectedFor !== JSON.stringify(query)) {
+    setSelectedFor(JSON.stringify(query));
+    setSelected(new Set());
+  }
+  const [done, setDone] = useState<string | null>(null);
+  const [pickNote, setPickNote] = useState<string | null>(null);
+  const toggle = (id: number) => {
+    if (selected.has(id)) {
+      const next = new Set(selected);
+      next.delete(id);
+      setSelected(next);
+      return;
+    }
+    const next = pickOne(selected, id);
+    if (next) setSelected(next);
+    else setPickNote(PICK_LIMIT_TEXT);
+  };
 
   /**
    * A barcode read by the camera: the volume that carries it opens its summary (cost, prices,
@@ -235,6 +261,14 @@ function Products() {
           />
           <Button
             small
+            kind="outline"
+            icon="water-outline"
+            title="Распивы"
+            accessibilityLabel="Цены распивов"
+            onPress={() => router.push("/admin/products/decants")}
+          />
+          <Button
+            small
             icon="add"
             title="Товар"
             testID="product-new"
@@ -244,6 +278,37 @@ function Products() {
             <Muted style={{ marginLeft: "auto", fontSize: 13 }}>{total}</Muted>
           )}
         </View>
+        {chips.length > 0 && (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{ gap: 6, alignItems: "center" }}
+          >
+            {chips.map((c) => (
+              <Pressable
+                key={c.key}
+                accessibilityRole="button"
+                accessibilityLabel={`Убрать фильтр «${c.label}»`}
+                onPress={() => setFilters(withoutFilter(filters, c.key))}
+                style={styles.filterChip}
+              >
+                <Txt style={{ fontSize: 13 }}>{c.label}</Txt>
+                <Ionicons name="close" size={14} color={colors.muted} />
+              </Pressable>
+            ))}
+            <Button
+              small
+              kind="ghost"
+              title="Сбросить фильтры"
+              onPress={() => setFilters({ ...EMPTY, sort: filters.sort })}
+            />
+          </ScrollView>
+        )}
+        {selected.size === 0 && items.length > 0 && (
+          <Muted style={{ fontSize: 12 }}>Долгое нажатие на товар — выбрать несколько.</Muted>
+        )}
+        {done && <Notice tone="success">{done}</Notice>}
+        {pickNote && selected.size > 0 && <Notice tone="warn">{pickNote}</Notice>}
         {error && <Notice tone="error">{error}</Notice>}
       </View>
       {products.error && !products.data ? (
@@ -272,8 +337,35 @@ function Products() {
             <ProductRow
               product={p}
               section={p.category_id && tree.data ? fullName(tree.data, p.category_id) : null}
+              picking={selected.size > 0}
+              picked={selected.has(p.id)}
+              onPick={() => {
+                setDone(null);
+                toggle(p.id);
+              }}
             />
           )}
+        />
+      )}
+      {selected.size > 0 && (
+        <BulkBar
+          ids={[...selected]}
+          tree={tree.data ?? []}
+          allShown={items.length > 0 && items.every((p) => selected.has(p.id))}
+          onAll={() => {
+            // At most MAX_PICK at once: the server takes no more, and a list scrolled far is longer.
+            const { picked, cut } = pickAll(items.map((p) => p.id));
+            setSelected(picked);
+            setPickNote(
+              cut ? `Выбраны первые ${MAX_PICK}: ${PICK_LIMIT_TEXT.toLowerCase()}` : null,
+            );
+          }}
+          onCancel={() => setSelected(new Set())}
+          onDone={(message) => {
+            setSelected(new Set());
+            setDone(message);
+            void products.refetch();
+          }}
         />
       )}
       <CameraScanner
@@ -305,15 +397,49 @@ function Products() {
   );
 }
 
-function ProductRow({ product: p, section }: { product: AdminProduct; section: string | null }) {
+function ProductRow({
+  product: p,
+  section,
+  picking,
+  picked,
+  onPick,
+}: {
+  product: AdminProduct;
+  section: string | null;
+  picking: boolean;
+  picked: boolean;
+  onPick: () => void;
+}) {
   const stock = p.variants.reduce((s, v) => s + v.stock, 0);
+  const filled = p.variants.filter((v) => !isEmptyDecant(v));
   return (
     <Pressable
       testID={`admin-product-${p.id}`}
-      accessibilityRole="button"
-      onPress={() => router.push({ pathname: "/admin/products/[id]", params: { id: p.id } })}
-      style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.cream }]}
+      accessibilityRole={picking ? "checkbox" : "button"}
+      accessibilityState={picking ? { checked: picked } : undefined}
+      accessibilityHint={picking ? undefined : "Долгое нажатие — выбрать несколько"}
+      accessibilityActions={picking ? undefined : [{ name: "pick", label: "Выбрать" }]}
+      onAccessibilityAction={(e) => {
+        if (e.nativeEvent.actionName === "pick") onPick();
+      }}
+      onPress={() =>
+        picking ? onPick() : router.push({ pathname: "/admin/products/[id]", params: { id: p.id } })
+      }
+      onLongPress={onPick}
+      delayLongPress={350}
+      style={({ pressed }) => [
+        styles.row,
+        picked && { borderColor: colors.gold, backgroundColor: colors.goldSoft },
+        pressed && !picked && { backgroundColor: colors.cream },
+      ]}
     >
+      {picking && (
+        <Ionicons
+          name={picked ? "checkmark-circle" : "ellipse-outline"}
+          size={22}
+          color={picked ? colors.goldDark : colors.faint}
+        />
+      )}
       <ProductImage
         uri={p.image_url ?? p.variants[0]?.photo_url}
         seed={p.id}
@@ -332,32 +458,180 @@ function ProductRow({ product: p, section }: { product: AdminProduct; section: s
         {p.variants.length === 0 ? (
           <Txt style={{ fontSize: 12, color: colors.warn }}>Нет объёмов и цен</Txt>
         ) : (
-          p.variants
-            .filter((v) => !isEmptyDecant(v))
-            .slice(0, 3)
-            .map((v) => (
+          filled.slice(0, 3).map((v) => {
+            // The owner's cost and markup of the volume (the products list is the owner's).
+            const cost = costOf(v);
+            const markup = cost ? markupLabel(cost.cost, v.retail_price) : null;
+            return (
               <Muted key={v.id} style={{ fontSize: 12 }}>
                 {volumeLabel(v.volume_ml, v.is_tester, v.option, v.is_decant)} ·{" "}
                 {tenge(v.retail_price)} · {v.stock} шт.
+                {cost ? ` · себест. ${tenge(cost.cost)}` : ""}
+                {markup && (
+                  <Txt
+                    style={{
+                      fontSize: 12,
+                      color: markup.startsWith("−") ? colors.danger : colors.muted,
+                    }}
+                  >
+                    {` (${markup})`}
+                  </Txt>
+                )}
               </Muted>
-            ))
+            );
+          })
         )}
-        {p.variants.filter((v) => !isEmptyDecant(v)).length > 3 && (
-          <Muted style={{ fontSize: 12 }}>
-            ещё {p.variants.filter((v) => !isEmptyDecant(v)).length - 3}…
-          </Muted>
-        )}
+        {filled.length > 3 && <Muted style={{ fontSize: 12 }}>ещё {filled.length - 3}…</Muted>}
         {emptyDecantsNote(p.variants) !== "" && (
           <Muted style={{ fontSize: 12 }}>{emptyDecantsNote(p.variants)}</Muted>
         )}
-        <View style={{ flexDirection: "row", gap: 6, marginTop: 2 }}>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 2 }}>
           {!p.is_active && <Pill tone="muted" label="Скрыт" />}
+          {p.is_active && p.not_sold_reason && (
+            <Pill tone="warn" label={`Не продаётся: ${p.not_sold_reason}`} />
+          )}
           {p.is_new && <Pill tone="gold" label="Выбор Kyko" />}
           {stock < 0 && <Pill tone="warn" label="под заказ" />}
         </View>
       </View>
-      <Ionicons name="chevron-forward" size={16} color={colors.faint} />
+      {!picking && <Ionicons name="chevron-forward" size={16} color={colors.faint} />}
     </Pressable>
+  );
+}
+
+/** What can be done to the picked products at once (POST /admin/products/bulk). */
+function BulkBar({
+  ids,
+  tree,
+  allShown,
+  onAll,
+  onCancel,
+  onDone,
+}: {
+  ids: number[];
+  tree: AdminCategory[];
+  allShown: boolean;
+  onAll: () => void;
+  onCancel: () => void;
+  onDone: (message: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [sheet, setSheet] = useState<"category" | "gender" | null>(null);
+  const run = async (
+    action: ProductsBulkAction,
+    value: string | number | boolean | null,
+    what: string,
+  ) => {
+    setSheet(null);
+    if (!(await confirm(what, `Товаров: ${ids.length}`, "Изменить"))) return;
+
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api<ProductsBulkResult>("/admin/products/bulk", {
+        body: { ids, action, value },
+      });
+      const tail = r.not_sold
+        ? ` · ${r.not_sold} всё ещё не продаётся (нет цены или объёмы скрыты)`
+        : "";
+      onDone(`Изменено товаров: ${r.updated}${tail}`);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <View style={styles.bulk} accessibilityLabel="Действия с выбранными">
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <Txt style={{ fontFamily: fonts.sansBold, flex: 1 }}>Выбрано: {ids.length}</Txt>
+        {!allShown && <Button small kind="ghost" title="Выбрать все" onPress={onAll} />}
+        <Button small kind="ghost" title="Отмена" onPress={onCancel} />
+      </View>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ gap: 8 }}
+      >
+        <Button
+          small
+          title="Показать на сайте"
+          loading={busy}
+          onPress={() => void run("show", null, bulkQuestion("show", ids.length))}
+        />
+        <Button
+          small
+          kind="outline"
+          title="Скрыть"
+          disabled={busy}
+          onPress={() => void run("hide", null, bulkQuestion("hide", ids.length))}
+        />
+        <Button
+          small
+          kind="outline"
+          title="Раздел…"
+          disabled={busy}
+          onPress={() => setSheet("category")}
+        />
+        <Button
+          small
+          kind="outline"
+          title="Пол…"
+          disabled={busy}
+          onPress={() => setSheet("gender")}
+        />
+        <Button
+          small
+          kind="outline"
+          title="Выбор Kyko: вкл"
+          disabled={busy}
+          onPress={() => void run("is_new", true, bulkQuestion("is_new", ids.length, true))}
+        />
+        <Button
+          small
+          kind="outline"
+          title="Выбор Kyko: выкл"
+          disabled={busy}
+          onPress={() => void run("is_new", false, bulkQuestion("is_new", ids.length, false))}
+        />
+      </ScrollView>
+      {error && <Notice tone="error">{error}</Notice>}
+      <Sheet visible={sheet === "category"} title="Раздел" onClose={() => setSheet(null)}>
+        <View style={styles.chips}>
+          {tree.map((c) => (
+            <Chip
+              key={c.id}
+              label={fullName(tree, c.id)}
+              onPress={() =>
+                void run(
+                  "category",
+                  c.id,
+                  bulkQuestion("category", ids.length, fullName(tree, c.id)),
+                )
+              }
+            />
+          ))}
+        </View>
+      </Sheet>
+      <Sheet visible={sheet === "gender"} title="Для кого" onClose={() => setSheet(null)}>
+        <View style={styles.chips}>
+          {(Object.keys(GENDER_LABELS) as Gender[]).map((g) => (
+            <Chip
+              key={g}
+              label={GENDER_LABELS[g]}
+              onPress={() =>
+                void run("gender", g, bulkQuestion("gender", ids.length, GENDER_LABELS[g]))
+              }
+            />
+          ))}
+          <Chip
+            label="Не указано"
+            onPress={() => void run("gender", null, bulkQuestion("gender", ids.length, null))}
+          />
+        </View>
+      </Sheet>
+    </View>
   );
 }
 
@@ -391,7 +665,7 @@ function FiltersSheet({
             kind="outline"
             title="Сбросить"
             style={{ flex: 1 }}
-            onPress={() => onApply(EMPTY)}
+            onPress={() => onApply({ ...EMPTY, sort: draft.sort })}
           />
           <Button title="Показать" style={{ flex: 2 }} onPress={() => onApply(draft)} />
         </View>
@@ -431,6 +705,19 @@ function FiltersSheet({
             />
           </View>
         )}
+        <View style={{ gap: 8 }}>
+          <Txt style={styles.group}>Порядок</Txt>
+          <View style={styles.chips}>
+            {SORTS.map((o) => (
+              <Chip
+                key={o.value}
+                label={o.label}
+                active={draft.sort === o.value}
+                onPress={() => setDraft({ ...draft, sort: o.value })}
+              />
+            ))}
+          </View>
+        </View>
         <Pressable
           onPress={() => setMore(!more)}
           accessibilityRole="button"
@@ -503,6 +790,42 @@ function FiltersSheet({
                 ))}
               </View>
             </View>
+            <View style={{ gap: 8 }}>
+              <Txt style={styles.group}>Для кого</Txt>
+              <View style={styles.chips}>
+                <Chip
+                  label="Все"
+                  active={!draft.gender}
+                  onPress={() => setDraft({ ...draft, gender: "" })}
+                />
+                {(Object.keys(GENDER_LABELS) as Gender[]).map((g) => (
+                  <Chip
+                    key={g}
+                    label={GENDER_LABELS[g]}
+                    active={draft.gender === g}
+                    onPress={() => setDraft({ ...draft, gender: g })}
+                  />
+                ))}
+              </View>
+            </View>
+            <View style={{ gap: 8 }}>
+              <Txt style={styles.group}>Тип</Txt>
+              <View style={styles.chips}>
+                <Chip
+                  label="Все"
+                  active={!draft.type}
+                  onPress={() => setDraft({ ...draft, type: "" })}
+                />
+                {TYPES.map((t) => (
+                  <Chip
+                    key={t}
+                    label={t}
+                    active={draft.type === t}
+                    onPress={() => setDraft({ ...draft, type: t })}
+                  />
+                ))}
+              </View>
+            </View>
             {TOGGLES.map((t) => (
               <View key={t.key} style={styles.toggle}>
                 <Txt style={{ flex: 1 }}>{t.label}</Txt>
@@ -550,6 +873,24 @@ const styles = StyleSheet.create({
     borderColor: colors.line,
   },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  filterChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.white,
+    borderRadius: radius.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  bulk: {
+    gap: 8,
+    padding: 12,
+    borderTopWidth: 1,
+    borderTopColor: colors.line,
+    backgroundColor: colors.white,
+  },
   toggle: {
     flexDirection: "row",
     alignItems: "center",

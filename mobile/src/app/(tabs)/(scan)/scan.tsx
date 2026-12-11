@@ -4,6 +4,7 @@ import { type ReactNode, useCallback, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
 import { NewCardForm } from "@/components/admin/new-card-form";
 import { ProductSummary } from "@/components/admin/product-summary";
+import { SummaryActions } from "@/components/admin/summary-actions";
 import { CameraScanner, normalizeScan, type ScanResult } from "@/components/admin/scan";
 import { useTabBarInset } from "@/components/tab-stack";
 import {
@@ -237,9 +238,10 @@ function OwnerSummary({
   }
   if (!product.data) return <Loader />;
   const p = product.data;
+  const data = fromAdminProduct(p, variantId, prices.data ?? []);
   return (
     <ProductSummary
-      data={fromAdminProduct(p, variantId, prices.data ?? [])}
+      data={data}
       onPickVolume={onPick}
       bottomInset={inset}
       refreshing={product.isRefetching}
@@ -248,6 +250,13 @@ function OwnerSummary({
         void prices.refetch();
       }}
     >
+      {data.volume && (
+        <SummaryActions
+          key={`${data.volume.id}-${data.volume.retail_price}-${data.volume.is_active}`}
+          volume={data.volume}
+          onSaved={() => void product.refetch()}
+        />
+      )}
       <Button
         title="Открыть карточку"
         icon="create-outline"
@@ -283,9 +292,10 @@ function StaffSummary({
   );
   const volumes = useApi<VariantSearchItem[]>("/admin/store/variants", volumesQuery(item), FRESH);
   const fresh = scanned.data?.variant_id === item.variant_id ? scanned.data : item;
+  const data = fromSearchItems(fresh, code, volumes.data ?? [], shownId);
   return (
     <ProductSummary
-      data={fromSearchItems(fresh, code, volumes.data ?? [], shownId)}
+      data={data}
       onPickVolume={setShownId}
       bottomInset={inset}
       refreshing={scanned.isRefetching || volumes.isRefetching}
@@ -294,6 +304,14 @@ function StaffSummary({
         void volumes.refetch();
       }}
     >
+      {/* «В чек» / «В приёмку» (the cashier's and the warehouse's; no price edits). */}
+      {data.volume && (
+        <SummaryActions
+          key={data.volume.id}
+          volume={data.volume}
+          onSaved={() => void scanned.refetch()}
+        />
+      )}
       {children}
     </ProductSummary>
   );

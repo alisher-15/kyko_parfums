@@ -87,6 +87,49 @@ export interface AdminProduct {
   created_at: string;
   updated_at: string;
   variants: AdminVariant[];
+  /** Why an active product isn't sold on the site («нет цены», «все объёмы скрыты»…); null when it
+   * is sold (older servers don't send it). */
+  not_sold_reason?: string | null;
+}
+
+/** POST /admin/products/{id}/decant-prices. */
+export interface DecantPricesResult {
+  product: AdminProduct;
+  changed: number;
+  show_decants: boolean;
+}
+
+/** POST /admin/products/decant-prices: one product of the bulk «Цены распивов». */
+export interface DecantBulkRow {
+  product_id: number;
+  brand: string;
+  name: string;
+  bottle_ml: number | null;
+  bottle_price: number | null;
+  per_ml: number | null;
+  decants: {
+    variant_id: number;
+    volume_ml: number;
+    current: number;
+    price: number | null;
+    is_active: boolean;
+  }[];
+  problem: string | null;
+}
+
+export interface DecantBulkResult {
+  dry_run: boolean;
+  rows: DecantBulkRow[];
+  ready: number;
+  changed: number;
+  show_decants: boolean;
+}
+
+export type ProductsBulkAction = "show" | "hide" | "category" | "gender" | "is_new";
+
+export interface ProductsBulkResult {
+  updated: number;
+  not_sold: number;
 }
 
 export interface AdminUser extends User {
@@ -283,6 +326,8 @@ export interface Stats {
   /** Active volumes with 1–5 left, and with none (older servers don't send them). */
   variants_few?: number;
   variants_out?: number;
+  /** Active products that aren't sold on the site (older servers don't send it). */
+  products_not_sold?: number;
   brands_total: number;
   /** Volumes customers ordered beyond stock: to get from a supplier. */
   variants_backordered: number;

@@ -73,6 +73,8 @@ function Products() {
     category_id?: string;
     stock_state?: string;
     no_cost?: string;
+    /** «Выбор Kyko» (the home page's block of that name links here). */
+    is_new?: string;
     /** A search to open with (a code several products carry, from the scan summary). */
     q?: string;
   }>();
@@ -88,6 +90,7 @@ function Products() {
     ...EMPTY,
     no_variants: params.no_variants === "true",
     no_cost: params.no_cost === "true",
+    is_new: params.is_new === "true",
     // «Нужно заказать» is the «minus» of the stock filter; older links say backordered=true.
     stock_state:
       (["few", "out", "minus"] as const).find((v) => v === params.stock_state) ??

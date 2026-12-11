@@ -1,9 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { router } from "expo-router";
+import { router, usePreventRemove, type Href } from "expo-router";
 import { useState } from "react";
 import {
+  Alert,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -28,6 +30,16 @@ import { useApi } from "@/lib/queries";
 import { colors, fonts } from "@/theme";
 
 const AUDIENCES = Object.keys(AUDIENCE_LABELS) as HomeAudience[];
+
+/** Where a block's content is made: a link under it (the website's list has the same). */
+const SOURCES: Partial<Record<string, { href: Href; label: string }>> = {
+  promotions: { href: "/admin/promotions", label: "Акции" },
+  choice: {
+    href: { pathname: "/admin/products", params: { is_new: "true" } },
+    label: "Товары «Выбор Kyko»",
+  },
+  brands: { href: "/admin/brands", label: "Бренды" },
+};
 
 /**
  * «Главная страница», as on the website (/admin/home): the order of the home page's blocks (the
@@ -90,6 +102,21 @@ function HomeBlocksForm({
   const [busy, setBusy] = useState(false);
   const changed = JSON.stringify(toPutBody(drafts)) !== JSON.stringify(toPutBody(saved));
   const problems = drafts.some((d) => dateProblem(d) !== null);
+  // Leaving with unsaved changes asks first (back, the back gesture); «Уйти» lets it go.
+  const [leaving, setLeaving] = useState(false);
+  usePreventRemove(changed && !leaving, ({ repeat }) => {
+    Alert.alert("Изменения не сохранены", "Уйти без сохранения?", [
+      { text: "Остаться", style: "cancel" },
+      {
+        text: "Уйти",
+        style: "destructive",
+        onPress: () => {
+          setLeaving(true);
+          repeat();
+        },
+      },
+    ]);
+  });
 
   const update = (key: string, patch: Partial<HomeBlockDraft>) => {
     setMsg(null);
@@ -142,48 +169,61 @@ function HomeBlocksForm({
     }
   };
 
-  return (
-    <ScrollView
-      contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 40 }}
-      keyboardShouldPersistTaps="handled"
-      refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.gold} />
-      }
-    >
-      <Muted style={{ fontSize: 13 }}>
-        Блоки главной сверху вниз; поиск всегда над ними. Пустой заголовок — блок называется
-        по-своему. Даты и «Кому» решают, кто и когда видит блок.
-      </Muted>
-      {drafts.map((d, i) => (
-        <BlockRow
-          key={d.key}
-          draft={d}
-          index={i}
-          last={i === drafts.length - 1}
-          onChange={(patch) => update(d.key, patch)}
-          onMove={(by) => move(i, by)}
-        />
-      ))}
+  const saveButton = (
+    <Button
+      title="Сохранить"
+      testID="home-blocks-save"
+      loading={busy}
+      disabled={problems || !changed}
+      onPress={() => void save()}
+    />
+  );
 
-      {msg && <Notice tone={msg.ok ? "success" : "error"}>{msg.text}</Notice>}
-      {changed && !msg && <Muted style={{ fontSize: 13 }}>Есть несохранённые изменения.</Muted>}
-      <Button
-        title="Сохранить"
-        testID="home-blocks-save"
-        loading={busy}
-        disabled={problems || !changed}
-        onPress={() => void save()}
-      />
-      <Button
-        kind="outline"
-        icon="refresh"
-        title="Вернуть как было"
-        testID="home-blocks-reset"
-        disabled={busy}
-        onPress={() => void reset()}
-      />
-      <Button kind="ghost" icon="home-outline" title="Открыть главную" onPress={openHome} />
-    </ScrollView>
+  return (
+    <View style={{ flex: 1 }}>
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 40 }}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.gold} />
+        }
+      >
+        <Muted style={{ fontSize: 13 }}>
+          Блоки главной сверху вниз; поиск всегда над ними. Пустой заголовок — блок называется
+          по-своему. Даты и «Кому» решают, кто и когда видит блок.
+        </Muted>
+        {drafts.map((d, i) => (
+          <BlockRow
+            key={d.key}
+            draft={d}
+            index={i}
+            last={i === drafts.length - 1}
+            onChange={(patch) => update(d.key, patch)}
+            onMove={(by) => move(i, by)}
+          />
+        ))}
+
+        {msg && <Notice tone={msg.ok ? "success" : "error"}>{msg.text}</Notice>}
+        {/* While something is unsaved, «Сохранить» is pinned under the list instead. */}
+        {!changed && saveButton}
+        <Button
+          kind="outline"
+          icon="refresh"
+          title="Вернуть как было"
+          testID="home-blocks-reset"
+          disabled={busy}
+          onPress={() => void reset()}
+        />
+        <Button kind="ghost" icon="home-outline" title="Открыть главную" onPress={openHome} />
+      </ScrollView>
+      {changed && (
+        <View style={styles.pinned}>
+          <Muted style={{ fontSize: 12 }}>Есть несохранённые изменения.</Muted>
+          {saveButton}
+        </View>
+      )}
+    </View>
   );
 }
 
@@ -224,6 +264,7 @@ function BlockRow({
   // The same name as on the website's admin; the owner's own heading is in the line under it.
   const name = homeBlockName(d.key, d.default_title);
   const note = summary(d);
+  const source = SOURCES[d.key];
   return (
     <Block style={d.hidden && { opacity: 0.75 }}>
       <View style={styles.head}>
@@ -254,6 +295,11 @@ function BlockRow({
           onPress={() => onMove(1)}
         />
       </View>
+      {source && (
+        <Pressable accessibilityRole="link" onPress={() => router.push(source.href)} hitSlop={4}>
+          <Txt style={styles.link}>{source.label} →</Txt>
+        </Pressable>
+      )}
       <Toggle
         label="Показывать"
         value={!d.hidden}
@@ -352,4 +398,14 @@ const styles = StyleSheet.create({
   number: { fontFamily: fonts.serif, fontSize: 22, color: colors.gold, minWidth: 22 },
   name: { fontFamily: fonts.sansSemi, fontSize: 15 },
   label: { fontFamily: fonts.sansSemi, fontSize: 13, color: colors.ink },
+  link: { fontFamily: fonts.sansSemi, fontSize: 13, color: colors.goldDark },
+  pinned: {
+    gap: 6,
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 12,
+    backgroundColor: colors.white,
+    borderTopWidth: 1,
+    borderTopColor: colors.line,
+  },
 });

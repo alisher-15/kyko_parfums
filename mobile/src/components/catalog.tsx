@@ -19,6 +19,7 @@ import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-cont
 import { router } from "expo-router";
 import { useTabBarInset } from "./tab-stack";
 import { chipsFor, childrenOf, useCategories } from "@/lib/categories";
+import { groupChoices } from "@/lib/group-filter";
 import { useApi, useProducts, type ProductFilters } from "@/lib/queries";
 import { GENDER_LABELS, SORT_LABELS, plural } from "@/lib/format";
 import type { Filters, Gender, ProductListItem, ProductSort } from "@/lib/types";
@@ -557,6 +558,12 @@ function FiltersForm({ value, hideBrands, categoryId, onClose, onApply }: Filter
     });
   }
 
+  // The commonest groups with their counts, eight until «Ещё» (lib/group-filter.ts).
+  const [allGroups, setAllGroups] = useState(false);
+  const groups = data
+    ? groupChoices(data, { selected: draft.category ?? [], showAll: allGroups })
+    : { shown: [], more: 0 };
+
   const price = (t: string) => {
     const n = Number(t.replace(/\D/g, ""));
     return t.trim() && Number.isFinite(n) ? n : undefined;
@@ -626,16 +633,23 @@ function FiltersForm({ value, hideBrands, categoryId, onClose, onApply }: Filter
               onToggle={(id) => toggle("brand_id", id)}
             />
           )}
-          {data.categories.length > 0 && (
+          {groups.shown.length > 0 && (
             <Group title="Группа ароматов">
-              {data.categories.map((c) => (
+              {groups.shown.map((g) => (
                 <Chip
-                  key={c}
-                  label={c}
-                  active={draft.category?.includes(c)}
-                  onPress={() => toggle("category", c)}
+                  key={g.name}
+                  label={g.count > 0 ? `${g.name} · ${g.count}` : g.name}
+                  active={draft.category?.includes(g.name)}
+                  onPress={() => toggle("category", g.name)}
                 />
               ))}
+              {(groups.more > 0 || allGroups) && (
+                <Chip
+                  label={allGroups ? "Свернуть" : `Ещё ${groups.more}`}
+                  onPress={() => setAllGroups(!allGroups)}
+                  style={{ borderStyle: "dashed" }}
+                />
+              )}
             </Group>
           )}
           {data.types.length > 0 && (

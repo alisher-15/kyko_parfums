@@ -507,9 +507,7 @@ function LineRow({
               </Txt>
             )}
           </Muted>
-          {line.supplier_prices.length > 0 && (
-            <Muted style={{ fontSize: 12 }}>{supplierPrices(line)}</Muted>
-          )}
+          {supplierPrices(line) && <Muted style={{ fontSize: 12 }}>{supplierPrices(line)}</Muted>}
         </View>
         {draft && (
           <Pressable

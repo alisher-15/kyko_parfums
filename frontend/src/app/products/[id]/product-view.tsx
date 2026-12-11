@@ -132,20 +132,33 @@ export function ProductView({ id }: { id: number }) {
   );
 }
 
-/** The bottle most people buy, chosen when the page opens: 100 ml when there is one, else the
- * largest bottle, so nobody adds a 10 ml miniature by accident. Testers only when there is no
- * bottle at all. The app's product screen picks the same. */
+/** The variant chosen when the page opens: the bottle most people buy, 100 ml when there is one,
+ * else the largest bottle, so nobody adds a 10 ml miniature by accident; with no bottle, a tester
+ * by the same rule; with only decants, the cheapest decant (ties: the smaller), so the page opens
+ * on «Распив» at the price the card's «от …» showed. The app's product screen picks the same. */
 function mainVariant(variants: VariantPublic[]): VariantPublic | undefined {
   // Bottles come first, testers after them (the API orders them so).
   const bottles = variants.filter((v) => !v.is_tester && !v.is_decant);
-  const kind = bottles.length ? bottles : variants;
-  return (
-    kind.find((v) => v.volume_ml === 100) ??
-    kind.reduce<VariantPublic | undefined>(
-      (best, v) => (!best || (v.volume_ml ?? 0) > (best.volume_ml ?? 0) ? v : best),
+  const testers = variants.filter((v) => v.is_tester);
+  const kind = bottles.length ? bottles : testers;
+  if (kind.length)
+    return (
+      kind.find((v) => v.volume_ml === 100) ??
+      kind.reduce((best, v) => ((v.volume_ml ?? 0) > (best.volume_ml ?? 0) ? v : best))
+    );
+  // Only decants: the cheapest at the viewer's price, the smaller of two at the same price, so
+  // the page says what the card's «от …» says.
+  return variants
+    .filter((v) => v.is_decant)
+    .reduce<VariantPublic | undefined>(
+      (best, v) =>
+        !best ||
+        v.price < best.price ||
+        (v.price === best.price && (v.volume_ml ?? 0) < (best.volume_ml ?? 0))
+          ? v
+          : best,
       undefined,
-    )
-  );
+    );
 }
 
 function Purchase({

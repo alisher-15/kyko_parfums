@@ -5,7 +5,15 @@ till and the admin panel always see them."""
 import pytest
 from sqlalchemy import select
 
-from app.models import Brand, OrderItem, PricingSettings, UserRole, item_label, volume_label
+from app.models import (
+    Brand,
+    OrderItem,
+    PricingSettings,
+    Product,
+    UserRole,
+    item_label,
+    volume_label,
+)
 from app.services import categories, decant_images
 
 CHECKOUT = {
@@ -271,3 +279,136 @@ def test_a_decant_picture_is_not_the_products_photo(client, auth, db):
     assert r.status_code == 200, r.text
     item = client.get("/api/products", params={"q": "Delina"}).json()["items"][0]
     assert item["image_url"] is None
+
+
+def _only_decants(client, db, h, name="Ombre Nomade", price=8000):
+    # A decant without a price can't be ticked «on the site» (the admin refuses it).
+    """A perfume the shop sells only poured: its bottle hidden, a 5 ml decant on sale."""
+    tree = categories.load_tree(db)
+    brand = db.scalar(select(Brand).where(Brand.name == "Louis Vuitton"))
+    if brand is None:
+        brand = Brand(name="Louis Vuitton")
+        db.add(brand)
+        db.commit()
+    return client.post(
+        "/api/admin/products",
+        json={
+            "brand_id": brand.id,
+            "name": name,
+            "category_id": categories.find(tree, "Парфюмерия").id,
+            "variants": [
+                {"volume_ml": 100, "retail_price": 250000, "stock": 0, "is_active": False},
+                {
+                    "volume_ml": 5,
+                    "retail_price": price,
+                    "stock": 3,
+                    "is_decant": True,
+                    "is_active": price > 0,
+                },
+            ],
+        },
+        headers=h,
+    ).json()["id"]
+
+
+def test_a_perfume_sold_only_in_decants_has_the_decants_price(client, db, perfume):
+    """Not «Цена по запросу»: the card and the page show «от» its cheapest decant."""
+    h = perfume["h"]
+    pid = _only_decants(client, db, h)
+    item = client.get("/api/products", params={"q": "Ombre"}).json()["items"][0]
+    assert item["min_price"] == 8000 and item["volumes"] == []
+    assert item["decant"] == {"volume_ml": 5, "price": 8000, "sizes": [5]}
+    assert client.get(f"/api/products/{pid}").json()["min_price"] == 8000
+    # The bottle's price still wins over a decant's when the bottle is on sale.
+    other = client.get("/api/products", params={"q": "Interlude"}).json()["items"][0]
+    assert other["min_price"] == 90000
+    assert other["decant"] == {"volume_ml": 10, "price": 12000, "sizes": [10]}
+    # Sorting by price, the decant-only perfume is priced, not last.
+    by_price = client.get("/api/products", params={"sort": "price_asc"}).json()["items"]
+    assert [p["id"] for p in by_price][:2] == [pid, perfume["id"]]
+    for sort in ("name", "new"):  # the other orders price the page on their own
+        found = client.get("/api/products", params={"sort": sort, "q": "Ombre"}).json()
+        assert found["items"][0]["min_price"] == 8000
+    # The price filter finds it by its decant; a bottle's product only by its bottle.
+    cheap = client.get("/api/products", params={"max_price": 10000}).json()["items"]
+    assert [p["id"] for p in cheap] == [pid]
+    # The shop hides decants: no price again, and no offer.
+    show(db, False)
+    item = client.get("/api/products", params={"q": "Ombre"}).json()["items"][0]
+    assert item["min_price"] is None and item["decant"] is None
+
+
+def test_the_decants_filter(client, auth, db, perfume):
+    """«Распивы»: the products with a decant on sale, like «Тестеры» for testers."""
+    h = perfume["h"]
+    only = _only_decants(client, db, h)
+    unpriced = _only_decants(client, db, h, name="Imagination", price=0)  # hidden until priced
+    found = client.get("/api/products", params={"decant": "true"}).json()
+    assert {p["id"] for p in found["items"]} == {perfume["id"], only}
+    assert unpriced not in {p["id"] for p in found["items"]}
+    assert all(p["decant"] for p in found["items"])
+    show(db, False)
+    assert client.get("/api/products", params={"decant": "true"}).json()["total"] == 0
+
+
+def _prices(client, headers=None, **params):
+    items = client.get("/api/products", params=params, headers=headers or {}).json()["items"]
+    return [(p["name"], p["min_price"]) for p in items]
+
+
+def test_a_decant_only_perfume_is_priced_alike_on_every_price_path(client, auth, db, perfume):
+    """The list's «от», the price filter, the sorts, the detail and the filters' slider read the
+    same price for a perfume sold only in decants: promotions, tiers and the switch included."""
+    h = perfume["h"]
+    pid = _only_decants(client, db, h)
+    # A ticked decant priced 0 (only the database can hold one) is not on sale and prices nothing.
+    free = _only_decants(client, db, h, name="Imagination", price=0)
+    decant = next(v for v in db.get(Product, free).variants if v.is_decant and v.volume_ml == 5)
+    decant.is_active = True
+    db.commit()
+
+    # Slider: the decant-only perfume's 8 000 is in it (it was 90 000, the bottle's, only).
+    rng = client.get("/api/filters").json()
+    assert (rng["price_min"], rng["price_max"]) == (8000, 90000)
+    priced = [("Interlude", 90000), ("Ombre Nomade", 8000), ("Imagination", None)]
+    assert _prices(client) == priced  # default: priced first, in stock first, then by brand
+    assert _prices(client, sort="price_asc") == [priced[1], priced[0], priced[2]]
+    assert _prices(client, sort="price_desc") == priced
+    assert sorted(_prices(client, sort="name"), key=str) == sorted(priced, key=str)
+    assert _prices(client, max_price=8000) == [("Ombre Nomade", 8000)]
+    assert _prices(client, min_price=8001, max_price=20000) == []  # Interlude's decant: no
+
+    # Wholesale: the decant's wholesale price; bulk falls back to it (no bulk price).
+    for v in db.get(Product, pid).variants:
+        if v.is_decant and v.volume_ml == 5:
+            v.wholesale_price = 7000
+    db.commit()
+    for role in (UserRole.wholesale, UserRole.bulk_wholesale):
+        viewer = auth(role)
+        assert ("Ombre Nomade", 7000) in _prices(client, viewer)
+        assert _prices(client, viewer, sort="new", q="Ombre") == [("Ombre Nomade", 7000)]
+        assert _prices(client, viewer, max_price=7000) == [("Ombre Nomade", 7000)]
+        assert client.get(f"/api/products/{pid}", headers=viewer).json()["min_price"] == 7000
+        assert client.get("/api/filters", headers=viewer).json()["price_min"] == 7000
+
+    # A promotion lowers the decant's price everywhere alike.
+    r = client.post(
+        "/api/admin/promotions",
+        json={"title": "−50%", "discount_percent": 50, "product_ids": [pid]},
+        headers=h,
+    )
+    assert r.status_code == 201, r.text
+    assert _prices(client, sort="price_asc")[0] == ("Ombre Nomade", 4000)
+    assert _prices(client, sort="name", q="Ombre") == [("Ombre Nomade", 4000)]
+    assert _prices(client, max_price=4000) == [("Ombre Nomade", 4000)]
+    assert client.get(f"/api/products/{pid}").json()["min_price"] == 4000
+    assert client.get("/api/filters").json()["price_min"] == 4000
+
+    # The shop hides decants: no price, not in «Распивы», out of the slider and the filter.
+    show(db, False)
+    assert ("Ombre Nomade", None) in _prices(client, sort="price_asc")
+    assert _prices(client, decant="true") == []
+    assert _prices(client, max_price=10000) == []
+    assert client.get(f"/api/products/{pid}").json()["min_price"] is None
+    rng = client.get("/api/filters").json()
+    assert (rng["price_min"], rng["price_max"]) == (90000, 90000)

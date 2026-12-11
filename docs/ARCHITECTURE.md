@@ -87,6 +87,7 @@ flowchart LR
   backup -->|"пинг / fail"| hc
   decants -->|"картинки распивов"| r2
   decants -->|"attach --apply"| pg
+  api -->|"картинка распива сразу после сохранения<br/>(decant_composite.py, до ночного рендера)"| r2
 
   gh --> ci -->|"зелёный main"| deploy -->|"git pull, compose up --build"| vps
   gh --> eas -->|"сборка .apk/.aab/.ipa"| stores --> app
@@ -101,7 +102,7 @@ flowchart LR
 | База | PostgreSQL 16 | `pg_trgm`, своя plpgsql `search_fold` | 29 таблиц (`backend/app/models.py`), миграции `backend/alembic/versions/` (0001–0026). |
 | Сайт | `frontend/` | Next.js 16 (App Router), React 19, Tailwind 4 | Витрина и админка `/admin` в одном приложении; клиентский рендер, потому что цены зависят от роли. |
 | Мобильное приложение | `mobile/` | Expo SDK 58, Expo Router, React Native 0.88, React Query | Витрина и вся админка для сотрудников; своего бэкенда нет. |
-| Браузерные тесты | `e2e/` | Playwright | ~60 сценариев на сайте и API с чистой базой `kyko_e2e`. |
+| Браузерные тесты | `e2e/` | Playwright | ~67 сценариев на сайте и API с чистой базой `kyko_e2e`. |
 | Деплой | `Dockerfile`, `deploy/`, `docker-compose.yml`, `render.yaml` | Docker, Caddy | All-in-one образ (боевой VPS, Render) и раздельные образы (локальный compose). |
 | Данные | `data/` | Excel | Исходные прайсы и каталог; в git только README. |
 

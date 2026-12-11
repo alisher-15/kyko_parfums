@@ -46,13 +46,24 @@ export function itemLabel(
 }
 
 /** A product's variants in a card: "50 / 100 мл", else "Чёрная / Бежевая", else "5 вариантов". */
-export function variantsLine(p: { volumes: number[]; options?: string[] }): string {
+export function variantsLine(p: {
+  volumes: number[];
+  options?: string[];
+  decant?: { sizes: number[] } | null;
+}): string {
   if (p.volumes.length) return `${p.volumes.join(" / ")} мл`;
+  // Sold only in decants: their sizes («распив 3 / 5 / 10 мл»).
+  if (p.decant?.sizes.length && !p.options?.length) return decantsLine(p.decant.sizes);
   const options = p.options ?? [];
   if (options.length > 3) {
     return `${options.length} ${plural(options.length, "вариант", "варианта", "вариантов")}`;
   }
   return options.join(" / ");
+}
+
+/** "распив 3 / 5 / 10 мл" (the website's decantsLine). */
+export function decantsLine(sizes: number[]): string {
+  return sizes.length ? `распив ${sizes.join(" / ")} мл` : "распив";
 }
 
 const MONTHS = [

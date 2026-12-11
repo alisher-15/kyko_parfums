@@ -4,6 +4,20 @@ export interface Slide {
   key: string;
   src: string | null | undefined;
   alt: string;
+  /** A decant picture: shown larger (see DECANT_ZOOM). */
+  zoom?: boolean;
+}
+
+/**
+ * A decant picture is a square of 1800 px with about a tenth of empty margin on every side (its
+ * own light backdrop), so on the product screen the vials looked small. Such a slide keeps less
+ * margin and is shown this much larger, cropping only the empty margin. The website does the same.
+ */
+export const DECANT_ZOOM = 1.2;
+
+/** A picture of decant volumes: the generic one (/decants/5.webp) or a product's own composite. */
+export function isDecantPicture(src: string | null | undefined): boolean {
+  return !!src && src.includes("/decants/");
 }
 
 /**
@@ -28,6 +42,7 @@ export function gallerySlides(
       key: `decant-${v.id}`,
       src: v.photo_url,
       alt: `Распив ${v.volume_ml} мл`,
+      zoom: isDecantPicture(v.photo_url),
     })),
     {
       key: "bottle",

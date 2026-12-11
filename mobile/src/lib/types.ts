@@ -141,6 +141,8 @@ export interface ProductListItem {
   deal: Deal | null;
   /** The tester that saves the most against the bottle of its volume, at this viewer's prices. */
   tester?: TesterOffer | null;
+  /** The cheapest decant (распив) the viewer can buy; null when none is on sale. */
+  decant?: DecantOffer | null;
   /** Units sold lately, only with sort=popular («Купили 41 раз»). */
   sold?: number | null;
 }
@@ -151,6 +153,13 @@ export interface TesterOffer {
   option?: string;
   price: number;
   bottle_price: number;
+}
+
+export interface DecantOffer {
+  volume_ml: number | null;
+  price: number;
+  /** Every decant size on sale, smallest first. */
+  sizes: number[];
 }
 
 export interface ProductDetail extends ProductListItem {

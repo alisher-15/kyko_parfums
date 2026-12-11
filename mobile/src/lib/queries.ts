@@ -65,6 +65,8 @@ export interface ProductFilters {
   on_sale?: boolean;
   /** Products with a tester cheaper than its bottle. */
   tester?: boolean;
+  /** Products with a decant (распив) on sale. */
+  decant?: boolean;
   /** The top houses' products («Ниша и люкс»). */
   top?: boolean;
   /** These products only («Вы смотрели»). */

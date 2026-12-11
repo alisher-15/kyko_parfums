@@ -20,7 +20,7 @@ import {
   moneyText,
   parseMoney,
 } from "@/components/admin/kit";
-import { ScanField, type ScanResult } from "@/components/admin/scan";
+import { ScanButton, ScanField, useScanCamera, type ScanResult } from "@/components/admin/scan";
 import { UnknownBarcode } from "@/components/admin/unknown";
 import { Button, Chip, ErrorState, Field, Loader, Muted, Notice, Txt } from "@/components/ui";
 import type { Receipt, ReceiptLine } from "@/lib/admin-types";
@@ -47,6 +47,7 @@ function supplierPrices(line: ReceiptLine): string {
 
 function ReceiptView({ id }: { id: number }) {
   const queryClient = useQueryClient();
+  const camera = useScanCamera();
   const base = `/admin/receipts/${id}`;
   const loaded = useApi<Receipt>(base);
   const [doc, setDoc] = useState<Receipt | null>(null);
@@ -175,7 +176,7 @@ function ReceiptView({ id }: { id: number }) {
 
         {draft && (
           <Block title="Сканер">
-            <ScanField onScan={scan} cameraTitle={`Приёмка № ${receipt.id}`} />
+            <ScanField onScan={scan} cameraTitle={`Приёмка № ${receipt.id}`} camera={camera} />
             <Muted style={{ fontSize: 12 }}>
               Один скан — одна штука. Несколько одинаковых коробок — впишите количество в строке.
             </Muted>
@@ -271,6 +272,7 @@ function ReceiptView({ id }: { id: number }) {
           </Muted>
         )}
       </ScrollView>
+      {draft && <ScanButton camera={camera} />}
     </KeyboardAvoidingView>
   );
 }

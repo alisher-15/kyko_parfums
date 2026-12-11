@@ -121,3 +121,33 @@ def test_a_products_composite_wins_over_the_generic_picture(db, product, picture
         p.volume_ml: p.action
         for p in decants.plan(db, directory=pictures, flag=FLAG, composites=newer)
     }[5] == "set"
+
+
+def test_a_picture_the_server_drew_is_kept_until_the_vps_has_one(db, product, pictures):
+    """services/decant_composite.py draws a product's own picture; the nightly attach must not put
+    the generic one back over it, only a VPS composite of that product."""
+    by_vol = {v.volume_ml: v for v in product.variants if v.is_tester}
+    drawn = f"https://pub.example.r2.dev/decants/{product.id}/auto-1a2b3c4d5e-5.webp"
+    by_vol[5].photo_url = drawn
+    db.commit()
+
+    plans = {p.volume_ml: p for p in decants.plan(db, directory=pictures, flag=FLAG)}
+    assert plans[5].action == "keep-drawn"
+    vps = {product.id: {5: f"https://pub.example.r2.dev/decants/{product.id}/ab12cd34-5.webp"}}
+    plans = {
+        p.volume_ml: p for p in decants.plan(db, directory=pictures, flag=FLAG, composites=vps)
+    }
+    assert plans[5].action == "set" and plans[5].target == vps[product.id][5]
+    forced = decants.plan(db, directory=pictures, flag=FLAG, force=True)
+    assert {p.volume_ml: p.action for p in forced}[5] == "set"
+    # --force with the VPS composite: the composite, not the generic picture.
+    forced = {
+        p.volume_ml: p
+        for p in decants.plan(db, directory=pictures, flag=FLAG, composites=vps, force=True)
+    }
+    assert forced[5].action == "set" and forced[5].target == vps[product.id][5]
+    # Once attached, the VPS composite stays: the plan says unchanged.
+    by_vol[5].photo_url = vps[product.id][5]
+    db.commit()
+    again = decants.plan(db, directory=pictures, flag=FLAG, composites=vps)
+    assert {p.volume_ml: p.action for p in again}[5] == "unchanged"

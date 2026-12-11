@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ComponentRef } from "react";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import type { NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 import { ProductImage } from "@/components/product";
-import type { Slide } from "@/lib/gallery";
+import { DECANT_ZOOM, type Slide } from "@/lib/gallery";
 import { colors } from "@/theme";
 
 /**
@@ -61,6 +61,7 @@ export function ProductGallery({
             style={{ width, height }}
             iconSize={56}
             topInset={topInset}
+            zoom={s.zoom ? DECANT_ZOOM : undefined}
             studio
           />
         ))}

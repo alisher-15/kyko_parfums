@@ -169,6 +169,13 @@ export function SearchBox({
   testID?: string;
 }) {
   const [text, setText] = useState(value);
+  // Set from outside (a scanned barcode): the field shows it (React's «adjust state on a prop
+  // change»; the field's own pause-and-send leaves it as typed).
+  const [given, setGiven] = useState(value);
+  if (given !== value) {
+    setGiven(value);
+    if (text.trim() !== value) setText(value);
+  }
   useEffect(() => {
     const t = setTimeout(() => {
       if (text.trim() !== value) onChange(text.trim());

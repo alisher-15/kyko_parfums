@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCurrency } from "@/lib/currency";
-import { GENDER_LABELS, percentOff, variantsLine, volumeLabel } from "@/lib/format";
+import { GENDER_LABELS, decantsLine, percentOff, variantsLine, volumeLabel } from "@/lib/format";
 import type { ProductListItem } from "@/lib/types";
 import { ProductImage } from "./ui";
 
@@ -12,23 +12,31 @@ const STUDIO = ["#efe1d8", "#ebe3d3", "#e2e6dc", "#e0e5eb", "#e9e0e8", "#f1dfd9"
 
 /** `compact`: the smaller card of the home page rails (smaller type, no gender line, volumes
  *  under the price). `note`: one more badge («Купили 41 раз»). `tester`: the card of the home
- *  page's «Тестеры»: the tester's price next to the bottle's, struck through. `dark`: the words
+ *  page's «Тестеры»: the tester's price next to the bottle's, struck through. `decant`: the card
+ *  of «Распивы» (the home page, the catalog's filter): the cheapest decant's price and the sizes
+ *  on sale. `dark`: the words
  *  on a velvet band. No frame: the bottle in a studio window, the words under it. */
 export function ProductCard({
   product,
   compact = false,
   note,
   tester = false,
+  decant = false,
   dark = false,
 }: {
   product: ProductListItem;
   compact?: boolean;
   note?: string;
   tester?: boolean;
+  decant?: boolean;
   dark?: boolean;
 }) {
   const { money } = useCurrency();
   const offer = tester ? product.tester : null;
+  const pour = decant && !offer ? product.decant : null;
+  // The «от» price and the line under it: a decant's in «Распивы», else the card's own.
+  const from = pour ? pour.price : product.min_price;
+  const line = pour ? decantsLine(pour.sizes) : variantsLine(product);
   const badge = `rounded-sm uppercase tracking-wider ${compact ? "px-1.5 py-0.5 text-[9px]" : "px-2 py-0.5 text-[10px]"}`;
   const text = dark ? "text-pearl" : "";
   const soft = dark ? "text-nacre-muted" : "text-muted";
@@ -47,12 +55,12 @@ export function ProductCard({
             sizes={compact ? "(min-width: 768px) 16vw, (min-width: 640px) 22vw, 30vw" : "(min-width: 768px) 25vw, 50vw"}
           />
         </div>
-        {product.type && !(compact && (product.deal || product.is_new || note || offer)) && (
+        {product.type && !(compact && (product.deal || product.is_new || note || offer || pour)) && (
           <span className={`absolute chip ${compact ? "top-1.5 right-1.5 px-1.5 py-0 text-[10px]" : "top-3 right-3"}`}>
             {product.type}
           </span>
         )}
-        {(product.deal || product.is_new || note || offer) && (
+        {(product.deal || product.is_new || note || offer || pour) && (
           <div className={`absolute flex flex-col items-start gap-1 ${compact ? "top-1.5 left-1.5" : "top-3 left-3"}`}>
             {note && <span className={`bg-white font-semibold text-ink ${badge}`}>{note}</span>}
             {offer && (
@@ -65,7 +73,8 @@ export function ProductCard({
                 {percentOff(product.deal.discount_percent)}
               </span>
             )}
-            {product.is_new && !note && !offer && (
+            {pour && <span className={`bg-white font-semibold text-ink ${badge}`}>Распив</span>}
+            {product.is_new && !note && !offer && !pour && (
               <span className={`bg-white font-semibold text-ink ${badge}`}>
                 Выбор Kyko
               </span>
@@ -87,10 +96,10 @@ export function ProductCard({
                 <s className={soft}>{money(offer.bottle_price)}</s>{" "}
                 <span className="font-semibold">{money(offer.price)}</span>
               </>
-            ) : product.min_price !== null ? (
+            ) : from !== null ? (
               <>
                 <span className={soft}>от </span>
-                <span className="font-semibold">{money(product.min_price)}</span>
+                <span className="font-semibold">{money(from)}</span>
               </>
             ) : (
               <span className={soft}>Цена по запросу</span>
@@ -101,7 +110,7 @@ export function ProductCard({
               тестер {volumeLabel(offer.volume_ml, false, offer.option)}
             </div>
           ) : (
-            variantsLine(product) && <div className={`truncate text-[11px] ${soft}`}>{variantsLine(product)}</div>
+            line && <div className={`truncate text-[11px] ${soft}`}>{line}</div>
           )}
         </div>
       ) : (
@@ -119,16 +128,16 @@ export function ProductCard({
           </div>
           <div className="mt-auto flex items-end justify-between pt-2">
             <div className="text-sm">
-              {product.min_price !== null ? (
+              {from !== null ? (
                 <>
                   <span className="text-muted">от </span>
-                  <span className="font-semibold">{money(product.min_price)}</span>
+                  <span className="font-semibold">{money(from)}</span>
                 </>
               ) : (
                 <span className="text-muted">Цена по запросу</span>
               )}
             </div>
-            {variantsLine(product) && <div className="truncate text-xs text-muted">{variantsLine(product)}</div>}
+            {line && <div className="truncate text-xs text-muted">{line}</div>}
           </div>
         </div>
       )}

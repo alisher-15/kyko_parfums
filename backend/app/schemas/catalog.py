@@ -78,6 +78,15 @@ class TesterOffer(BaseModel):
     bottle_price: Money
 
 
+class DecantOffer(BaseModel):
+    """A product's cheapest decant the customer can buy, at the price this viewer pays, and every
+    size on sale (the home page's «Распивы», the catalog's «Распивы» filter)."""
+
+    volume_ml: int | None
+    price: Money
+    sizes: list[int] = []
+
+
 class ProductListItem(BaseModel):
     id: int
     name: str
@@ -104,6 +113,8 @@ class ProductListItem(BaseModel):
     deal: DealOut | None = None
     # The tester that saves this viewer the most against the bottle of the same volume.
     tester: TesterOffer | None = None
+    # The cheapest decant (распив) this viewer can buy; None when none is on sale.
+    decant: DecantOffer | None = None
     # Units sold in the last POPULAR_DAYS days, only with sort=popular («Купили 41 раз»).
     sold: int | None = None
 

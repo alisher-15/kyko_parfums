@@ -54,7 +54,14 @@ from app.schemas.suppliers import (
     UnreadableLine,
     VariantSupplierPrice,
 )
-from app.services import card_suggestions, fragrance_source, images, storage, supplier_products
+from app.services import (
+    card_suggestions,
+    decant_composite,
+    fragrance_source,
+    images,
+    storage,
+    supplier_products,
+)
 from app.services import suppliers as svc
 from app.services.price_lists import (
     PriceListError,
@@ -431,7 +438,10 @@ def _take_photo(url: str) -> tuple[str | None, str | None]:
 
 @router.post("/cards", response_model=NewCardOut, status_code=status.HTTP_201_CREATED)
 def create_card(
-    data: NewCardIn, db: Session = Depends(get_db), admin: User = Depends(require_admin)
+    data: NewCardIn,
+    background: BackgroundTasks,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
 ):
     """The product (or the new volume of one the site has), its barcode and the line's link."""
     supplier = _supplier(db, data.supplier_id) if data.supplier_id is not None else None
@@ -469,6 +479,10 @@ def create_card(
     except HTTPException:
         db.rollback()
         raise
+    # A new perfume's decants (or an old card that just got its photo) show its bottle. A volume
+    # added to a product whose photo stays draws nothing: that would redraw a VPS composite.
+    if made.product_created or made.photo_set:
+        background.add_task(decant_composite.refresh_in_background, made.product_id)
     return NewCardOut(
         product_id=made.product_id,
         variant_id=made.variant_id,

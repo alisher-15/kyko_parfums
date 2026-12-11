@@ -12,7 +12,7 @@ import {
   View,
 } from "react-native";
 import { AdminScreen, Block, Pill, VariantSearch, confirm } from "@/components/admin/kit";
-import { ScanField, type ScanResult } from "@/components/admin/scan";
+import { ScanButton, ScanField, useScanCamera, type ScanResult } from "@/components/admin/scan";
 import { UnknownBarcode } from "@/components/admin/unknown";
 import { Button, ErrorState, Field, Loader, Muted, Notice, Txt } from "@/components/ui";
 import type { CountLine, StockCount } from "@/lib/admin-types";
@@ -32,6 +32,7 @@ export default function CountScreen() {
 
 function CountView({ id }: { id: number }) {
   const queryClient = useQueryClient();
+  const camera = useScanCamera();
   const base = `/admin/counts/${id}`;
   const loaded = useApi<StockCount>(base);
   const [doc, setDoc] = useState<StockCount | null>(null);
@@ -173,7 +174,7 @@ function CountView({ id }: { id: number }) {
         <NoteField key={`${count.id}-${draft}`} count={count} onSaved={apply} />
         {draft && (
           <Block title="Сканер">
-            <ScanField onScan={scan} cameraTitle={`Инвентаризация № ${count.id}`} />
+            <ScanField onScan={scan} cameraTitle={`Инвентаризация № ${count.id}`} camera={camera} />
             <Muted style={{ fontSize: 12 }}>
               Один скан — одна штука. Несколько одинаковых — впишите количество в строке.
             </Muted>
@@ -270,6 +271,7 @@ function CountView({ id }: { id: number }) {
           </Muted>
         )}
       </ScrollView>
+      {draft && <ScanButton camera={camera} />}
     </KeyboardAvoidingView>
   );
 }

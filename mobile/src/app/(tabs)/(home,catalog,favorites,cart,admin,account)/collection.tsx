@@ -5,7 +5,7 @@ import type { ProductFilters } from "@/lib/queries";
 import type { ProductSort } from "@/lib/types";
 
 /**
- * Part of the catalog opened from somewhere else: a home screen block («Хиты продаж», «Тестеры»,
+ * Part of the catalog opened from somewhere else: a home screen block («Хиты продаж», «Тестеры», «Распивы»,
  * «Выбор Kyko», «Для неё», a budget…), a section, a brand or a promotion banner. Search, filters and sort work on top of it.
  */
 export default function CollectionScreen() {
@@ -17,6 +17,7 @@ export default function CollectionScreen() {
     on_sale?: string;
     is_new?: string;
     tester?: string;
+    decant?: string;
     top?: string;
     gender?: string;
     min_price?: string;
@@ -35,6 +36,7 @@ export default function CollectionScreen() {
     if (params.on_sale === "true") f.on_sale = true;
     if (params.is_new === "true") f.is_new = true;
     if (params.tester === "true") f.tester = true;
+    if (params.decant === "true") f.decant = true;
     if (params.top === "true") f.top = true;
     if (params.gender) f.gender = [params.gender];
     const min = Number(params.min_price);
@@ -50,6 +52,7 @@ export default function CollectionScreen() {
     params.on_sale,
     params.is_new,
     params.tester,
+    params.decant,
     params.top,
     params.gender,
     params.min_price,

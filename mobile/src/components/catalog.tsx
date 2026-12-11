@@ -52,6 +52,7 @@ function countFilters(f: UserFilters): number {
     (f.on_sale ? 1 : 0) +
     (f.is_new ? 1 : 0) +
     (f.tester ? 1 : 0) +
+    (f.decant ? 1 : 0) +
     (f.top ? 1 : 0)
   );
 }
@@ -210,7 +211,9 @@ export function CatalogView({
         momentum.current = false;
         settle(e.nativeEvent.contentOffset.y);
       }}
-      renderItem={({ item }) => <ProductCard product={item} width={cardWidth} />}
+      renderItem={({ item }) => (
+        <ProductCard product={item} width={cardWidth} decant={!!filters.decant} />
+      )}
       onEndReachedThreshold={0.6}
       onEndReached={() => {
         if (products.hasNextPage && !products.isFetchingNextPage) void products.fetchNextPage();
@@ -572,6 +575,11 @@ function FiltersForm({ value, hideBrands, categoryId, onClose, onApply }: Filter
               label="Тестеры"
               value={!!draft.tester}
               onChange={(v) => setDraft((d) => ({ ...d, tester: v || undefined }))}
+            />
+            <ToggleRow
+              label="Распивы"
+              value={!!draft.decant}
+              onChange={(v) => setDraft((d) => ({ ...d, decant: v || undefined }))}
             />
             <ToggleRow
               label="Ниша и люкс"

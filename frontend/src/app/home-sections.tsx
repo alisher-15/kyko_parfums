@@ -7,7 +7,8 @@ import { SearchIcon, TelegramIcon, WhatsAppIcon } from "@/components/icons";
 import { ProductCard } from "@/components/ProductCard";
 import { categoryHref, childrenOf } from "@/lib/categories";
 import { CONTACTS, YOUTUBE, whatsappLink } from "@/lib/contacts";
-import { dayMonth, percentOff, plural } from "@/lib/format";
+import { dayMonth, money as tenge, percentOff, plural } from "@/lib/format";
+import { useCurrency } from "@/lib/currency";
 import { useRecentlyViewed } from "@/lib/recent";
 import { photo } from "@/lib/images";
 import type { Brand, Category, Page, ProductListItem, PromotionPublic } from "@/lib/types";
@@ -537,14 +538,19 @@ export function HomeChoice() {
   );
 }
 
+// Amounts in tenge, as the catalog filters by them; shown in the currency the visitor chose.
 const BUDGETS = [
-  { label: "до", value: "30 000 ₸", query: { max_price: 30000 } },
-  { label: "до", value: "60 000 ₸", query: { max_price: 60000 } },
-  { label: "до", value: "100 000 ₸", query: { max_price: 100000 } },
-  { label: "от", value: "100 000 ₸", query: { min_price: 100000 }, dark: true },
+  { label: "до", amount: 30000, query: { max_price: 30000 } },
+  { label: "до", amount: 60000, query: { max_price: 60000 } },
+  { label: "до", amount: 100000, query: { max_price: 100000 } },
+  { label: "от", amount: 100000, query: { min_price: 100000 }, dark: true },
 ];
 
-function BudgetTile({ label, value, query, dark }: (typeof BUDGETS)[number]) {
+function BudgetTile({ label, amount, query, dark }: (typeof BUDGETS)[number]) {
+  const { currency, rate } = useCurrency();
+  // A round figure, as in tenge: «$120», not «$120.00».
+  const value =
+    currency === "USD" && rate ? `$${Math.round(amount / rate).toLocaleString("en-US")}` : tenge(amount);
   const { data } = useApi<Page<ProductListItem>>("/products", {
     query: { ...query, sort: "popular", page_size: 1 },
   });
@@ -579,7 +585,7 @@ export function HomeBudget() {
     <Section title="Подарок по бюджету">
       <nav aria-label="Подарок по бюджету" className="grid grid-cols-2 gap-2 md:grid-cols-4 md:gap-3">
         {BUDGETS.map((b) => (
-          <BudgetTile key={b.value + b.label} {...b} />
+          <BudgetTile key={b.label + b.amount} {...b} />
         ))}
       </nav>
     </Section>

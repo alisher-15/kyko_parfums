@@ -573,3 +573,16 @@ class StatsOut(BaseModel):
     # with none; each tile of the overview opens the products list filtered the same way.
     variants_few: int = 0
     variants_out: int = 0
+
+
+class FieldValue(BaseModel):
+    name: str
+    count: int
+
+
+class FieldValuesOut(BaseModel):
+    """What the product form suggests: values the catalog already has, the commonest first."""
+
+    # Olfactory groups (Product.category).
+    groups: list[FieldValue]
+    longevity: list[FieldValue]

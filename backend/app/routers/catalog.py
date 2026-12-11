@@ -35,6 +35,7 @@ from app.schemas.catalog import (
     DealOut,
     DecantOffer,
     FilterBrand,
+    FilterCount,
     FiltersOut,
     PricingRulesOut,
     ProductDetail,
@@ -591,6 +592,17 @@ def filters(
     genders = list(
         db.scalars(select(Product.gender).where(active, Product.gender.is_not(None)).distinct())
     )
+    # The olfactory groups, the commonest first: a filter sheet shows the top ones.
+    group_count = func.count(Product.id)
+    category_counts = [
+        FilterCount(name=name, count=count)
+        for name, count in db.execute(
+            select(Product.category, group_count)
+            .where(active, Product.category.is_not(None), Product.category != "")
+            .group_by(Product.category)
+            .order_by(group_count.desc(), Product.category)
+        ).all()
+    ]
 
     disc = promotions.discounts()
     price = promotions.price_expr(max_tier_for_role(user.role if user else None), disc.c.discount)
@@ -619,6 +631,7 @@ def filters(
         brands=brands,
         genders=sorted(genders, key=lambda g: list(Gender).index(g)),
         categories=distinct(Product.category),
+        category_counts=category_counts,
         types=distinct(Product.type),
         price_min=pmin,
         price_max=pmax,

@@ -30,6 +30,8 @@ from app.schemas.admin import (
     AdminVariantOut,
     BrandIn,
     BrandUpdate,
+    FieldValue,
+    FieldValuesOut,
     PriceChangeOut,
     ProductIn,
     ProductUpdate,
@@ -296,6 +298,24 @@ def export_products(
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": 'attachment; filename="catalog.xlsx"'},
     )
+
+
+@router.get("/products/field-values", response_model=FieldValuesOut)
+def field_values(db: Session = Depends(get_db)):
+    """The olfactory groups and longevities the catalog already has, the commonest first, for
+    the product form's suggestions (one spelling instead of «Древесные» and «древесный»)."""
+
+    def values(col) -> list[FieldValue]:
+        n = func.count(Product.id)
+        rows = db.execute(
+            select(col, n)
+            .where(col.is_not(None), func.trim(col) != "")
+            .group_by(col)
+            .order_by(n.desc(), col)
+        ).all()
+        return [FieldValue(name=name, count=count) for name, count in rows]
+
+    return FieldValuesOut(groups=values(Product.category), longevity=values(Product.longevity))
 
 
 @router.get("/products/{product_id}", response_model=AdminProductOut)

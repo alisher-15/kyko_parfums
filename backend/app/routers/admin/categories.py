@@ -2,13 +2,13 @@
 (services/categories.py)."""
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.models import Category, Product
-from app.schemas.categories import CategoryAdminOut, CategoryIn, CategoryUpdate
+from app.schemas.categories import CategoryAdminOut, CategoryIn, CategoryUpdate, MoveProductsIn
 from app.services import categories
 
 router = APIRouter(prefix="/categories")
@@ -142,6 +142,28 @@ def move_category(
         for position, sibling in enumerate(siblings):
             sibling.position = position
         db.commit()
+    return _list(db)
+
+
+@router.post("/{category_id}/move-products", response_model=list[CategoryAdminOut])
+def move_products(category_id: int, data: MoveProductsIn, db: Session = Depends(get_db)):
+    """«Перенести все товары в…»: the products of this node and of its whole subtree go to the
+    target, so the owner can empty a section and delete it. The target can't be inside the
+    subtree (the products would stay where they are). A product's kind follows its new section;
+    its variants are not checked (moving only hides fields, categories.check_variant)."""
+    tree = categories.load_tree(db)
+    if category_id not in tree.by_id or data.target_id not in tree.by_id:
+        raise HTTPException(404, "Категория не найдена")
+    subtree = tree.subtree_ids(category_id)
+    if data.target_id in subtree:
+        raise HTTPException(422, "Выберите раздел не внутри этого: туда товары не перенести")
+    db.execute(
+        update(Product)
+        .where(Product.category_id.in_(subtree))
+        .values(category_id=data.target_id)
+        .execution_options(synchronize_session=False)
+    )
+    db.commit()
     return _list(db)
 
 

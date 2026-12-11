@@ -50,11 +50,21 @@ test.describe("Телефон", () => {
       is_new: true,
       variants: [{ volume_ml: 100, stock: 5, retail_price: 90000 }],
     });
+    // And one with a short brand beside it: the rail must not hold the long one alone.
+    const short = await api("POST", "/admin/brands", admin, { name: `J${tag.slice(-6)}` });
+    const neighbour = await api("POST", "/admin/products", admin, {
+      brand_id: short.id,
+      name: "Poppy",
+      is_active: true,
+      is_new: true,
+      variants: [{ volume_ml: 100, stock: 5, retail_price: 30000 }],
+    });
     try {
       const m = await openPage(phone);
       await m.goto("/");
       const rail = m.getByRole("region", { name: "Выбор Kyko" });
       await expect(rail.locator(`a[href='/products/${product.id}']`)).toBeVisible();
+      await expect(rail.locator(`a[href='/products/${neighbour.id}']`)).toBeVisible();
       const boxes = await rail.locator(":scope > div").evaluateAll((items) =>
         items.map((item) => {
           const card = item.querySelector("a")!;
@@ -78,7 +88,7 @@ test.describe("Телефон", () => {
       for (let i = 1; i < boxes.length; i++) expect(boxes[i].left - boxes[i - 1].right).toBeCloseTo(16, 0);
       expect(await horizontalOverflow(m)).toBe(0);
     } finally {
-      await api("PATCH", `/admin/products/${product.id}`, admin, { is_new: false });
+      for (const p of [product, neighbour]) await api("PATCH", `/admin/products/${p.id}`, admin, { is_new: false });
     }
   });
 

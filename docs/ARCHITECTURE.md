@@ -163,7 +163,7 @@ flowchart TB
 | **Яндекс Метрика, GA4** | Источники трафика | браузер | `components/Analytics.tsx` | `NEXT_PUBLIC_YM_ID`, `NEXT_PUBLIC_GA_ID` (build args) |
 | **Своя аналитика** | Визиты и их источник (utm, сайт-источник), просмотры, поиски, «искали, но не нашли», нажатия WhatsApp; заказы по платформам | сайт и приложение → `POST /api/events`; оформление заказа → `orders.platform/source` | `services/analytics.py`, `lib/analytics.ts` | — |
 | **WhatsApp** | Заказы, оплата, доставка, консультации | покупатель по ссылке | `WhatsAppButton.tsx`, `lib/contacts.ts`, `lib/order-messages.ts` | номер в коде (`contacts.ts`) |
-| **Expo / EAS** | Облачные сборки, OTA-обновления, подпись | разработчик вручную | `mobile/eas.json`, `mobile/app.json` | проект EAS `1be8691a-…`; каналы `preview`, `production` |
+| **Expo / EAS** | Облачные сборки, OTA-обновления, подпись | сборки вручную, OTA — workflow «App update» (`EXPO_TOKEN`) | `mobile/eas.json`, `mobile/app.json` | проект EAS `1be8691a-…`; каналы `preview`, `production` |
 | **Google Play Console** | Публикация Android | разработчик | — | аккаунт «Kyko»; закрытый тест 14 дней с 12 тестерами |
 | **App Store Connect** | Публикация iOS | разработчик | — | индивидуальный аккаунт Apple Developer; только iPhone |
 | **Android App Links** | Ссылки `kyko.kz/products/…` открываются в приложении | Android при установке | `frontend/public/.well-known/assetlinks.json`, `app.json` `intentFilters`, `mobile/src/app/+native-intent.tsx` | SHA-256 ключа EAS (и ключа Google Play после публикации) |
@@ -291,18 +291,21 @@ flowchart LR
   br["ветка + PR в main"] --> ci["CI: 4 задачи зелёные"] --> merge["merge в main"]
   merge --> dep["Deploy VPS (автоматически):<br/>backup → git pull → compose up --build<br/>→ ждёт /api/health"]
   dep --> site["kyko.kz обновлён<br/>миграции на старте контейнера"]
-  merge --> q{"изменился только JS<br/>приложения?"}
-  q -- да --> ota["вручную: eas update<br/>--channel preview"]
-  q -- "нет, нативное<br/>(пакет, app.json, плагин)" --> build["вручную: eas build<br/>→ Play / App Store"]
+  merge --> q{"изменился mobile/?"}
+  q -- да --> fp{"fingerprint совпал<br/>со сборкой на канале?"}
+  fp -- да --> ota["App update (автоматически):<br/>eas update iOS production,<br/>Android preview"]
+  fp -- "нет, нативное<br/>(пакет, app.json, плагин)" --> build["вручную: eas build<br/>→ Play / App Store"]
 ```
 
 - **Сайт и API** выкатываются сами после зелёного CI на `main` (проверка «Deploy to the VPS» на
   merge-коммите). Перед обновлением `deploy.sh` делает дамп базы; ночные копии — `backup.sh`, зашифрованные копии уходят на Google Диск и в R2.
   Откат и восстановление — в [deploy/vps/README.md](../deploy/vps/README.md).
-- **Приложение** само не выкатывается. Только JS → OTA из `mobile/`:
-  `EXPO_PUBLIC_SITE_URL=https://kyko.kz npx eas-cli@latest update --channel preview --environment preview --platform android --message "…"`
-  (сначала сверить `npx expo-updates fingerprint:generate --platform android` с runtime version
-  установленной сборки). Нативные изменения → новая сборка `eas build`.
+- **Приложение** обновляется по воздуху само: после зелёного CI на `main`, если коммит менял
+  `mobile/`, workflow «App update» (`.github/workflows/app-update.yml`, секрет `EXPO_TOKEN`)
+  публикует JS для iOS (канал `production`, сборка из App Store) и Android (канал `preview`, APK).
+  Перед публикацией он сверяет `npx expo-updates fingerprint:generate` с runtime version готовых
+  сборок канала; не совпало (нативные изменения) → ничего не публикует, задача красная, нужна
+  новая сборка `eas build`. Вручную — кнопка «Run workflow» у «App update».
 
 ## 9. Подводные камни
 

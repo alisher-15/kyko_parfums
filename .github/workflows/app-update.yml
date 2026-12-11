@@ -1,0 +1,123 @@
+# Publishes the app's JS to installed apps over the air (EAS Update) once CI has passed on `main`
+# and the commit changed `mobile/`, or by hand («Run workflow»). Before publishing, each platform
+# checks that a finished build with the same runtime version (the fingerprint of the native code)
+# exists on its channel; otherwise the update would reach nobody, so the job publishes nothing
+# and says that the platform needs a new store build. Needs the EXPO_TOKEN secret (expo.dev →
+# Account settings → Access tokens); without it the job says so and does nothing.
+name: App update
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      message:
+        description: Описание обновления (видно на expo.dev)
+        required: false
+        default: ""
+
+# One publish at a time; a newer run waits for the running one.
+concurrency:
+  group: app-update
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish ${{ matrix.platform }} (${{ matrix.channel }})
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The App Store build (kz.kyko.shop) listens to `production`; the Android APKs to `preview`.
+          - platform: ios
+            channel: production
+          - platform: android
+            channel: preview
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      EXPO_PUBLIC_SITE_URL: https://kyko.kz
+    steps:
+      - name: Check the Expo token
+        id: token
+        working-directory: .
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::warning::EXPO_TOKEN is not set: no app update published (see the comment at the top of this workflow)."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.token.outputs.ready == 'true'
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 2
+
+      # After CI, publish only when this commit changed the app (main gets one squashed commit
+      # per PR). The button always publishes.
+      - name: Did the app change
+        id: changed
+        if: steps.token.outputs.ready == 'true'
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          elif git diff --quiet HEAD~1 HEAD -- . ':!*.md'; then
+            echo "This commit doesn't change mobile/: nothing to publish."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.changed.outputs.publish == 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - if: steps.changed.outputs.publish == 'true'
+        run: npm ci
+
+      - name: Match the fingerprint with an installed build
+        id: match
+        if: steps.changed.outputs.publish == 'true'
+        run: |
+          fp=$(npx expo-updates fingerprint:generate --platform ${{ matrix.platform }} | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).hash))')
+          echo "Runtime version (fingerprint) of this commit: $fp"
+          builds=$(npx --yes eas-cli@latest build:list --platform ${{ matrix.platform }} --channel ${{ matrix.channel }} \
+            --status finished --runtime-version "$fp" --limit 1 --json --non-interactive)
+          count=$(echo "$builds" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).length))')
+          if [ "$count" = "0" ]; then
+            {
+              echo "### ${{ matrix.platform }}: нужна новая сборка"
+              echo "Нативная часть приложения изменилась (fingerprint \`$fp\`): ни одна сборка на канале \`${{ matrix.channel }}\` её не содержит, поэтому обновление по воздуху никому не придёт и не опубликовано."
+              echo "Нужна новая сборка: \`eas build --profile ${{ matrix.channel }} --platform ${{ matrix.platform }}\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::${{ matrix.platform }}: no ${{ matrix.channel }} build has runtime version $fp. A new build is needed; nothing published."
+            exit 1
+          fi
+          echo "A ${{ matrix.channel }} build with this runtime version exists."
+
+      - name: Publish the update
+        if: steps.changed.outputs.publish == 'true'
+        env:
+          MESSAGE: ${{ inputs.message }}
+          COMMIT_TITLE: ${{ github.event.workflow_run.head_commit.message }}
+        run: |
+          msg="$MESSAGE"
+          [ -n "$msg" ] || msg=$(printf '%s' "${COMMIT_TITLE:-$(git log -1 --format=%s)}" | head -1)
+          npx --yes eas-cli@latest update --channel ${{ matrix.channel }} --environment ${{ matrix.channel }} \
+            --platform ${{ matrix.platform }} --message "$msg" --non-interactive
+          echo "### ${{ matrix.platform }}: обновление опубликовано на канал \`${{ matrix.channel }}\`" >> "$GITHUB_STEP_SUMMARY"

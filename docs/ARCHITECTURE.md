@@ -212,6 +212,12 @@ sequenceDiagram
 - **Прайсы поставщиков** (Канат — главный, формат 1С; Эрик — по штрихкоду): Excel →
   `POST /admin/suppliers/{id}/price-list` (по умолчанию `dry_run`) → сопоставление →
   `supplier_prices` → себестоимость → цены по запомненной наценке, никогда не ниже текущих.
+- **Товары владельца** (`routers/admin/catalog.py`): «Не продаётся» (`decants.not_sold_reason` /
+  `not_on_sale`: включённые товары без видимого покупателю объёма с ценой > 0),
+  `POST /admin/products/bulk`, цены распивов от показанного флакона
+  (`services/decant_prices.py`, `POST /admin/products/{id}/decant-prices` и
+  `POST /admin/products/decant-prices` с `dry_run`), объединение брендов
+  `POST /admin/brands/{id}/merge`; касса открывается с объёмом по `GET /admin/store/variants/{id}`.
 - **Каталог из Excel**: «Импорт Excel» или `python -m app.cli import-catalog` → `services/importer.py`;
   экспорт `GET /admin/products/export` импортируется обратно без изменений. В админке импорт —
   только после проверки того же файла, остатки из файла — только по галочке, с которой идёт и

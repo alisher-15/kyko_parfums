@@ -32,18 +32,25 @@ test.describe("Разделы каталога", () => {
       await expect(start.getByRole("link", { name: /^Для неё/ })).toBeVisible();
       await expect(start.getByRole("link", { name: /^Макияж/ })).toBeVisible();
 
-      // «Все категории» opens every section as a card (as Kaspi's «Категории»).
+      // A section's tile opens its groups as cards, as on Kaspi (`?parent=`), «Все товары» first.
+      await start.getByRole("link", { name: /^Макияж/ }).click();
+      await expect(page).toHaveURL(new RegExp(`/categories\\?parent=${find(all, "Макияж").id}$`));
+      await expect(page.getByRole("heading", { level: 1, name: "Макияж" })).toBeVisible();
+      const cards = page.getByRole("navigation", { name: "Категории" });
+      await expect(cards.getByRole("link", { name: "Губы" })).toBeVisible();
+      await expect(cards.getByRole("link", { name: /^Все товары/ })).toBeVisible();
+
+      // «Все категории» opens the catalog's first level: «Для кого», the perfume rows, and the
+      // other sections folded; a section with groups opens in place.
+      await page.goto("/");
       await page.getByRole("link", { name: "Все категории →" }).click();
       await expect(page).toHaveURL(/\/categories$/);
       await expect(page.getByRole("heading", { level: 1, name: "Категории" })).toBeVisible();
-      const cards = page.getByRole("navigation", { name: "Категории" });
-      await expect(cards.getByRole("link", { name: "Парфюмерия" })).toBeVisible();
-      // A section with groups opens its groups first, as on Kaspi, then «Все товары» or a group.
-      await cards.getByRole("link", { name: "Макияж" }).click();
-      await expect(page).toHaveURL(/\/categories\?parent=\d+$/);
-      await expect(page.getByRole("heading", { level: 1, name: "Макияж" })).toBeVisible();
-      await expect(cards.getByRole("link", { name: "Губы" })).toBeVisible();
-      await cards.getByRole("link", { name: /^Все товары/ }).click();
+      const makeup = page.locator("details", { has: page.locator("summary", { hasText: "Макияж" }) });
+      await expect(makeup.getByRole("link", { name: /^Губы/ })).toBeHidden();
+      await makeup.locator("summary").click();
+      await expect(makeup.getByRole("link", { name: /^Губы/ })).toBeVisible();
+      await makeup.getByRole("link", { name: /^Все товары раздела/ }).click();
       await expect(page).toHaveURL(new RegExp(`/catalog\\?category_id=${find(all, "Макияж").id}$`));
       await expect(page.getByRole("heading", { level: 1, name: "Макияж" })).toBeVisible();
       const groups = page.getByLabel("Подразделы");
@@ -62,6 +69,34 @@ test.describe("Разделы каталога", () => {
     } finally {
       await api("DELETE", `/admin/products/${lipstick.id}`, admin).catch(() => {});
     }
+  });
+
+  test("корень «Категорий»: «Для кого», парфюмерия раскрыта, бренды и все товары", async ({ page }) => {
+    await page.goto("/categories");
+    await expect(page.getByRole("heading", { level: 1, name: "Категории" })).toBeVisible();
+    // Gender is the perfume catalog's filter, with its count: not a copy of the tree.
+    const who = page.getByRole("region", { name: "Для кого" });
+    const her = who.getByRole("link", { name: /^Для неё/ });
+    await expect(her).toBeVisible();
+    await expect(her).toContainText(/\d+ аромат/);
+    await expect(her).toHaveAttribute("href", "/catalog?gender=female");
+    // The perfume rows lead, open from the start; every list starts with all of its products.
+    const perfume = page.locator("details[open]", { has: page.locator("summary", { hasText: "Парфюмерия" }) });
+    const everything = perfume.getByRole("link", { name: /^Все ароматы/ });
+    await expect(everything).toBeVisible();
+    await expect(everything).toContainText(/\d+/);
+    await expect(perfume.getByRole("link", { name: /^Тестеры/ })).toContainText("дешевле флакона");
+    const tree = page.getByRole("navigation", { name: "Категории" });
+    await expect(tree.getByRole("link", { name: "Все бренды", exact: true })).toHaveAttribute("href", "/brands");
+    await expect(tree.getByRole("link", { name: "Все товары", exact: true })).toHaveAttribute("href", "/catalog");
+
+    await her.click();
+    await expect(page).toHaveURL(/\/catalog\?gender=female$/);
+
+    // «Все ароматы» is the perfume section's products.
+    await page.goto("/categories");
+    await page.getByRole("link", { name: /^Все ароматы/ }).click();
+    await expect(page).toHaveURL(/\/catalog\?category_id=\d+$/);
   });
 
   test("админка: раздел у товара и группа в «Категориях»", async ({ page }) => {

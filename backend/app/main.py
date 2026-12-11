@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.config import get_settings
-from app.routers import analytics, auth, catalog, meta, orders
+from app.routers import analytics, auth, catalog, home, meta, orders
 from app.routers.admin import router as admin_router
 
 logging.basicConfig(level=logging.INFO)
@@ -43,6 +43,7 @@ app.include_router(meta.router, prefix=api_prefix)
 app.include_router(auth.router, prefix=api_prefix)
 app.include_router(auth.me_router, prefix=api_prefix)
 app.include_router(catalog.router, prefix=api_prefix)
+app.include_router(home.router, prefix=api_prefix)
 app.include_router(orders.router, prefix=api_prefix)
 app.include_router(analytics.router, prefix=api_prefix)
 app.include_router(admin_router, prefix=api_prefix)

@@ -64,6 +64,8 @@ const NO_FILTERS: ProductFilters = {};
  * `fixed` filters come from where the customer came from (a brand, a promotion) and stay on.
  * `query`: a search typed elsewhere (the home screen), shown in the field and run at once.
  * `focusKey`: when it changes, the search field takes the focus (the keyboard opens).
+ * `onAllSections`: the catalog tab's way back from a search to its sections («Все разделы», the
+ * first chip over the list).
  * The search, the filters and the sections slide away as the list scrolls down and come back as
  * soon as it scrolls up; the screen's header stays.
  */
@@ -72,11 +74,13 @@ export function CatalogView({
   autoFocus,
   query,
   focusKey,
+  onAllSections,
 }: {
   fixed?: ProductFilters;
   autoFocus?: boolean;
   query?: string;
   focusKey?: string;
+  onAllSections?: () => void;
 }) {
   // The catalog tab scrolls under the floating iOS tab bar; a collection opened on top of a tab
   // already ends above it (the tab's stack pads its pushed screens).
@@ -308,6 +312,7 @@ export function CatalogView({
           categoryId={fixed.category_id}
           // Only the whole catalog offers the sections; a brand or a promotion keeps its own list.
           show={fixed.category_id !== undefined || Object.keys(fixed).length === 0}
+          onAllSections={onAllSections}
         />
       </Animated.View>
 
@@ -349,11 +354,25 @@ export function CatalogView({
  * The catalog tree over the products, as on the website: in the whole catalog its sections; in a
  * section «Все» and its groups; in a group without groups of its own, its siblings.
  */
-function SectionChips({ categoryId, show }: { categoryId?: number; show: boolean }) {
+function SectionChips({
+  categoryId,
+  show,
+  onAllSections,
+}: {
+  categoryId?: number;
+  show: boolean;
+  onAllSections?: () => void;
+}) {
   const tree = useCategories().data;
-  if (!show || !tree) return null;
+  if (!show) return null;
+  // «Все разделы» leads back to the catalog tab's sections; it is there even without the tree.
+  const back = onAllSections
+    ? [{ key: "sections", label: "Все разделы", active: false, onPress: onAllSections }]
+    : [];
   let chips: { key: string; label: string; active: boolean; onPress: () => void }[];
-  if (categoryId === undefined) {
+  if (!tree) {
+    chips = [];
+  } else if (categoryId === undefined) {
     chips = childrenOf(tree, null).map((c) => ({
       key: String(c.id),
       label: c.name,
@@ -385,6 +404,7 @@ function SectionChips({ categoryId, show }: { categoryId?: number; show: boolean
       })),
     ];
   }
+  chips = [...back, ...chips];
   if (chips.length === 0) return null;
   return (
     <View>

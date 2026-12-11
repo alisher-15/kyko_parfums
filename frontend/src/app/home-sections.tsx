@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useSyncExternalStore, type ReactNode } from "react";
+import { Fragment, useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { PRODUCT_RAIL_ITEM, RAIL_ITEM, Rail } from "@/components/Carousel";
 import { SearchIcon, TelegramIcon, WhatsAppIcon } from "@/components/icons";
 import { ProductCard } from "@/components/ProductCard";
@@ -9,14 +9,25 @@ import { categoryHref, childrenOf } from "@/lib/categories";
 import { CONTACTS, YOUTUBE, whatsappLink } from "@/lib/contacts";
 import { dayMonth, money as tenge, percentOff, plural } from "@/lib/format";
 import { useCurrency } from "@/lib/currency";
+import { useHomeBlocks, type HomeBlockKey } from "@/lib/home-blocks";
 import { useRecentlyViewed } from "@/lib/recent";
 import { photo } from "@/lib/images";
 import type { Brand, Category, Page, ProductListItem, PromotionPublic } from "@/lib/types";
 import { useApi, useApiAll } from "@/lib/use-api";
 
-// The home page, top to bottom (app/page.tsx): search (phones), banners, trust, «С чего начнём?»,
-// «Хиты продаж», «Тестеры», «Распивы», «Выбор Kyko», «Подарок по бюджету», advice in WhatsApp, «Вы смотрели»,
-// the top brands in one line, and wholesale. The app's home screen has the same blocks.
+// The home page (app/page.tsx): the search on phones, then the blocks in the order the owner set in
+// «Главная страница» (lib/home-blocks.ts; by default banners, trust, «С чего начнём?», «Хиты продаж»,
+// «Тестеры», «Распивы», «Выбор Kyko», «Подарок по бюджету», advice in WhatsApp, «Вы смотрели», the top
+// brands in one line). The app's home screen has the same blocks.
+
+/**
+ * The owner's heading and hint for a block («Главная страница»); empty means the block's own.
+ * The banners and the trust row have no heading and take none.
+ */
+export interface BlockText {
+  title?: string | null;
+  hint?: string | null;
+}
 
 function Section({
   title,
@@ -262,7 +273,7 @@ export function HomeTrust() {
   );
 }
 
-interface StartTile {
+export interface StartTile {
   key: string;
   href: string;
   title: string;
@@ -273,8 +284,11 @@ interface StartTile {
   dark?: boolean;
 }
 
-/** The tiles that are always offered; those with no products are left out. */
-const FIXED_TILES: StartTile[] = [
+/**
+ * The tiles that are always offered; those with no products are left out. The root of
+ * «Категории» asks the same counts (category-tree.tsx), in the same words.
+ */
+export const FIXED_TILES: StartTile[] = [
   { key: "female", href: "/catalog?gender=female", title: "Для неё", query: { gender: "female" } },
   { key: "male", href: "/catalog?gender=male", title: "Для него", query: { gender: "male" } },
   { key: "unisex", href: "/catalog?gender=unisex", title: "Унисекс", query: { gender: "unisex" } },
@@ -296,7 +310,7 @@ const FIXED_TILES: StartTile[] = [
 ];
 
 /** Each tile's count and picture: its most popular product (a query of one, sorted by sales). */
-const tileRequests = (tiles: StartTile[]) =>
+export const tileRequests = (tiles: StartTile[]) =>
   tiles.map((t) => ({ path: "/products", opts: { query: { ...t.query, sort: "popular", page_size: 1 } } }));
 
 // How many tiles the block showed last time on this device, so the placeholders take the same
@@ -319,7 +333,7 @@ const longestWord = (text: string) => Math.max(...text.split(/\s+/).map((w) => w
  * A way into the catalog with its count and a picture: the section's own, else a photo of its
  * most popular product.
  */
-function EntryTile({ tile, data, small }: { tile: StartTile; data: Page<ProductListItem>; small: boolean }) {
+export function EntryTile({ tile, data, small }: { tile: StartTile; data: Page<ProductListItem>; small: boolean }) {
   const image = tile.image || data.items[0]?.image_url;
   return (
     <Link
@@ -361,7 +375,7 @@ function EntryTile({ tile, data, small }: { tile: StartTile; data: Page<ProductL
  * whole once every tile's count has come back (a tile with no products is left out), with as
  * many placeholders as it had tiles last time until then, so it never jumps from 6 to 2 to 6.
  */
-export function HomeStart() {
+export function HomeStart({ title, hint }: BlockText = {}) {
   const categories = useApi<Category[]>("/categories");
   // Without the sections (an error), the block still shows its own tiles.
   const tree = categories.data ?? (categories.error ? [] : undefined);
@@ -408,7 +422,10 @@ export function HomeStart() {
     <section className="mx-auto max-w-7xl px-4 pt-9 sm:px-6 md:pt-12">
       <div className="velvet rounded-xl p-4 md:p-6">
         <div className="mb-3 flex items-end justify-between gap-4 md:mb-4">
-          <h2 className="font-serif text-3xl font-semibold text-pearl md:text-4xl">С чего начнём?</h2>
+          <div>
+            <h2 className="font-serif text-3xl font-semibold text-pearl md:text-4xl">{title || "С чего начнём?"}</h2>
+            {hint && <p className="mt-0.5 text-sm text-nacre-muted">{hint}</p>}
+          </div>
           <Link
             href="/categories"
             className="shrink-0 text-xs font-semibold tracking-[0.14em] text-nacre uppercase underline underline-offset-4 hover:text-white"
@@ -429,13 +446,13 @@ export function HomeStart() {
 }
 
 /** «Хиты продаж»: the most bought lately, with how many times; before any sales, «Популярное». */
-export function HomeHits() {
+export function HomeHits({ title, hint }: BlockText = {}) {
   const { data } = useApi<Page<ProductListItem>>("/products", {
     query: { sort: "popular", page_size: 12 },
   });
   if (!data)
     return (
-      <Section title="Хиты продаж">
+      <Section title={title || "Хиты продаж"} hint={hint || undefined}>
         <RailSkeleton />
       </Section>
     );
@@ -443,8 +460,8 @@ export function HomeHits() {
   const sales = data.items.some((p) => (p.sold ?? 0) > 0);
   return (
     <Section
-      title={sales ? "Хиты продаж" : "Популярное"}
-      hint={sales ? "Что чаще всего покупают у нас" : undefined}
+      title={title || (sales ? "Хиты продаж" : "Популярное")}
+      hint={hint || (sales ? "Что чаще всего покупают у нас" : undefined)}
       link={<More href="/catalog?sort=popular" />}
     >
       <ProductRail
@@ -464,7 +481,7 @@ export function HomeHits() {
 }
 
 /** «Тестеры»: the same perfume cheaper, the tester's price next to the bottle's. */
-export function HomeTesters() {
+export function HomeTesters({ title, hint }: BlockText = {}) {
   const { data } = useApi<Page<ProductListItem>>("/products", {
     query: { tester: true, sort: "popular", page_size: 12 },
   });
@@ -474,9 +491,11 @@ export function HomeTesters() {
       <div className="velvet px-4 py-6 text-white md:rounded-xl md:px-6">
         <div className="mb-3 flex items-end justify-between gap-4 md:mb-4">
           <div>
-            <h2 className="font-serif text-3xl font-semibold text-pearl md:text-4xl">Тестеры — тот же аромат дешевле</h2>
+            <h2 className="font-serif text-3xl font-semibold text-pearl md:text-4xl">
+              {title || "Тестеры — тот же аромат дешевле"}
+            </h2>
             <p className="mt-0.5 text-sm text-nacre-muted">
-              Оригинальный парфюм в простой упаковке: без крышки или коробки
+              {hint || "Оригинальный парфюм в простой упаковке: без крышки или коробки"}
             </p>
           </div>
           <Link
@@ -501,15 +520,15 @@ export function HomeTesters() {
  * «Распивы»: a perfume poured into a small atomizer, to try it or take it along; the cheapest
  * decant's price and the sizes. No block while the shop shows no decants.
  */
-export function HomeDecants() {
+export function HomeDecants({ title, hint }: BlockText = {}) {
   const { data } = useApi<Page<ProductListItem>>("/products", {
     query: { decant: true, sort: "popular", page_size: 12 },
   });
   if (!data || data.total === 0) return null;
   return (
     <Section
-      title="Распивы — попробовать аромат"
-      hint="Оригинальный парфюм в маленьком атомайзере"
+      title={title || "Распивы — попробовать аромат"}
+      hint={hint || "Оригинальный парфюм в маленьком атомайзере"}
       link={<More href="/catalog?decant=true" />}
     >
       <ProductRail
@@ -526,13 +545,13 @@ export function HomeDecants() {
  * «Выбор Kyko»: the products the shop recommends, marked in the admin panel (the latest marked
  * first). No block while none are: the latest added products are no recommendation.
  */
-export function HomeChoice() {
+export function HomeChoice({ title, hint }: BlockText = {}) {
   const { data, error } = useApi<Page<ProductListItem>>("/products", {
     query: { is_new: true, sort: "new", page_size: 12 },
   });
   if (error || !data || data.total === 0) return null;
   return (
-    <Section title="Выбор Kyko" hint="Что мы советуем сами" link={<More href="/catalog?is_new=true" />}>
+    <Section title={title || "Выбор Kyko"} hint={hint || "Что мы советуем сами"} link={<More href="/catalog?is_new=true" />}>
       <ProductRail label="Выбор Kyko" items={data.items} more="/catalog?is_new=true" />
     </Section>
   );
@@ -580,9 +599,9 @@ function BudgetTile({ label, amount, query, dark }: (typeof BUDGETS)[number]) {
 }
 
 /** «Подарок по бюджету»: the catalog up to a price, and the premium shelf. */
-export function HomeBudget() {
+export function HomeBudget({ title, hint }: BlockText = {}) {
   return (
-    <Section title="Подарок по бюджету">
+    <Section title={title || "Подарок по бюджету"} hint={hint || undefined}>
       <nav aria-label="Подарок по бюджету" className="grid grid-cols-2 gap-2 md:grid-cols-4 md:gap-3">
         {BUDGETS.map((b) => (
           <BudgetTile key={b.label + b.amount} {...b} />
@@ -593,7 +612,7 @@ export function HomeBudget() {
 }
 
 /** Advice where people hesitate: the shop answers in WhatsApp (where orders are agreed, too). */
-export function HomeConsult() {
+export function HomeConsult({ title, hint }: BlockText = {}) {
   const telegram = CONTACTS.find((c) => c.kind === "telegram");
   return (
     <section className="mx-auto max-w-7xl px-4 pt-9 sm:px-6 md:pt-12">
@@ -601,10 +620,12 @@ export function HomeConsult() {
       <div className="relative grid items-center gap-5 overflow-hidden rounded-xl bg-cherry p-5 text-white md:grid-cols-[1.3fr_1fr] md:p-8">
         <span aria-hidden className="pearl absolute top-5 right-5 h-12 w-12 md:hidden" />
         <div>
-          <h2 className="pr-14 font-serif text-3xl leading-tight font-semibold md:pr-0 md:text-4xl">Не знаете, что выбрать?</h2>
+          <h2 className="pr-14 font-serif text-3xl leading-tight font-semibold md:pr-0 md:text-4xl">
+            {title || "Не знаете, что выбрать?"}
+          </h2>
           <p className="mt-2 max-w-xl text-sm leading-relaxed text-nacre-muted md:text-base">
-            Расскажите, какие ароматы нравятся и для кого подарок, — подберём несколько вариантов и
-            пришлём фото и цены. Бесплатно.
+            {hint ||
+              "Расскажите, какие ароматы нравятся и для кого подарок, — подберём несколько вариантов и пришлём фото и цены. Бесплатно."}
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
             <a
@@ -637,7 +658,7 @@ export function HomeConsult() {
 }
 
 /** «Вы смотрели»: the products this browser opened, the latest first, at today's prices. */
-export function HomeRecent() {
+export function HomeRecent({ title, hint }: BlockText = {}) {
   const ids = useRecentlyViewed();
   const { data } = useApi<Page<ProductListItem>>(ids.length ? "/products" : null, {
     query: { id: ids, page_size: ids.length || 1 },
@@ -647,7 +668,7 @@ export function HomeRecent() {
     .map((id) => data.items.find((p) => p.id === id))
     .filter((p): p is ProductListItem => !!p);
   return (
-    <Section title="Вы смотрели">
+    <Section title={title || "Вы смотрели"} hint={hint || undefined}>
       <Rail label="Вы смотрели">
         {items.map((p) => (
           <div key={p.id} className={`${PRODUCT_RAIL_ITEM} grid`}>
@@ -663,7 +684,7 @@ export function HomeRecent() {
  * The top houses (`is_top`, ticked in «Бренды») in one short line that scrolls sideways; the
  * brands with the most products when none are ticked.
  */
-export function HomeBrands() {
+export function HomeBrands({ title, hint }: BlockText = {}) {
   const { data } = useApi<Brand[]>("/brands");
   if (!data || data.length === 0) return null;
   const top = data.filter((b) => b.is_top);
@@ -674,7 +695,7 @@ export function HomeBrands() {
   return (
     <section className="mx-auto max-w-7xl px-4 pt-9 sm:px-6 md:pt-12">
       <nav aria-label="Бренды" className="flex items-center gap-3">
-        <span className="shrink-0 font-serif text-2xl font-semibold">Бренды</span>
+        <span className="shrink-0 font-serif text-2xl font-semibold">{title || "Бренды"}</span>
         <div className="rail flex min-w-0 flex-1 gap-1.5 overflow-x-auto">
           {shown.map((b) => (
             <Link
@@ -688,7 +709,40 @@ export function HomeBrands() {
         </div>
         <More href="/brands">Все →</More>
       </nav>
+      {hint && <p className="mt-1 text-sm text-muted">{hint}</p>}
     </section>
   );
 }
 
+
+const BLOCKS: Record<HomeBlockKey, (text: BlockText) => ReactNode> = {
+  // No heading on the page, so nothing of the owner's to show.
+  promotions: () => <HomePromotions />,
+  trust: () => <HomeTrust />,
+  start: (t) => <HomeStart {...t} />,
+  hits: (t) => <HomeHits {...t} />,
+  testers: (t) => <HomeTesters {...t} />,
+  decants: (t) => <HomeDecants {...t} />,
+  choice: (t) => <HomeChoice {...t} />,
+  budget: (t) => <HomeBudget {...t} />,
+  consult: (t) => <HomeConsult {...t} />,
+  recent: (t) => <HomeRecent {...t} />,
+  brands: (t) => <HomeBrands {...t} />,
+};
+
+/**
+ * Everything below the search, in the owner's order («Главная страница»). Until the order comes
+ * back (and when it can't be had), the default order with the default headings, so the page is
+ * never blank. The owner's list is drawn in the same place with the same keys, so React moves the
+ * blocks already shown instead of mounting them again: nothing reloads, a hidden one just goes.
+ */
+export function HomeBlocks() {
+  const blocks = useHomeBlocks();
+  return (
+    <>
+      {blocks.map((b) => (
+        <Fragment key={b.key}>{BLOCKS[b.key]({ title: b.title, hint: b.subtitle })}</Fragment>
+      ))}
+    </>
+  );
+}

@@ -185,6 +185,38 @@ export interface PromotionPublic {
   ends_on: string | null;
 }
 
+// ---------- Home page blocks ----------
+
+/** Who sees a home page block: everyone, retail buyers and guests (staff too), or wholesale buyers. */
+export type HomeBlockAudience = "all" | "retail" | "wholesale";
+
+/** A block the home page shows now, in order; a null title or subtitle means the site's own. */
+export interface HomeBlockPublic {
+  key: string;
+  title: string | null;
+  subtitle: string | null;
+}
+
+export interface HomePublic {
+  blocks: HomeBlockPublic[];
+}
+
+/** One block in the admin's «Главная страница»: its place, visibility, wording and dates. */
+export interface AdminHomeBlock {
+  key: string;
+  position: number;
+  hidden: boolean;
+  title: string | null;
+  subtitle: string | null;
+  starts_on: string | null;
+  ends_on: string | null;
+  audience: HomeBlockAudience;
+  default_title: string | null;
+  default_subtitle: string | null;
+  /** Whether the block has a heading the owner can change (the banners and the trust row don't). */
+  titled: boolean;
+}
+
 export interface ProductDetail extends ProductListItem {
   /** From the section down to the product's node, for the breadcrumbs. */
   category_path: { id: number; name: string }[];

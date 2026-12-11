@@ -207,6 +207,7 @@ function SupplierCard({ supplier, onChanged }: { supplier: Supplier; onChanged: 
   );
   const [review, setReview] = useState<Review | null>(stored?.review ?? null);
   const [linksReport, setLinksReport] = useState<LinksReport | null>(null);
+  const [linksError, setLinksError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(dropped ? staleText(dropped) : null);
@@ -377,7 +378,7 @@ function SupplierCard({ supplier, onChanged }: { supplier: Supplier; onChanged: 
 
   const importLinks = async (f: File) => {
     setBusy(true);
-    setError(null);
+    setLinksError(null);
     setLinksReport(null);
     const form = new FormData();
     form.append("file", f);
@@ -385,7 +386,8 @@ function SupplierCard({ supplier, onChanged }: { supplier: Supplier; onChanged: 
       setLinksReport(await api<LinksReport>(`/admin/suppliers/${supplier.id}/links/import`, { form }));
       onChanged();
     } catch (err) {
-      setError(errorText(err));
+      // Shown by the links buttons, not under «Загрузить прайс», where it read as a price list error.
+      setLinksError(errorText(err));
     } finally {
       setBusy(false);
     }
@@ -576,6 +578,7 @@ function SupplierCard({ supplier, onChanged }: { supplier: Supplier; onChanged: 
             }}
           />
         </div>
+        {linksError && <ErrorBox>{linksError}</ErrorBox>}
         {linksReport && (
           <div className="rounded-lg bg-cream/60 p-3 text-sm">
             Строк: {linksReport.rows}, привязано: {linksReport.linked}, не наш товар:{" "}

@@ -412,6 +412,7 @@ function SupplierCard({ supplier }: { supplier: Supplier }) {
   const [file, setFile] = useState<PickedFile | null>(stored?.file ?? null);
   const [review, setReview] = useState<Review | null>(stored?.review ?? null);
   const [linksReport, setLinksReport] = useState<LinksReport | null>(null);
+  const [linksError, setLinksError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(dropped ? staleText(dropped) : null);
@@ -607,7 +608,7 @@ function SupplierCard({ supplier }: { supplier: Supplier }) {
     const f = await pickSpreadsheet();
     if (!f) return;
     setBusy(true);
-    setError(null);
+    setLinksError(null);
     setLinksReport(null);
     try {
       setLinksReport(
@@ -617,14 +618,15 @@ function SupplierCard({ supplier }: { supplier: Supplier }) {
       );
       refreshSuppliers();
     } catch (e) {
-      setError(errorText(e));
+      // Shown under the links buttons: under «Загрузить прайс» it read as a price list failure.
+      setLinksError(errorText(e));
     } finally {
       setBusy(false);
     }
   };
 
   const exportLinks = async () => {
-    setError(null);
+    setLinksError(null);
     try {
       await saveAndShare(
         `/admin/suppliers/${supplier.id}/links/export`,
@@ -632,7 +634,7 @@ function SupplierCard({ supplier }: { supplier: Supplier }) {
         XLSX,
       );
     } catch (e) {
-      setError(errorText(e));
+      setLinksError(errorText(e));
     }
   };
 
@@ -777,6 +779,7 @@ function SupplierCard({ supplier }: { supplier: Supplier }) {
             onPress={() => void importLinks()}
           />
         </View>
+        {linksError && <Notice tone="error">{linksError}</Notice>}
         {linksReport && (
           <Notice tone={linksReport.problems.length ? "warn" : "success"}>
             Строк: {linksReport.rows}, привязано: {linksReport.linked}, не наш товар:{" "}

@@ -482,6 +482,16 @@ class LinksResult:
     problems: list[tuple[int, str, str]] = field(default_factory=list)
 
 
+def _looks_like_price_list(supplier: Supplier, content: bytes, filename: str) -> bool:
+    """Whether the file reads as this supplier's price list."""
+    from app.services import price_lists
+
+    try:
+        return bool(price_lists.read_price_list(supplier.price_format, content, filename))
+    except Exception:  # noqa: BLE001 - any failure just means «not a price list»
+        return False
+
+
 def import_links(db: Session, supplier: Supplier, content: bytes, filename: str) -> LinksResult:
     """Links from a file: the price list line and the product (brand, name, type, volume, tester)
     or «Не наш товар». The caller commits or rolls back."""
@@ -499,7 +509,16 @@ def import_links(db: Session, supplier: Supplier, content: bytes, filename: str)
             columns, start = found, i + 1
             break
     if start is None:
-        raise ValueError("Не найдена колонка «Строка прайса»")
+        # The owner often picks the supplier's price list itself here; say where it goes.
+        if _looks_like_price_list(supplier, content, filename):
+            raise ValueError(
+                "Это прайс-лист, загрузите его кнопкой «Загрузить прайс» выше. Здесь загружают "
+                "файл сопоставления, который скачивается кнопкой «Скачать»."
+            )
+        raise ValueError(
+            "Не найдена колонка «Строка прайса». Здесь загружают файл сопоставления: скачайте его "
+            "кнопкой «Скачать», поправьте и загрузите обратно."
+        )
 
     def cell(cells: list[Any], key: str) -> Any:
         j = columns.get(key)

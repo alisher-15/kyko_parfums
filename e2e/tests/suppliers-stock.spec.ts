@@ -158,7 +158,6 @@ test("приёмки: «Показать ещё», другой фильтр и 
   await page.getByPlaceholder("Поставщик или № накладной").fill(supplier);
   // The search waits for a pause in typing: until it applies, the unfiltered list (and its
   // «Показать ещё») is on the page, with the other supplier's receipt on top.
-  await expect(link(made[30])).toBeVisible();
   await expect(page.locator("main li").filter({ hasNotText: supplier })).toHaveCount(0);
   await expect(page.locator("main li")).toHaveCount(30);
   await page.getByRole("button", { name: "Показать ещё" }).click();

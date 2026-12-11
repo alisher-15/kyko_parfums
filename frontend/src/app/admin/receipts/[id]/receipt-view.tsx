@@ -446,7 +446,7 @@ function LineRow({
             </span>
           )}
         </div>
-        {line.supplier_prices.length > 0 && (
+        {supplierPrices(line) && (
           <div className="text-xs text-muted">{supplierPrices(line)}</div>
         )}
       </div>

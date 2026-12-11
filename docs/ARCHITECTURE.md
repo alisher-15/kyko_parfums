@@ -218,6 +218,13 @@ sequenceDiagram
   (`services/decant_prices.py`, `POST /admin/products/{id}/decant-prices` и
   `POST /admin/products/decant-prices` с `dry_run`), объединение брендов
   `POST /admin/brands/{id}/merge`; касса открывается с объёмом по `GET /admin/store/variants/{id}`.
+  Разбор несопоставленных строк меняет отчёт в клиенте (`lib/price-review.ts` на сайте и в
+  приложении), файл проверяется снова только по «Обновить отчёт» и перед «Применить».
+- **Заказ поставщику** (владелец): `GET /admin/supplier-orders/{id}` (`services/supplier_orders.py`:
+  минус и остаток ниже «Пополнять до», поставщик — по правилу себестоимости) → Excel
+  (`…/export`) или черновик приёмки (`POST …/receipt`); сам заказ не хранится.
+- **Пересчёт**: «Что не отсканировано» — `GET /admin/counts/{id}/missing` по бренду или
+  разделу (`warehouse.missing_from_count`), «Добавить их с 0» — `POST …/zero-lines`.
 - **Каталог из Excel**: «Импорт Excel» или `python -m app.cli import-catalog` → `services/importer.py`;
   экспорт `GET /admin/products/export` импортируется обратно без изменений. В админке импорт —
   только после проверки того же файла, остатки из файла — только по галочке, с которой идёт и

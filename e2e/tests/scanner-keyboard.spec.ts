@@ -68,7 +68,8 @@ test("ручной сканер: срабатывает где бы ни сто�
   });
 
   await test.step("человек медленно печатает цифры в поле поставщика — это не скан", async () => {
-    const supplier = page.getByLabel("Поставщик");
+    await page.getByLabel("Поставщик", { exact: true }).selectOption({ label: "Другой…" });
+    const supplier = page.getByLabel("Другой поставщик");
     await supplier.click();
     await page.keyboard.type(ean, { delay: 90 });
     await page.keyboard.press("Enter");

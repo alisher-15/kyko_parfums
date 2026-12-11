@@ -71,8 +71,14 @@ test("поставщики: прайс Каната — привязка стр�
   await row.getByRole("button", { name: "Привязать" }).click();
   await row.getByPlaceholder("Найдите товар на сайте").fill(product.name);
   await row.getByRole("button", { name: new RegExp(product.name) }).click();
+  // The report changes on the page without sending the file again: the line is handled.
   await expect(card.getByText(/не сопоставлено: 0\./)).toBeVisible();
+  await expect(card.getByTestId("handled-lines")).toContainText(line);
+  await expect(card.getByText(/Разобрано строк: 1\./)).toBeVisible();
+  // Its cost and prices come with «Обновить отчёт».
+  await card.getByRole("button", { name: "Обновить отчёт" }).click();
   await expect(card.getByText("Цены продажи вырастут у 1 объёма.")).toBeVisible();
+  await expect(card.getByTestId("handled-lines")).toHaveCount(0);
   expect((await current()).retail_price).toBe(16000);
 
   page.once("dialog", (d) => d.accept());
@@ -132,8 +138,8 @@ test("поставщики: строка без товара — создаём 
   const made = await api("GET", `/admin/products/${found.items[0].id}`, admin);
   expect(volume(made, 75)).toMatchObject({ retail_price: 19000, is_active: true });
 
-  // Taken back: the volume, the product and the brand go; the line is unmatched again.
-  await card.getByRole("button", { name: "Отменить" }).click();
+  // Taken back from «Разобрано»: the volume, the product and the brand go; the line is unmatched again.
+  await card.getByTestId("handled-lines").getByRole("button", { name: "Отменить" }).click();
   await expect(card.getByText(/не сопоставлено: 1\./)).toBeVisible();
   expect((await api("GET", `/admin/products?q=${brand}`, admin)).items).toHaveLength(0);
 });

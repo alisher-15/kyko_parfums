@@ -1,9 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useMemo, useState } from "react";
 import {
   FlatList,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   Pressable,
   RefreshControl,
@@ -24,15 +25,16 @@ import type { AdminUser } from "@/lib/admin-types";
 import { api, errorText } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { dateTime, formatPhone, ROLE_LABELS } from "@/lib/format";
+import { customerChat, phoneDigits } from "@/lib/order-messages";
 import { usePages } from "@/lib/queries";
-import { isStaff, roleChoices } from "@/lib/staff";
+import { hireNote, isPriceSwitch, isStaff, roleChoices } from "@/lib/staff";
 import type { UserRole } from "@/lib/types";
 import { colors, fonts, radius } from "@/theme";
 
 const ROLES = Object.keys(ROLE_LABELS) as UserRole[];
 const ROLE_OPTIONS = ROLES.map((r) => ({ value: r, label: ROLE_LABELS[r] }));
-// A customer's card offers only the customer roles: a slip of a finger can't hand them the admin
-// panel. Staff roles are given when a staff member is created, or on a staff member's card.
+// A customer's card offers the customer roles plus cashier and warehouse (to take an existing
+// customer on as staff, after a confirm); the owner's role only on a staff member's card.
 const roleOptions = (current: UserRole) =>
   roleChoices(current, ROLES).map((r) => ({ value: r, label: ROLE_LABELS[r] }));
 
@@ -218,6 +220,41 @@ function UserCard({
       </Pressable>
       {open && (
         <View style={{ gap: 12, marginTop: 12 }}>
+          <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+            {u.orders_count > 0 && (
+              <Button
+                small
+                kind="outline"
+                icon="receipt-outline"
+                title="Заказы покупателя"
+                testID={`user-orders-${u.id}`}
+                onPress={() =>
+                  router.push({
+                    pathname: "/admin/orders",
+                    params: { user_id: String(u.id), user: u.full_name || u.email },
+                  })
+                }
+              />
+            )}
+            {phoneDigits(u.phone) && (
+              <>
+                <Button
+                  small
+                  icon="logo-whatsapp"
+                  title="WhatsApp"
+                  style={{ backgroundColor: "#0f7b3f" }}
+                  onPress={() => void Linking.openURL(customerChat(phoneDigits(u.phone)!))}
+                />
+                <Button
+                  small
+                  kind="outline"
+                  icon="call-outline"
+                  title="Позвонить"
+                  onPress={() => void Linking.openURL(`tel:+${phoneDigits(u.phone)}`)}
+                />
+              </>
+            )}
+          </View>
           {self ? (
             <Muted style={{ fontSize: 13 }}>Свою роль и доступ поменять нельзя.</Muted>
           ) : (
@@ -252,10 +289,20 @@ function UserCard({
                       isStaff(r) &&
                       !(await confirm(
                         `Дать роль «${ROLE_LABELS[r]}»?`,
-                        r === "admin"
+                        (r === "admin"
                           ? `${u.email} получит полный доступ к админке: цены, себестоимость, поставщики, пользователи.`
-                          : `${u.email} получит доступ к админке.`,
+                          : `${u.email} получит доступ к админке.`) +
+                          hireNote(u.role, u.wholesale_requested),
                         "Дать роль",
+                      ))
+                    )
+                      return;
+                    if (
+                      isPriceSwitch(u.role, r) &&
+                      !(await confirm(
+                        `Сделать «${ROLE_LABELS[r]}»?`,
+                        `${u.email} будет видеть цены «${ROLE_LABELS[r]}» вместо «${ROLE_LABELS[u.role]}».`,
+                        "Сменить",
                       ))
                     )
                       return;

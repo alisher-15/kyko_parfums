@@ -25,8 +25,8 @@ export interface ProductFilters {
   category_id: string;
   is_active: "" | "true" | "false";
   price_check: "" | "below_cost" | "markup_down" | "markup_up";
-  /** «few» 1–5 left, «out» none, «minus» owed to customers. */
-  stock_state: "" | "few" | "out" | "minus";
+  /** «in» some left, «few» 1–5 left, «out» none, «minus» owed to customers. */
+  stock_state: "" | "in" | "few" | "out" | "minus";
   gender: "" | "female" | "male" | "unisex";
   type: string;
   sort: ProductsSort;
@@ -70,6 +70,7 @@ export const TOGGLES: { key: FilterToggle; label: string }[] = [
 
 const ACTIVE_LABELS = { true: "На сайте", false: "Скрытые" } as const;
 const STOCK_LABELS = {
+  in: "В наличии",
   few: "Мало (1–5 шт.)",
   out: "Нет в наличии",
   minus: "Нужно заказать (в минусе)",

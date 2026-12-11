@@ -12,6 +12,7 @@ import {
   View,
 } from "react-native";
 import { CreativeMaker } from "@/components/admin/creative-maker";
+import { DatePicker } from "@/components/admin/date-picker";
 import { ImageUpload } from "@/components/admin/image-upload";
 import {
   AdminScreen,
@@ -24,7 +25,7 @@ import {
 } from "@/components/admin/kit";
 import { ProductImage } from "@/components/product";
 import { Button, Chip, ErrorState, Field, Loader, Muted, Notice, Txt } from "@/components/ui";
-import type { AdminProduct, Promotion } from "@/lib/admin-types";
+import type { AdminCategory, AdminProduct, Promotion } from "@/lib/admin-types";
 import { api, errorText } from "@/lib/api";
 import {
   PROMOTION_STATUS_LABELS,
@@ -34,6 +35,7 @@ import {
   tenge,
   volumeLabel,
 } from "@/lib/format";
+import { pathOf } from "@/lib/categories";
 import { useApi } from "@/lib/queries";
 import type { Brand, BrandBrief, Page } from "@/lib/types";
 import { colors, fonts, radius } from "@/theme";
@@ -46,9 +48,9 @@ type ProductChoice = {
   brand: BrandBrief;
 };
 
-// One of three: a promotion on both brands and products would cover the whole brand,
+// One of four: a promotion on both brands and products would cover the whole brand,
 // which is rarely what is meant (as on the website).
-type Scope = "all" | "brands" | "products";
+type Scope = "all" | "brands" | "sections" | "products";
 
 type FormState = {
   title: string;
@@ -61,12 +63,14 @@ type FormState = {
   is_active: boolean;
   scope: Scope;
   brands: BrandBrief[];
+  categories: { id: number; name: string }[];
   products: ProductChoice[];
 };
 
 function scopeOf(p?: Promotion): Scope {
   if (p?.all_products) return "all";
   if (p?.brands.length && !p.products.length) return "brands";
+  if (p?.categories?.length && !p.products.length) return "sections";
   return "products";
 }
 
@@ -82,18 +86,9 @@ function toForm(p?: Promotion): FormState {
     is_active: p?.is_active ?? true,
     scope: scopeOf(p),
     brands: p?.brands ?? [],
+    categories: p?.categories ?? [],
     products: p?.products ?? [],
   };
-}
-
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
-
-/** A date `days` from today on the phone, as the API takes it: 2026-11-20. */
-function isoDay(days = 0): string {
-  const d = new Date();
-  d.setDate(d.getDate() + days);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
 export default function PromotionScreen() {
@@ -141,8 +136,6 @@ function PromotionForm({ promotion }: { promotion?: Promotion }) {
         typeof q.queryKey[0] === "string" && !q.queryKey[0].startsWith("/admin/orders"),
     });
 
-  const badDate = [form.starts_on, form.ends_on].some((d) => d !== "" && !DATE.test(d));
-
   const submit = async () => {
     setBusy(true);
     setMsg(null);
@@ -157,6 +150,9 @@ function PromotionForm({ promotion }: { promotion?: Promotion }) {
       is_active: form.is_active,
       all_products: form.scope === "all",
       brand_ids: form.scope === "brands" ? form.brands.map((b) => b.id) : [],
+      // Sections stay with brands or products too (a promotion may hold both, e.g. after an
+      // older app changed its scope): only «Весь каталог» or unticking them takes them off.
+      category_ids: form.scope === "all" ? [] : form.categories.map((c) => c.id),
       product_ids: form.scope === "products" ? form.products.map((p) => p.id) : [],
     };
     try {
@@ -271,24 +267,30 @@ function PromotionForm({ promotion }: { promotion?: Promotion }) {
           onChangeText={(t) => setForm({ ...form, discount: t.replace(/[^\d.,]/g, "") })}
           testID="promotion-discount"
         />
-        <DateField
+        <DatePicker
           label="Начало"
           hint="Пусто — сразу"
+          placeholder="Сразу"
           value={form.starts_on}
           onChange={set("starts_on")}
           quick={[["Сегодня", 0]]}
+          testID="promotion-starts"
         />
-        <DateField
+        <DatePicker
           label="Конец (включительно)"
           hint="Пусто — пока не выключите"
+          placeholder="Без срока"
           value={form.ends_on}
           onChange={set("ends_on")}
           quick={[
             ["Через неделю", 7],
             ["Через месяц", 30],
           ]}
+          testID="promotion-ends"
         />
-        {badDate && <Notice tone="warn">Дата пишется так: 2026-11-30.</Notice>}
+        {form.starts_on !== "" && form.ends_on !== "" && form.ends_on < form.starts_on && (
+          <Notice tone="warn">Конец раньше начала.</Notice>
+        )}
         <Muted style={{ fontSize: 12 }}>
           Скидка считается от розничной цены и округляется до целых. Оптовики платят меньшую из двух
           цен: свою оптовую или акционную. Скидки акций не суммируются между собой и со скидкой на
@@ -309,6 +311,7 @@ function PromotionForm({ promotion }: { promotion?: Promotion }) {
             options={[
               { value: "all", label: "Весь каталог" },
               { value: "brands", label: "Бренды целиком" },
+              { value: "sections", label: "Разделы каталога" },
               { value: "products", label: "Отдельные товары" },
             ]}
           />
@@ -321,6 +324,13 @@ function PromotionForm({ promotion }: { promotion?: Promotion }) {
         )}
         {form.scope === "brands" && (
           <BrandPicker selected={form.brands} onChange={(brands) => setForm({ ...form, brands })} />
+        )}
+        {(form.scope === "sections" || (form.scope !== "all" && form.categories.length > 0)) && (
+          <SectionPicker
+            also={form.scope !== "sections"}
+            selected={form.categories}
+            onChange={(categories) => setForm({ ...form, categories })}
+          />
         )}
         {form.scope === "products" && (
           <ProductPicker
@@ -335,7 +345,7 @@ function PromotionForm({ promotion }: { promotion?: Promotion }) {
         title={promotion ? "Сохранить акцию" : "Создать акцию"}
         testID="promotion-save"
         loading={busy}
-        disabled={!form.title.trim() || badDate}
+        disabled={!form.title.trim()}
         onPress={() => void submit()}
       />
       {promotion && (
@@ -350,36 +360,47 @@ function PromotionForm({ promotion }: { promotion?: Promotion }) {
   );
 }
 
-function DateField({
-  label,
-  hint,
-  value,
+/** Catalog sections: each covers everything under it («Парфюмерия» — all its groups). */
+function SectionPicker({
+  selected,
   onChange,
-  quick,
+  also = false,
 }: {
-  label: string;
-  hint: string;
-  value: string;
-  onChange: (value: string) => void;
-  quick: [string, number][];
+  selected: { id: number; name: string }[];
+  onChange: (sections: { id: number; name: string }[]) => void;
+  /** The promotion also covers these sections besides its brands or products. */
+  also?: boolean;
 }) {
+  const tree = useApi<AdminCategory[]>("/admin/categories");
+  const ids = new Set(selected.map((c) => c.id));
+  const toggle = (c: { id: number; name: string }) =>
+    onChange(ids.has(c.id) ? selected.filter((x) => x.id !== c.id) : [...selected, c]);
+  const all = tree.data ?? [];
   return (
     <View style={{ gap: 6 }}>
-      <Field
-        label={label}
-        hint={hint}
-        placeholder="ГГГГ-ММ-ДД"
-        value={value}
-        onChangeText={(t) => onChange(t.replace(/[^\d-]/g, "").slice(0, 10))}
-        keyboardType="numbers-and-punctuation"
-        autoCapitalize="none"
-      />
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-        {quick.map(([text, days]) => (
-          <Chip key={text} label={text} onPress={() => onChange(isoDay(days))} />
-        ))}
-        {value !== "" && <Chip label="Очистить" onPress={() => onChange("")} />}
-      </View>
+      {also && (
+        <Notice tone="warn">
+          Акция также действует на разделы: {selected.map((c) => c.name).join(", ")}. Снимите
+          отметку, если скидка на эти разделы не нужна, — иначе они останутся в акции.
+        </Notice>
+      )}
+      <Muted style={{ fontSize: 12 }}>
+        Раздел включает все свои подразделы и товары в них.
+        {selected.length ? ` Выбрано: ${selected.length}.` : ""}
+      </Muted>
+      {!tree.data && <Loader />}
+      {all.map((c) => {
+        const depth = pathOf(all, c.id).length - 1;
+        return (
+          <Chip
+            key={c.id}
+            label={c.name}
+            active={ids.has(c.id)}
+            onPress={() => toggle({ id: c.id, name: c.name })}
+            style={{ alignSelf: "flex-start", marginLeft: depth * 16 }}
+          />
+        );
+      })}
     </View>
   );
 }

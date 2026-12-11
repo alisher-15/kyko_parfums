@@ -160,6 +160,14 @@ export interface AdminOrderBrief {
   items_count: number;
   created_at: string;
   has_backorder: boolean;
+  /** The buyer's account; null for a guest or a walk-in customer. */
+  user_id?: number | null;
+}
+
+/** Orders per status with the list's other filters (GET /admin/orders/counts). */
+export interface OrderCounts {
+  total: number;
+  by_status: Record<OrderStatus, number>;
 }
 
 export interface PricingSettings {
@@ -338,6 +346,47 @@ export interface Stats {
   /** Volumes customers ordered beyond stock: to get from a supplier. */
   variants_backordered: number;
   units_backordered: number;
+  /** The money figures' period in days (GET /admin/stats?days=); null = all time. */
+  period_days?: number | null;
+  /** Delivered orders in the period (store sales included). */
+  delivered_orders?: number;
+  /** Money given back today for store sales of earlier days. */
+  store_refunds_today_older?: number;
+  /** Today's store sales less returns of those very sales (store_revenue_today also takes off
+   * refunds given today for earlier sales: the figure installed apps show). */
+  store_sales_net_today?: number;
+  /** Drafts not posted yet. */
+  receipts_draft?: number;
+  counts_draft?: number;
+}
+
+/** «Итоги смены»: a day's store sales and refunds by payment method (GET /admin/store/summary). */
+export interface PaymentSummary {
+  method: PaymentMethod | null;
+  sales: number;
+  sales_total: number;
+  refunds: number;
+  refunds_total: number;
+  net_total: number;
+}
+
+export interface ShiftSummary {
+  sales: number;
+  sales_total: number;
+  refunds: number;
+  refunds_total: number;
+  net_total: number;
+  by_payment: PaymentSummary[];
+  /** Of the refunds: those for site and app orders (counted above too). */
+  online_refunds?: number;
+  online_refunds_total?: number;
+}
+
+export interface StoreSummary {
+  date: string;
+  mine: ShiftSummary;
+  /** Everyone's: the owner only. */
+  everyone: ShiftSummary | null;
 }
 
 // ---------- Store sales (POS) ----------
@@ -526,12 +575,15 @@ export interface PromotionBrief {
   all_products: boolean;
   brands_count: number;
   products_count: number;
+  /** Catalog sections, each with everything under it (older servers don't send it). */
+  categories_count?: number;
   status: PromotionStatus;
 }
 
 export interface Promotion extends PromotionBrief {
   description: string | null;
   brands: BrandBrief[];
+  categories?: { id: number; name: string }[];
   /** type and image_url: two products of one name (EDP, Extrait) differ by them. */
   products: {
     id: number;
@@ -771,6 +823,33 @@ export interface CardSuggestion {
 }
 
 /** «Главная страница»: a row of GET /api/admin/home-blocks (lib/home-model.ts edits them). */
+// ---------- Sales (admin analytics) ----------
+
+/** A product in «Продажи»: units kept (net of returns), revenue and, where costs are known, profit. */
+export interface SalesProduct {
+  product_id: number | null;
+  brand: string;
+  name: string;
+  units: number;
+  revenue: number;
+  gross_profit: number | null;
+}
+
+/** «Продажи» (GET /admin/analytics/sales): orders placed in the period, not cancelled. */
+export interface SalesReport {
+  days: number;
+  revenue: number;
+  orders: number;
+  average_check: number;
+  gross_profit: number;
+  costed_revenue: number;
+  top_by_revenue: SalesProduct[];
+  top_by_profit: SalesProduct[];
+  by_brand: { brand: string; units: number; revenue: number }[];
+  by_payment: { method: PaymentMethod | null; orders: number; revenue: number }[];
+  by_channel: { channel: "site" | "app" | "store"; orders: number; revenue: number }[];
+}
+
 export type { HomeAudience, HomeBlockRow } from "./home-model";
 
 export interface NameCount {

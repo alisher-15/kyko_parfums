@@ -105,7 +105,7 @@ function Products() {
     is_new: params.is_new === "true",
     // «Нужно заказать» is the «minus» of the stock filter; older links say backordered=true.
     stock_state:
-      (["few", "out", "minus"] as const).find((v) => v === params.stock_state) ??
+      (["in", "few", "out", "minus"] as const).find((v) => v === params.stock_state) ??
       (params.backordered === "true" ? "minus" : ""),
     category_id: params.category_id ?? "",
     brand_id: params.brand_id ?? "",
@@ -756,6 +756,7 @@ function FiltersSheet({
                 {(
                   [
                     ["", "Любой"],
+                    ["in", "В наличии"],
                     ["few", "Мало (1–5 шт.)"],
                     ["out", "Нет в наличии"],
                     ["minus", "Нужно заказать (в минусе)"],

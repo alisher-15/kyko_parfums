@@ -5,11 +5,12 @@ import { QuantityStepper } from "@/components/product";
 import { Button, Chip, Field, Muted, Notice, Txt } from "@/components/ui";
 import type { AdminOrder, VariantSearchItem } from "@/lib/admin-types";
 import { ApiError, api, errorText } from "@/lib/api";
+import { MAX_LINE_QTY, pickVolume } from "@/lib/order-edit";
 import { PAYMENT_LABELS, itemLabel, tenge, volumeLabel } from "@/lib/format";
 import { prefs } from "@/lib/storage";
 import type { OrderItem, PaymentMethod } from "@/lib/types";
 import { colors, fonts } from "@/theme";
-import { Block } from "./kit";
+import { Block, VariantSearch } from "./kit";
 import { ScanField, type ScanCamera, type ScanResult } from "./scan";
 
 const PAYMENTS: PaymentMethod[] = ["cash", "card", "transfer", "other"];
@@ -35,7 +36,65 @@ function useSubmit(onDone: (o: AdminOrder) => void) {
   return { busy, error, run };
 }
 
-/** Before the order is shipped: reduce quantities or remove lines (as on the website). */
+type Added = { variant_id: number; item: VariantSearchItem; quantity: number };
+
+interface EditBody {
+  items: { order_item_id: number; quantity: number }[];
+  add: { variant_id: number; quantity: number }[];
+}
+
+/**
+ * The order as the edit would leave it, worked out by the server without saving (`dry_run`),
+ * as on the website: new lines' prices, units going into a backorder, the total. A refusal
+ * (a volume no longer for sale) shows before «Сохранить».
+ */
+function useEditPreview(orderId: number, body: EditBody | null) {
+  // The answer and the edit it was worked out for: an older answer is never shown.
+  const [result, setResult] = useState<{
+    key: string;
+    preview: AdminOrder | null;
+    error: string | null;
+  } | null>(null);
+  const key = body ? JSON.stringify(body) : "";
+  useEffect(() => {
+    if (!key) return;
+    let live = true;
+    const timer = setTimeout(async () => {
+      try {
+        const out = await api<AdminOrder>(`/admin/orders/${orderId}/items`, {
+          method: "PATCH",
+          body: { ...JSON.parse(key), dry_run: true },
+        });
+        if (live) setResult({ key, preview: out, error: null });
+      } catch (e) {
+        if (live) setResult({ key, preview: null, error: errorText(e) });
+      }
+    }, 400);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [orderId, key]);
+  const current = key && result?.key === key ? result : null;
+  return { preview: current?.preview ?? null, refused: current?.error ?? null };
+}
+
+/** «по 12 000 ₸ · 1 шт. уйдёт под заказ» for a line of the preview. */
+function previewNote(line: AdminOrder["items"][number] | undefined, price: boolean) {
+  if (!line) return null;
+  const parts = [];
+  if (price) parts.push(`по ${tenge(line.price_applied)}`);
+  if ((line.backordered ?? 0) > 0) parts.push(`${line.backordered} шт. уйдёт под заказ`);
+  return parts.length ? parts.join(" · ") : null;
+}
+
+/**
+ * Before the order is shipped, as on the website: change quantities (up or down), remove a line,
+ * swap it for another volume, add a product. One line per volume (lib/order-edit.ts): a volume
+ * the order holds gets the units on its line. The server prices what is added as the buyer would
+ * be priced today and shows it before saving; extra units of a line keep its price; what isn't
+ * in stock goes on backorder.
+ */
 export function EditItemsPanel({
   order,
   onDone,
@@ -49,75 +108,303 @@ export function EditItemsPanel({
   const [qty, setQty] = useState<Record<number, number>>(
     Object.fromEntries(active.map((i) => [i.id, i.quantity])),
   );
+  const [added, setAdded] = useState<Added[]>([]);
+  const [adding, setAdding] = useState(false);
+  // The line whose volume is being changed: its search is open.
+  const [swapping, setSwapping] = useState<number | null>(null);
+  // What the last pick did when it went onto a line already there.
+  const [notice, setNotice] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const { busy, error, run } = useSubmit(onDone);
-  const newTotal = active.reduce((s, i) => s + i.price_applied * (qty[i.id] ?? i.quantity), 0);
+  const kept = active.reduce((s, i) => s + i.price_applied * (qty[i.id] ?? i.quantity), 0);
   const changed = active.filter((i) => qty[i.id] !== i.quantity);
-  const allRemoved = active.every((i) => qty[i.id] === 0);
+  const allRemoved = active.every((i) => qty[i.id] === 0) && added.length === 0;
+  const body: EditBody | null =
+    (changed.length === 0 && added.length === 0) || allRemoved
+      ? null
+      : {
+          items: changed.map((i) => ({ order_item_id: i.id, quantity: qty[i.id] })),
+          add: added.map((a) => ({ variant_id: a.variant_id, quantity: a.quantity })),
+        };
+  const { preview, refused } = useEditPreview(order.id, body);
+  const previewLine = (id: number) => preview?.items.find((x) => x.id === id);
+  const previewOf = (variantId: number) =>
+    preview?.items.find((x) => x.variant_id === variantId && x.quantity > 0);
+
+  const pick = (item: VariantSearchItem, quantity: number, from?: number) => {
+    const name = itemLabel(
+      item.product_name,
+      item.volume_ml,
+      item.is_tester,
+      item.option,
+      item.is_decant,
+    );
+    const r = pickVolume(active, qty, added, { variant_id: item.variant_id, item, quantity }, from);
+    if (r.how === "same") return;
+    setQty(r.qty);
+    setAdded(r.added);
+    setNotice(
+      r.how === "line"
+        ? `${name} уже есть в заказе — количество в его строке теперь ${r.quantity} шт.`
+        : r.how === "restored"
+          ? `${name} возвращён в заказ (${r.quantity} шт.) по прежней цене`
+          : r.how === "added"
+            ? `${name} уже добавлен — теперь ${r.quantity} шт.`
+            : null,
+    );
+  };
 
   return (
     <Block title="Изменить состав" style={{ borderColor: colors.warnLine }}>
       <Muted style={{ fontSize: 13 }}>
-        Количество можно только уменьшить. Снятый товар вернётся на склад, цены остальных позиций не
-        меняются. Покупатель увидит изменения в своём заказе.
+        Количество можно уменьшить или увеличить, позицию — убрать или заменить другим объёмом,
+        можно добавить товар. Добавленное получает цену покупателя на сегодня, лишние штуки позиции
+        — её цену в заказе. Чего нет на складе, уйдёт под заказ. Покупатель увидит изменения.
       </Muted>
-      {active.map((i) => (
-        <View key={i.id} style={styles.line}>
-          <View style={{ flex: 1 }}>
-            <Txt
-              style={[
-                { fontFamily: fonts.sansSemi, fontSize: 14 },
-                qty[i.id] === 0 && { textDecorationLine: "line-through", color: colors.muted },
-              ]}
-            >
-              {label(i)}
-            </Txt>
-            <Muted style={{ fontSize: 12 }}>
-              {tenge(i.price_applied)} × {i.quantity}
-            </Muted>
+      {active.map((i) => {
+        const removed = qty[i.id] === 0;
+        const raised = qty[i.id] > i.quantity;
+        const stock = i.variant_id !== null ? order.variant_stock[i.variant_id] : undefined;
+        const note = raised ? previewNote(previewLine(i.id), false) : null;
+        return (
+          <View key={i.id} style={{ gap: 6 }}>
+            <View style={styles.line}>
+              <View style={{ flex: 1, minWidth: 140 }}>
+                <Txt
+                  style={[
+                    { fontFamily: fonts.sansSemi, fontSize: 14 },
+                    removed && { textDecorationLine: "line-through", color: colors.muted },
+                  ]}
+                >
+                  {label(i)}
+                </Txt>
+                <Muted style={{ fontSize: 12 }}>
+                  {tenge(i.price_applied)} × {i.quantity}
+                  {raised && stock !== undefined ? ` · на складе ${Math.max(stock, 0)} шт.` : ""}
+                </Muted>
+                {note && <Txt style={styles.preview}>{note}</Txt>}
+              </View>
+              {!removed && (
+                <QuantityStepper
+                  value={qty[i.id]}
+                  // A volume gone from the catalog can only be cut.
+                  onChange={(v) =>
+                    setQty({
+                      ...qty,
+                      [i.id]: Math.max(
+                        1,
+                        Math.min(v, i.variant_id === null ? i.quantity : MAX_LINE_QTY),
+                      ),
+                    })
+                  }
+                />
+              )}
+              <Button
+                small
+                kind={removed ? "outline" : "danger"}
+                title={removed ? "Вернуть" : "Убрать"}
+                // «Вернуть» brings back the quantity the line had.
+                onPress={() => setQty({ ...qty, [i.id]: removed ? i.quantity : 0 })}
+              />
+            </View>
+            {i.variant_id !== null && !removed && (
+              <Button
+                small
+                kind="outline"
+                title={swapping === i.id ? "Не менять объём" : "Другой объём"}
+                style={{ alignSelf: "flex-start" }}
+                onPress={() => setSwapping(swapping === i.id ? null : i.id)}
+              />
+            )}
+            {swapping === i.id && (
+              <View style={styles.inset}>
+                <Muted style={{ fontSize: 12 }}>
+                  Выберите объём вместо этого: позиция уберётся, выбранный добавится ({qty[i.id]}{" "}
+                  шт.; если он уже есть в заказе — к его строке)
+                </Muted>
+                <VariantSearch
+                  initialQuery={i.product_name}
+                  onPick={(item) => {
+                    pick(item, qty[i.id], i.id);
+                    setSwapping(null);
+                  }}
+                />
+              </View>
+            )}
           </View>
-          {qty[i.id] > 0 && (
+        );
+      })}
+      {added.map((a) => {
+        const note = previewNote(previewOf(a.variant_id), true);
+        return (
+          <View key={a.variant_id} style={styles.line}>
+            <View style={{ flex: 1, minWidth: 140 }}>
+              <Txt style={{ fontFamily: fonts.sansSemi, fontSize: 14 }}>
+                {a.item.brand_name}{" "}
+                {itemLabel(
+                  a.item.product_name,
+                  a.item.volume_ml,
+                  a.item.is_tester,
+                  a.item.option,
+                  a.item.is_decant,
+                )}
+              </Txt>
+              <Muted style={{ fontSize: 12 }}>
+                новая · на складе {Math.max(a.item.stock, 0)} шт.
+                {note ? "" : " · цена по уровню покупателя"}
+              </Muted>
+              {note && <Txt style={styles.preview}>{note}</Txt>}
+            </View>
             <QuantityStepper
-              value={qty[i.id]}
-              onChange={(v) => setQty({ ...qty, [i.id]: Math.min(v, i.quantity) })}
+              value={a.quantity}
+              onChange={(v) =>
+                setAdded(
+                  added.map((x) =>
+                    x === a ? { ...x, quantity: Math.max(1, Math.min(v, MAX_LINE_QTY)) } : x,
+                  ),
+                )
+              }
             />
-          )}
+            <Button
+              small
+              kind="danger"
+              title="Убрать"
+              onPress={() => setAdded(added.filter((x) => x !== a))}
+            />
+          </View>
+        );
+      })}
+      {notice && <Notice tone="warn">{notice}</Notice>}
+      {adding ? (
+        <View style={styles.inset}>
+          <Txt style={styles.label}>Добавить товар</Txt>
+          <VariantSearch
+            onPick={(item) => {
+              pick(item, 1);
+              setAdding(false);
+            }}
+          />
           <Button
             small
-            kind={qty[i.id] === 0 ? "outline" : "danger"}
-            title={qty[i.id] === 0 ? "Вернуть" : "Убрать"}
-            onPress={() => setQty({ ...qty, [i.id]: qty[i.id] === 0 ? i.quantity : 0 })}
+            kind="outline"
+            title="Не добавлять"
+            style={{ alignSelf: "flex-start" }}
+            onPress={() => setAdding(false)}
           />
         </View>
-      ))}
+      ) : (
+        <Button
+          small
+          kind="outline"
+          icon="add"
+          title="Добавить товар"
+          style={{ alignSelf: "flex-start" }}
+          onPress={() => setAdding(true)}
+        />
+      )}
       <Field
         label="Причина (увидит покупатель)"
-        placeholder="Нет в наличии, клиент передумал…"
+        placeholder="Нет в наличии, клиент передумал, докупил…"
         value={reason}
         onChangeText={setReason}
       />
       <Txt style={{ fontSize: 14 }}>
-        Новая сумма: <Txt style={{ fontFamily: fonts.sansBold }}>{tenge(newTotal)}</Txt>
+        Новая сумма:{" "}
+        <Txt style={{ fontFamily: fonts.sansBold }}>
+          {tenge(preview ? preview.total_amount : kept)}
+        </Txt>
+        {!preview && added.length > 0 && <Txt> + новые позиции</Txt>}
         <Muted> (было {tenge(order.total_amount)})</Muted>
       </Txt>
       {allRemoved && <Notice tone="error">Чтобы убрать всё, отмените заказ целиком.</Notice>}
+      {refused && !error && <Notice tone="error">Не сохранится: {refused}</Notice>}
       {error && <Notice tone="error">{error}</Notice>}
       <View style={styles.buttons}>
         <Button kind="outline" title="Закрыть" onPress={onClose} style={{ flex: 1 }} />
         <Button
           title="Сохранить"
           loading={busy}
-          disabled={changed.length === 0 || allRemoved}
+          disabled={body === null}
           style={{ flex: 1 }}
           onPress={() =>
+            body &&
             void run(`/admin/orders/${order.id}/items`, {
               method: "PATCH",
-              body: {
-                items: changed.map((i) => ({ order_item_id: i.id, quantity: qty[i.id] })),
-                reason: reason.trim() || null,
-              },
+              body: { ...body, reason: reason.trim() || null },
             })
           }
+        />
+      </View>
+    </Block>
+  );
+}
+
+/**
+ * The buyer's name and phone, and while an online order is not shipped its city and address
+ * (as on the website). Blank fields are left as they are.
+ */
+export function ContactsPanel({
+  order,
+  onDone,
+  onClose,
+}: {
+  order: AdminOrder;
+  onDone: (o: AdminOrder) => void;
+  onClose: () => void;
+}) {
+  const address =
+    order.channel === "online" && (order.status === "new" || order.status === "processing");
+  const [form, setForm] = useState({
+    contact_name: order.contact_name ?? "",
+    contact_phone: order.contact_phone ?? "",
+    delivery_city: order.delivery_city ?? "",
+    delivery_address: order.delivery_address ?? "",
+  });
+  const { busy, error, run } = useSubmit(onDone);
+  const set = (key: keyof typeof form) => (text: string) => setForm({ ...form, [key]: text });
+  const body: Record<string, string> = {};
+  const keys: (keyof typeof form)[] = address
+    ? ["contact_name", "contact_phone", "delivery_city", "delivery_address"]
+    : ["contact_name", "contact_phone"];
+  for (const k of keys) {
+    const v = form[k].trim();
+    if (v && v !== (order[k] ?? "").trim()) body[k] = v;
+  }
+  return (
+    <Block title="Данные покупателя" style={{ borderColor: colors.warnLine }}>
+      <Field label="Имя" value={form.contact_name} onChangeText={set("contact_name")} />
+      <Field
+        label="Телефон"
+        value={form.contact_phone}
+        onChangeText={set("contact_phone")}
+        keyboardType="phone-pad"
+      />
+      {address && (
+        <>
+          <Field label="Город" value={form.delivery_city} onChangeText={set("delivery_city")} />
+          <Field
+            label="Адрес доставки"
+            value={form.delivery_address}
+            onChangeText={set("delivery_address")}
+            multiline
+          />
+        </>
+      )}
+      {!address && order.channel === "online" && (
+        <Muted style={{ fontSize: 12 }}>Заказ уже отправлен — адрес доставки не меняется.</Muted>
+      )}
+      <Muted style={{ fontSize: 12 }}>
+        Пустое поле останется как было. Изменения попадут в историю заказа.
+      </Muted>
+      {error && <Notice tone="error">{error}</Notice>}
+      <View style={styles.buttons}>
+        <Button kind="outline" title="Отмена" onPress={onClose} style={{ flex: 1 }} />
+        <Button
+          title="Сохранить"
+          loading={busy}
+          disabled={Object.keys(body).length === 0}
+          style={{ flex: 1 }}
+          onPress={() => void run(`/admin/orders/${order.id}`, { method: "PATCH", body })}
         />
       </View>
     </Block>
@@ -414,6 +701,8 @@ const styles = StyleSheet.create({
   line: { flexDirection: "row", alignItems: "center", gap: 10, flexWrap: "wrap" },
   buttons: { flexDirection: "row", gap: 10 },
   label: { fontFamily: fonts.sansSemi, fontSize: 12, color: colors.muted },
+  inset: { gap: 8, backgroundColor: colors.cream, borderRadius: 8, padding: 10 },
+  preview: { fontSize: 12, color: colors.goldDark },
   round: {
     width: 32,
     height: 32,

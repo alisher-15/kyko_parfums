@@ -38,11 +38,15 @@ export default function ReceiptScreen() {
   );
 }
 
-/** «Канат: 9 000 ₸ · Эрик: —»: what each supplier's price list asks for the volume. */
+/** «Канат: 9 000 ₸ · Эрик: 9 500 ₸»: what each supplier's price list asks for the volume. */
 function supplierPrices(line: ReceiptLine): string {
-  return line.supplier_prices
-    .map((p) => `${p.supplier}: ${p.price === null ? "—" : tenge(p.price)}`)
-    .join(" · ");
+  return (
+    line.supplier_prices
+      // Only the suppliers with a price for this volume: a long list of «—» says nothing.
+      .filter((p) => p.price !== null)
+      .map((p) => `${p.supplier}: ${tenge(p.price!)}`)
+      .join(" · ")
+  );
 }
 
 function ReceiptView({ id }: { id: number }) {

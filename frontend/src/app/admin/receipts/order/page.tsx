@@ -62,6 +62,7 @@ export default function SupplierOrderPage() {
           <span className="label">Поставщик</span>
           <select
             className="input"
+            aria-label="Поставщик"
             value={supplierId ?? ""}
             onChange={(e) => switchTo(Number(e.target.value))}
           >

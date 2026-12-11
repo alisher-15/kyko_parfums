@@ -16,14 +16,17 @@ from fastapi import (
 )
 from openpyxl.utils.exceptions import InvalidFileException
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from app.db import get_db
 from app.deps import require_admin
 from app.models import (
+    DocumentStatus,
     Gender,
     ProductVariant,
+    StockReceipt,
     Supplier,
     SupplierLink,
     SupplierPrice,
@@ -39,6 +42,7 @@ from app.schemas.suppliers import (
     CardSuggestIn,
     CardSuggestionOut,
     FragranceCandidateOut,
+    IgnoredLineOut,
     LinkIn,
     LinkOut,
     LinkProblem,
@@ -49,8 +53,11 @@ from app.schemas.suppliers import (
     PriceListOut,
     PriceListReport,
     SimilarProductOut,
+    SimilarVariantOut,
     SuggestedCardOut,
+    SupplierIn,
     SupplierOut,
+    SupplierUpdate,
     SuspiciousLine,
     UnmatchedLine,
     UnreadableLine,
@@ -61,6 +68,7 @@ from app.services import (
     decant_composite,
     fragrance_source,
     images,
+    importer,
     storage,
     supplier_products,
 )
@@ -99,8 +107,7 @@ async def _read(file: UploadFile) -> tuple[bytes, str]:
     return content, name
 
 
-@router.get("/suppliers", response_model=list[SupplierOut])
-def list_suppliers(db: Session = Depends(get_db)):
+def _suppliers_out(db: Session, only: int | None = None) -> list[SupplierOut]:
     prices = dict(
         db.execute(
             select(SupplierPrice.supplier_id, func.count()).group_by(SupplierPrice.supplier_id)
@@ -135,6 +142,9 @@ def list_suppliers(db: Session = Depends(get_db)):
             .where(SupplierPriceList.id.in_(last_ids))
         ).all()
     }
+    stmt = select(Supplier).order_by(Supplier.is_main.desc(), Supplier.name)
+    if only is not None:
+        stmt = stmt.where(Supplier.id == only)
     return [
         SupplierOut(
             id=s.id,
@@ -146,8 +156,130 @@ def list_suppliers(db: Session = Depends(get_db)):
             ignored=links.get(s.id, (0, 0))[1],
             last_list=last.get(s.id),
         )
-        for s in db.scalars(select(Supplier).order_by(Supplier.is_main.desc(), Supplier.name))
+        for s in db.scalars(stmt)
     ]
+
+
+@router.get("/suppliers", response_model=list[SupplierOut])
+def list_suppliers(db: Session = Depends(get_db)):
+    return _suppliers_out(db)
+
+
+def _clean_name(name: str) -> str:
+    cleaned = " ".join(name.split())
+    if not cleaned:
+        raise HTTPException(422, "Укажите имя поставщика")
+    clash = importer.supplier_column_clash(cleaned)
+    if clash is not None:
+        # The catalog export has a column «Цена {name}» per supplier, and the Excel import skips
+        # those columns: a name that reads as a price column would silently stop importing it.
+        raise HTTPException(
+            422,
+            f"Имя «{cleaned}» совпадает с колонкой импорта «Цена {cleaned}»: выберите другое",
+        )
+    return cleaned
+
+
+def _name_taken(db: Session, name: str, but: int | None = None) -> None:
+    stmt = select(Supplier).where(func.lower(Supplier.name) == name.casefold())
+    if but is not None:
+        stmt = stmt.where(Supplier.id != but)
+    if db.scalar(stmt) is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"Поставщик «{name}» уже есть")
+
+
+def _receipts_named(name: str):
+    return func.lower(func.trim(StockReceipt.supplier)) == name.casefold()
+
+
+def _commit_name(db: Session, name: str) -> None:
+    """Two saves of the same name at once: the second one meets the unique index."""
+    try:
+        db.commit()
+    except IntegrityError as e:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, f"Поставщик «{name}» уже есть") from e
+
+
+@router.post("/suppliers", response_model=SupplierOut, status_code=status.HTTP_201_CREATED)
+def create_supplier(data: SupplierIn, db: Session = Depends(get_db)):
+    """Another supplier. Never the main one: the main supplier is not changed in the admin."""
+    name = _clean_name(data.name)
+    _name_taken(db, name)
+    supplier = Supplier(name=name, is_main=False, price_format=data.price_format)
+    db.add(supplier)
+    _commit_name(db, name)
+    return _suppliers_out(db, supplier.id)[0]
+
+
+@router.patch("/suppliers/{supplier_id}", response_model=SupplierOut)
+def update_supplier(supplier_id: int, data: SupplierUpdate, db: Session = Depends(get_db)):
+    """A new name or price list format. Draft receipts that name the supplier follow the new
+    name (their purchase prices come from its price list by name). Receipts keep only the
+    supplier's name, so a supplier with posted receipts is not renamed: they would lose it (its
+    delete guard and the receipts' history go by the name). The main supplier's format stays:
+    its 1С list is read by it."""
+    supplier = _supplier(db, supplier_id)
+    if data.price_format is not None and data.price_format != supplier.price_format:
+        if supplier.is_main:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT, "Формат прайса основного поставщика не меняется"
+            )
+        supplier.price_format = data.price_format
+    if data.name is not None:
+        name = _clean_name(data.name)
+        _name_taken(db, name, but=supplier.id)
+        if name != supplier.name:
+            # A change of letter case only keeps the receipts' name (they are matched by it
+            # without case).
+            if name.casefold() != supplier.name.casefold() and db.scalar(
+                select(func.count()).where(
+                    _receipts_named(supplier.name),
+                    StockReceipt.status == DocumentStatus.posted,
+                )
+            ):
+                raise HTTPException(
+                    status.HTTP_409_CONFLICT,
+                    f"По поставщику «{supplier.name}» уже проведены приёмки: имя не меняется. "
+                    "Можно добавить нового поставщика",
+                )
+            for receipt in db.scalars(
+                select(StockReceipt).where(
+                    _receipts_named(supplier.name),
+                    StockReceipt.status == DocumentStatus.draft,
+                )
+            ):
+                receipt.supplier = name
+            supplier.name = name
+            _commit_name(db, name)
+            return _suppliers_out(db, supplier.id)[0]
+    db.commit()
+    return _suppliers_out(db, supplier.id)[0]
+
+
+@router.delete("/suppliers/{supplier_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_supplier(supplier_id: int, db: Session = Depends(get_db)):
+    """Only a supplier nothing refers to: no prices, price lists, links or receipts."""
+    supplier = _supplier(db, supplier_id)
+    if supplier.is_main:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Основного поставщика удалить нельзя")
+    used = []
+    if db.scalar(select(func.count()).where(SupplierPrice.supplier_id == supplier.id)):
+        used.append("цены товаров")
+    if db.scalar(select(func.count()).where(SupplierPriceList.supplier_id == supplier.id)):
+        used.append("загруженные прайсы")
+    if db.scalar(select(func.count()).where(SupplierLink.supplier_id == supplier.id)):
+        used.append("сопоставление строк")
+    if db.scalar(select(func.count()).where(_receipts_named(supplier.name))):
+        used.append("приёмки")
+    if used:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"У поставщика «{supplier.name}» есть {', '.join(used)}: удалить его нельзя",
+        )
+    db.delete(supplier)
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 def _report(plan: svc.Plan, dry_run: bool, skipped: list[Unreadable]) -> PriceListReport:
@@ -260,8 +392,13 @@ async def upload_price_list(
 def link_line(supplier_id: int, data: LinkIn, db: Session = Depends(get_db)):
     """Which volume a price list line is; ``variant_id`` null: «не наш товар»."""
     supplier = _supplier(db, supplier_id)
-    if data.variant_id is not None and db.get(ProductVariant, data.variant_id) is None:
-        raise HTTPException(404, "Объём не найден")
+    if data.variant_id is not None:
+        variant = db.get(ProductVariant, data.variant_id)
+        if variant is None:
+            raise HTTPException(404, "Объём не найден")
+        if variant.is_decant:
+            # Decants are poured from the shop's bottles: a supplier never sells one.
+            raise HTTPException(422, "Строку прайса нельзя привязать к распиву")
     link = svc.link_line(db, supplier, data.line, data.variant_id)
     db.commit()
     return LinkOut(line=link.line, variant_id=link.variant_id)
@@ -281,6 +418,29 @@ def unlink_line(
         db.delete(link)
         db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/suppliers/{supplier_id}/ignored", response_model=list[IgnoredLineOut])
+def ignored_lines(
+    supplier_id: int,
+    q: str | None = Query(default=None, max_length=200),
+    limit: int = Query(default=200, ge=1, le=1000),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+):
+    """Lines marked «не наш товар», newest first; «Вернуть» is ``DELETE …/links?line=``.
+    Paging: ask for one more than a page; a full answer means there is more."""
+    supplier = _supplier(db, supplier_id)
+    stmt = select(SupplierLink).where(
+        SupplierLink.supplier_id == supplier.id, SupplierLink.variant_id.is_(None)
+    )
+    if q and q.strip():
+        stmt = stmt.where(SupplierLink.key.contains(line_key(q), autoescape=True))
+    stmt = stmt.order_by(SupplierLink.created_at.desc(), SupplierLink.id.desc())
+    return [
+        IgnoredLineOut(line=link.line, created_at=link.created_at)
+        for link in db.scalars(stmt.offset(offset).limit(limit))
+    ]
 
 
 @router.post("/suppliers/{supplier_id}/links/import", response_model=LinksReport)
@@ -363,7 +523,14 @@ def product_supplier_prices(product_id: int, db: Session = Depends(get_db)):
 
 def _similar_out(s: supplier_products.SimilarProduct | None) -> SimilarProductOut | None:
     return (
-        SimilarProductOut(product_id=s.product_id, label=s.label, volumes=s.volumes) if s else None
+        SimilarProductOut(
+            product_id=s.product_id,
+            label=s.label,
+            volumes=s.volumes,
+            variants=[SimilarVariantOut(variant_id=i, label=label) for i, label in s.variants],
+        )
+        if s
+        else None
     )
 
 
@@ -490,6 +657,8 @@ def create_card(
         tester=data.tester,
         barcode=data.barcode,
         retail_price=data.retail_price,
+        wholesale_price=data.wholesale_price,
+        bulk_price=data.bulk_price,
         image_url=image_url,
         description=data.description,
         top_notes=data.top_notes,

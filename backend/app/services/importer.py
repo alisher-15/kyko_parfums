@@ -740,6 +740,17 @@ def supplier_columns(db: Session) -> list[tuple[str, str]]:
     return [(f"supplier_{s.id}", f"Цена {s.name}") for s in suppliers]
 
 
+def supplier_column_clash(name: str) -> str | None:
+    """The import column a supplier's export column «Цена {name}» would read as (the importer
+    skips supplier columns, so that column would stop importing), or None."""
+    title = _norm_header(f"Цена {name}")
+    if title in _ALIAS_LOOKUP:
+        return title
+    if title in {_norm_header(t) for _, t in EXPORT_COLUMNS}:
+        return title
+    return None
+
+
 def export_columns(db: Session) -> list[tuple[str, str]]:
     cost = EXPORT_COLUMNS.index(("cost_price", "Себестоимость"))
     return [*EXPORT_COLUMNS[:cost], *supplier_columns(db), *EXPORT_COLUMNS[cost:]]

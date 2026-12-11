@@ -28,6 +28,27 @@ class SupplierOut(BaseModel):
     last_list: PriceListOut | None = None
 
 
+class SupplierIn(BaseModel):
+    """A new supplier: never the main one (that stays Канат, migration 0017)."""
+
+    name: str = Field(min_length=1, max_length=64)
+    price_format: PriceFormat
+
+
+class SupplierUpdate(BaseModel):
+    """A new name or price list format; which supplier is main is not changed here."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=64)
+    price_format: PriceFormat | None = None
+
+
+class IgnoredLineOut(BaseModel):
+    """A price list line marked «не наш товар»."""
+
+    line: str
+    created_at: datetime
+
+
 class UnmatchedLine(BaseModel):
     row: int
     line: str
@@ -150,10 +171,17 @@ class CardDraftIn(BaseModel):
     barcode: str | None = Field(default=None, max_length=64)
 
 
+class SimilarVariantOut(BaseModel):
+    variant_id: int
+    label: str
+
+
 class SimilarProductOut(BaseModel):
     product_id: int
     label: str
     volumes: list[str] = []
+    # The same volumes with their ids: «Привязать к нему» links the line to one.
+    variants: list[SimilarVariantOut] = []
 
 
 class CardDraftOut(BaseModel):
@@ -194,6 +222,9 @@ class NewCardIn(BaseModel):
     barcode: str | None = Field(default=None, max_length=64)
     # Left empty: the card is made hidden and priced later.
     retail_price: Money | None = Field(default=None, ge=0)
+    # Optional, only with a retail price; remembered like prices typed in the product card.
+    wholesale_price: Money | None = Field(default=None, ge=0)
+    bulk_price: Money | None = Field(default=None, ge=0)
     # From a suggested card (POST /cards/suggest): the fragrance's photo, taken into the shop's
     # storage at creation, and the facts in the shop's words. They fill a new product, and only
     # the empty fields of a product the site has.

@@ -132,3 +132,35 @@ class CountOut(CountBrief):
     posted_by_email: str | None
     items: list[CountLineOut]
     touched_line_id: int | None = None
+    # Only in the answer of «Добавить их с 0» (``POST …/zero-lines``): lines added, and volumes
+    # left out because they went below zero since the list was read.
+    zero_added: int | None = None
+    zero_skipped: int | None = None
+
+
+class MissingLineOut(BaseModel):
+    """A volume the count has no line for while the shop thinks it is on the shelf."""
+
+    variant_id: int
+    product_id: int
+    label: str
+    sku: str | None = None
+    # Stock plus units in orders not shipped yet: what the count would expect to find.
+    expected: int
+
+
+class MissingScope(BaseModel):
+    id: int
+    name: str
+    parent_id: int | None = None
+    # Volumes of it not scanned yet.
+    missing: int
+
+
+class MissingScopesOut(BaseModel):
+    brands: list[MissingScope]
+    categories: list[MissingScope]
+
+
+class ZeroLinesIn(BaseModel):
+    variant_ids: list[int] = Field(min_length=1, max_length=5000)

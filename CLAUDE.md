@@ -39,7 +39,7 @@ Mobile app (run from `mobile/`; see [mobile/README.md](mobile/README.md)):
 ```bash
 npx expo start                                  # Expo Go on a phone; the live shop by default
 EXPO_PUBLIC_SITE_URL=http://localhost:3000 npx expo start --web   # against a local site
-npm run typecheck && npm test && npm run lint && npm run format:check   # npm test: node --test, tests/*.test.mjs (plain logic of src/lib, no React Native imports)
+npm run typecheck && node --test tests/*.test.mjs && npm run lint && npm run format:check   # unit tests of src/lib's plain logic; no npm script on purpose: scripts change the fingerprint (runtime version), so a new one cuts installed builds off from OTA updates
 npx expo export --platform ios --platform android                # the native bundles build
 ```
 

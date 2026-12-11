@@ -121,7 +121,7 @@ flowchart TB
   end
   subgraph services["services/"]
     orders_s["orders"] --> stock_s["stock.move_stock<br/>журнал stock_movements"]
-    warehouse_s["warehouse<br/>приёмка, инвентаризация"] --> stock_s
+    warehouse_s["warehouse<br/>приёмка, пересчёт"] --> stock_s
     suppliers_s["suppliers + price_lists"] --> markups_s["markups"]
     suppliers_s --> ph["price_history<br/>before_flush hook"]
     importer_s["importer / sheets"] --> ph

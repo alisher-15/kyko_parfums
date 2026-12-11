@@ -149,13 +149,15 @@ test("приёмки: «Показать ещё», другой фильтр и 
   const supplier = `E2E Пачка ${tag()}`;
   const made: number[] = [];
   for (let i = 0; i < 31; i++) made.push((await api("POST", "/admin/receipts", admin, { supplier })).id);
+  // The newest receipt is someone else's: until the search applies, the list shows it.
+  await api("POST", "/admin/receipts", admin, { supplier: `E2E Другой ${tag()}` });
   const link = (id: number) => page.getByRole("link", { name: new RegExp(`Приёмка № ${id}\\b`) });
 
   await loginAsAdmin(page);
   await page.goto("/admin/receipts");
   await page.getByPlaceholder("Поставщик или № накладной").fill(supplier);
   // The search waits for a pause in typing: until it applies, the unfiltered list (and its
-  // «Показать ещё») is on the page.
+  // «Показать ещё») is on the page, with the other supplier's receipt on top.
   await expect(link(made[30])).toBeVisible();
   await expect(page.locator("main li").filter({ hasNotText: supplier })).toHaveCount(0);
   await expect(page.locator("main li")).toHaveCount(30);

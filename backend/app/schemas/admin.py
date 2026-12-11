@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
 
@@ -399,21 +399,60 @@ class AdminOrderBrief(ORMModel):
     # Some units were not in stock at checkout.
     has_backorder: bool = False
     created_at: datetime
+    # The buyer's account (None: a guest or a walk-in customer).
+    user_id: int | None = None
+
+
+class OrderCountsOut(BaseModel):
+    # Orders per status with the list's other filters (the status buttons' numbers).
+    total: int
+    by_status: dict[str, int]
 
 
 class OrderStatusUpdate(BaseModel):
     status: OrderStatus | None = None
     admin_note: str | None = Field(default=None, max_length=5000)
+    # The buyer's contacts and the delivery address, fixed by the manager (left out = no change).
+    contact_name: str | None = Field(default=None, max_length=255)
+    contact_phone: str | None = Field(default=None, max_length=64)
+    delivery_city: str | None = Field(default=None, max_length=128)
+    delivery_address: str | None = Field(default=None, max_length=2000)
+
+    _blank = field_validator(
+        "contact_name", "contact_phone", "delivery_city", "delivery_address", mode="before"
+    )(_blank_to_none)
 
 
 class OrderItemQty(BaseModel):
     order_item_id: int
-    quantity: int = Field(ge=0)
+    # As many as a new line may hold (OrderItemAdd); older apps only lower.
+    quantity: int = Field(ge=0, le=10_000)
+
+
+class OrderItemAdd(BaseModel):
+    variant_id: int
+    quantity: int = Field(ge=1, le=10_000)
 
 
 class OrderItemsEditIn(BaseModel):
-    items: list[OrderItemQty] = Field(min_length=1, max_length=200)
+    # New quantities of the order's lines (0 removes a line). Older apps only lower them.
+    items: list[OrderItemQty] = Field(default_factory=list, max_length=200)
+    # Volumes added to the order, priced as its buyer would be priced now.
+    add: list[OrderItemAdd] = Field(default_factory=list, max_length=200)
     reason: str | None = Field(default=None, max_length=500)
+    # Work the edit out and answer the order as it would be, without saving anything: the edit
+    # panel's preview of new prices, backorders and the total.
+    dry_run: bool = False
+
+    @model_validator(mode="after")
+    def check(self):
+        if not self.items and not self.add:
+            raise ValueError("Нечего менять")
+        if len({i.order_item_id for i in self.items}) != len(self.items):
+            raise ValueError("Позиция указана несколько раз")
+        if len({a.variant_id for a in self.add}) != len(self.add):
+            raise ValueError("Один и тот же товар добавлен несколько раз")
+        return self
 
     _blank = field_validator("reason", mode="before")(_blank_to_none)
 
@@ -441,6 +480,39 @@ class ReturnIn(BaseModel):
 
 
 # ---------- Store sales ----------
+
+
+class PaymentSummary(BaseModel):
+    # None: sales or refunds recorded without a payment method.
+    method: PaymentMethod | None
+    sales: int = 0
+    sales_total: Money = 0
+    refunds: int = 0
+    refunds_total: Money = 0
+    net_total: Money = 0
+
+
+class ShiftSummary(BaseModel):
+    sales: int
+    sales_total: Money
+    refunds: int
+    refunds_total: Money
+    net_total: Money
+    by_payment: list[PaymentSummary]
+    # Of the refunds: money given back for orders placed on the site or in the app (a parcel
+    # brought back to the shop), counted in the totals above as well.
+    online_refunds: int = 0
+    online_refunds_total: Money = 0
+
+
+class StoreSummaryOut(BaseModel):
+    """«Итоги смены»: a day's store sales and refunds (shop time zone)."""
+
+    date: date
+    # Sales the user rang up and refunds they gave.
+    mine: ShiftSummary
+    # Everyone's: the owner only (None for a cashier).
+    everyone: ShiftSummary | None = None
 
 
 class StoreSaleItemIn(BaseModel):
@@ -663,6 +735,8 @@ class StatsOut(BaseModel):
     refunds_total: Money
     revenue_by_channel: dict[str, Money]
     store_sales_today: int
+    # Today's store sales less every refund given today for store sales (as before; installed
+    # apps show it as «Продажи в магазине сегодня»).
     store_revenue_today: Money
     # Volumes with stock below zero: customers ordered them, the shop must get them.
     variants_backordered: int
@@ -686,6 +760,17 @@ class StatsOut(BaseModel):
     variants_out: int = 0
     # Products switched on for the site that customers can't buy (the `not_sold` filter).
     products_not_sold: int = 0
+    # The money figures' period: days back from today, shop time zone (None = all time).
+    period_days: int | None = None
+    # Delivered orders in the period (store sales included).
+    delivered_orders: int = 0
+    # Today's store sales less returns of those very sales (today's selling), and the money given
+    # back today for store sales of earlier days: the two add up to store_revenue_today.
+    store_sales_net_today: Money = 0
+    store_refunds_today_older: Money = 0
+    # Drafts not posted yet: «Нужно сделать».
+    receipts_draft: int = 0
+    counts_draft: int = 0
 
 
 class FieldValue(BaseModel):

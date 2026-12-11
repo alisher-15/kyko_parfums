@@ -1,27 +1,30 @@
 """Which promotions run today and which products they cover.
 
 A promotion runs when it is switched on and today (in the shop's time zone, settings.timezone)
-is between its start and end dates, both inclusive. It covers the whole catalog or the brands
-and products listed. Prices are in pricing.py (Deal, promo_price); the SQL here mirrors them for
-catalog sorting and filtering.
+is between its start and end dates, both inclusive. It covers the whole catalog or the brands,
+catalog sections (each with everything under it) and products listed. Prices are in pricing.py
+(Deal, promo_price); the SQL here mirrors them for catalog sorting and filtering.
 """
 
 from collections.abc import Iterable
 from datetime import date
 
-from sqlalchemy import Date, and_, cast, exists, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy import Date, and_, cast, exists, func, literal, or_, select
+from sqlalchemy.orm import Session, aliased
 
 from app.config import get_settings
 from app.models import (
+    Category,
     PriceTier,
     Product,
     ProductVariant,
     Promotion,
     promotion_brands,
+    promotion_categories,
     promotion_products,
 )
 from app.pricing import Deal
+from app.services.categories import MAX_DEPTH, load_tree
 
 
 def today_expr():
@@ -43,7 +46,31 @@ def running():
     )
 
 
-def covers(product_id, brand_id):
+def _in_listed_section(category_id):
+    """SQL condition: a section the promotion lists is the product's own or one above it.
+
+    The tree is at most MAX_DEPTH deep, so the product's section and its ancestors are a fixed
+    chain of parents (no recursive query in every catalog list)."""
+    levels = [aliased(Category) for _ in range(MAX_DEPTH - 1)]
+    stmt = (
+        select(literal(1))
+        .select_from(promotion_categories)
+        .join(levels[0], levels[0].id == category_id)
+    )
+    for upper, lower in zip(levels[1:], levels, strict=False):
+        stmt = stmt.outerjoin(upper, upper.id == lower.parent_id)
+    chain = [levels[0].id] + [level.parent_id for level in levels]
+    return (
+        stmt.where(
+            promotion_categories.c.promotion_id == Promotion.id,
+            or_(*(promotion_categories.c.category_id == c for c in chain)),
+        )
+        .correlate_except(promotion_categories, *levels)
+        .exists()
+    )
+
+
+def covers(product_id, brand_id, category_id):
     """SQL condition: the promotion covers the product with these id columns.
 
     The EXISTS clauses take Promotion and Product from the enclosing queries, however deep.
@@ -62,6 +89,7 @@ def covers(product_id, brand_id):
             promotion_brands.c.brand_id == brand_id,
         )
         .correlate_except(promotion_brands),
+        _in_listed_section(category_id),
     )
 
 
@@ -81,7 +109,7 @@ def discounts():
             and_(
                 running(),
                 Promotion.discount_percent.is_not(None),
-                covers(Product.id, Product.brand_id),
+                covers(Product.id, Product.brand_id, Product.category_id),
             ),
         )
         .group_by(Product.id)
@@ -112,7 +140,9 @@ def in_promotion(promotion_id: int):
     """SQL condition on Product: the promotion covers it (running or not)."""
     return (
         exists()
-        .where(Promotion.id == promotion_id, covers(Product.id, Product.brand_id))
+        .where(
+            Promotion.id == promotion_id, covers(Product.id, Product.brand_id, Product.category_id)
+        )
         .correlate_except(Promotion)
     )
 
@@ -143,6 +173,18 @@ def deals_for(db: Session, products: Iterable[Product]) -> dict[int, Deal]:
         )
     ):
         listed.setdefault(promotion_id, set()).add(product_id)
+    # A listed section covers its whole subtree (as the catalog's category filter does).
+    sections: dict[int, set[int]] = {}
+    rows = db.execute(
+        select(promotion_categories.c.promotion_id, promotion_categories.c.category_id).where(
+            promotion_categories.c.promotion_id.in_(ids)
+        )
+    ).all()
+    if rows:
+        tree = load_tree(db)
+        for promotion_id, category_id in rows:
+            if category_id in tree.by_id:
+                sections.setdefault(promotion_id, set()).update(tree.subtree_ids(category_id))
 
     deals: dict[int, Deal] = {}
     for product in products:
@@ -153,6 +195,7 @@ def deals_for(db: Session, products: Iterable[Product]) -> dict[int, Deal]:
                 if p.all_products
                 or product.brand_id in brands.get(p.id, ())
                 or product.id in listed.get(p.id, ())
+                or product.category_id in sections.get(p.id, ())
             ),
             key=lambda p: (p.discount_percent, -p.id),
             default=None,

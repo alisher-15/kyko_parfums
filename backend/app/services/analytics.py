@@ -11,10 +11,11 @@ platform and source (never the device id: the events must stay not linked to a p
 
 import re
 from datetime import datetime, time, timedelta
+from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
-from sqlalchemy import and_, distinct, func, insert, select
+from sqlalchemy import and_, case, distinct, func, insert, select
 from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.orm import Session
 
@@ -26,6 +27,7 @@ from app.models import (
     Order,
     OrderChannel,
     OrderItem,
+    OrderReturnItem,
     OrderStatus,
     Product,
 )
@@ -38,6 +40,11 @@ from app.schemas.analytics import (
     PlatformOrders,
     PlatformStat,
     ProductStat,
+    SalesBrand,
+    SalesChannel,
+    SalesOut,
+    SalesPayment,
+    SalesProduct,
     SearchStat,
     SourceStat,
 )
@@ -312,4 +319,129 @@ def report(db: Session, days: int) -> AnalyticsOut:
         whatsapp_contexts=whatsapp_contexts,
         orders_by_platform=orders_by_platform,
         sources=sources,
+    )
+
+
+def _since(days: int) -> datetime:
+    tz = ZoneInfo(get_settings().timezone)
+    first = datetime.now(tz).date() - timedelta(days=days - 1)
+    return datetime.combine(first, time.min, tzinfo=tz)
+
+
+def sales_report(db: Session, days: int) -> SalesOut:
+    """«Продажи»: orders placed in the period (today and the days before it, shop time zone) on
+    every channel, not cancelled, net of returns: what was kept, at the price it was sold for."""
+    sold = and_(Order.status != OrderStatus.cancelled, Order.created_at >= _since(days))
+    returned = (
+        select(
+            OrderReturnItem.order_item_id.label("item_id"),
+            func.sum(OrderReturnItem.quantity).label("qty"),
+        )
+        .group_by(OrderReturnItem.order_item_id)
+        .subquery()
+    )
+    units = OrderItem.quantity - func.coalesce(returned.c.qty, 0)
+    revenue = func.coalesce(func.sum(units * OrderItem.price_applied), 0)
+    costed = OrderItem.cost_price.is_not(None)
+    profit = func.sum(units * (OrderItem.price_applied - OrderItem.cost_price)).filter(costed)
+
+    def lines(*columns):
+        return (
+            select(*columns)
+            .select_from(OrderItem)
+            .join(Order, Order.id == OrderItem.order_id)
+            .outerjoin(returned, returned.c.item_id == OrderItem.id)
+            .where(sold)
+        )
+
+    total, gross_profit, costed_revenue = db.execute(
+        lines(
+            revenue,
+            func.coalesce(profit, 0),
+            func.coalesce(func.sum(units * OrderItem.price_applied).filter(costed), 0),
+        )
+    ).one()
+    # An order counts when something of it was kept (a fully returned one is not a sale).
+    kept_orders = (
+        lines(Order.id).group_by(Order.id).having(func.sum(units) > 0).subquery("kept_orders")
+    )
+    orders = db.scalar(select(func.count()).select_from(kept_orders)) or 0
+
+    by_product = lines(
+        OrderItem.product_id,
+        func.max(OrderItem.brand_name),
+        func.max(OrderItem.product_name),
+        func.coalesce(func.sum(units), 0),
+        revenue,
+        profit,
+    ).group_by(OrderItem.product_id)
+
+    def products(order_by) -> list[SalesProduct]:
+        return [
+            SalesProduct(product_id=pid, brand=b, name=n, units=u, revenue=r, gross_profit=p)
+            for pid, b, n, u, r, p in db.execute(
+                by_product.having(func.sum(units) > 0).order_by(order_by).limit(TOP)
+            )
+        ]
+
+    top_by_revenue = products(revenue.desc())
+    top_by_profit = [p for p in products(profit.desc().nulls_last()) if p.gross_profit is not None]
+
+    by_brand = [
+        SalesBrand(brand=b, units=u, revenue=r)
+        for b, u, r in db.execute(
+            lines(OrderItem.brand_name, func.coalesce(func.sum(units), 0), revenue)
+            .group_by(OrderItem.brand_name)
+            .having(func.sum(units) > 0)
+            .order_by(revenue.desc(), OrderItem.brand_name)
+            .limit(TOP)
+        )
+    ]
+
+    # Per order: what was kept of it, then by how it was paid and where it was placed.
+    per_order = (
+        lines(
+            Order.id.label("id"),
+            Order.payment_method.label("method"),
+            Order.channel.label("channel"),
+            Order.platform.label("platform"),
+            revenue.label("revenue"),
+        )
+        .group_by(Order.id)
+        .having(func.sum(units) > 0)
+        .subquery("per_order")
+    )
+    by_payment = [
+        SalesPayment(method=m, orders=n, revenue=r)
+        for m, n, r in db.execute(
+            select(per_order.c.method, func.count(), func.sum(per_order.c.revenue))
+            .group_by(per_order.c.method)
+            .order_by(func.sum(per_order.c.revenue).desc())
+        )
+    ]
+    where = case(
+        (per_order.c.channel == OrderChannel.store, "store"),
+        (per_order.c.platform.in_(("ios", "android")), "app"),
+        else_="site",
+    )
+    by_channel = [
+        SalesChannel(channel=c, orders=n, revenue=r)
+        for c, n, r in db.execute(
+            select(where, func.count(), func.sum(per_order.c.revenue))
+            .group_by(where)
+            .order_by(func.sum(per_order.c.revenue).desc())
+        )
+    ]
+    return SalesOut(
+        days=days,
+        revenue=total,
+        orders=orders,
+        average_check=(Decimal(total) / orders).quantize(Decimal(1)) if orders else Decimal(0),
+        gross_profit=gross_profit,
+        costed_revenue=costed_revenue,
+        top_by_revenue=top_by_revenue,
+        top_by_profit=top_by_profit,
+        by_brand=by_brand,
+        by_payment=by_payment,
+        by_channel=by_channel,
     )

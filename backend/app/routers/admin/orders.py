@@ -1,7 +1,10 @@
+from datetime import date
+
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
-from sqlalchemy import String, cast, func, or_, select
+from sqlalchemy import Date, String, cast, func, or_, select
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.db import get_db
 from app.models import (
     Order,
@@ -16,6 +19,7 @@ from app.permissions import require_staff
 from app.schemas.admin import (
     AdminOrderBrief,
     AdminOrderOut,
+    OrderCountsOut,
     OrderItemsEditIn,
     OrderStatusUpdate,
     ReturnIn,
@@ -27,6 +31,7 @@ from app.services.orders import (
     ReturnLine,
     change_status,
     create_return,
+    edit_contacts,
     edit_items,
     order_load_options,
 )
@@ -58,23 +63,30 @@ def _out(db: Session, order: Order) -> AdminOrderOut:
     return out.model_copy(update={"variant_stock": stock})
 
 
-@router.get("/orders", response_model=Page[AdminOrderBrief])
-def list_orders(
-    q: str | None = Query(default=None, max_length=200),
-    status: OrderStatus | None = None,
-    channel: OrderChannel | None = None,
-    user_id: int | None = None,
-    page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=50, ge=1, le=200),
-    db: Session = Depends(get_db),
-):
+def _filters(
+    q: str | None,
+    channel: OrderChannel | None,
+    user_id: int | None,
+    date_from: date | None,
+    date_to: date | None,
+    has_returns: bool | None,
+) -> list:
+    """The list's conditions but the status (the status buttons count by these)."""
     conds = []
-    if status is not None:
-        conds.append(Order.status == status)
     if channel is not None:
         conds.append(Order.channel == channel)
     if user_id is not None:
         conds.append(Order.user_id == user_id)
+    if date_from is not None or date_to is not None:
+        # Days as the shop lives them (settings.timezone), both ends inclusive.
+        day = cast(func.timezone(get_settings().timezone, Order.created_at), Date)
+        if date_from is not None:
+            conds.append(day >= date_from)
+        if date_to is not None:
+            conds.append(day <= date_to)
+    if has_returns is not None:
+        returned = select(OrderReturn.id).where(OrderReturn.order_id == Order.id).exists()
+        conds.append(returned if has_returns else ~returned)
     if q and q.strip():
         like = contains(q)
         conds.append(
@@ -85,6 +97,27 @@ def list_orders(
                 Order.contact_phone.ilike(like),
             )
         )
+    return conds
+
+
+@router.get("/orders", response_model=Page[AdminOrderBrief])
+def list_orders(
+    q: str | None = Query(default=None, max_length=200),
+    status: OrderStatus | None = None,
+    channel: OrderChannel | None = None,
+    user_id: int | None = None,
+    # Optional, inclusive, in the shop's time zone (none = all time, as before).
+    date_from: date | None = None,
+    date_to: date | None = None,
+    # Only orders with a return (true) or without one (false).
+    has_returns: bool | None = None,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=50, ge=1, le=200),
+    db: Session = Depends(get_db),
+):
+    conds = _filters(q, channel, user_id, date_from, date_to, has_returns)
+    if status is not None:
+        conds.append(Order.status == status)
     # Outer join: store sales may have no customer account.
     base = select(Order.id).outerjoin(User, User.id == Order.user_id).where(*conds)
     total = db.scalar(select(func.count()).select_from(base.subquery())) or 0
@@ -127,10 +160,35 @@ def list_orders(
             items_count=cnt,
             has_backorder=has_backorder,
             created_at=o.created_at,
+            user_id=o.user_id,
         )
         for o, email, cnt, ret, has_backorder in rows
     ]
     return Page(items=items, total=total, page=page, page_size=page_size)
+
+
+@router.get("/orders/counts", response_model=OrderCountsOut)
+def order_counts(
+    q: str | None = Query(default=None, max_length=200),
+    channel: OrderChannel | None = None,
+    user_id: int | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    has_returns: bool | None = None,
+    db: Session = Depends(get_db),
+):
+    """How many orders each status button would show with the other filters as they are."""
+    conds = _filters(q, channel, user_id, date_from, date_to, has_returns)
+    by_status = {s.value: 0 for s in OrderStatus}
+    rows = db.execute(
+        select(Order.status, func.count(Order.id))
+        .outerjoin(User, User.id == Order.user_id)
+        .where(*conds)
+        .group_by(Order.status)
+    )
+    for st, cnt in rows:
+        by_status[st.value] = cnt
+    return OrderCountsOut(total=sum(by_status.values()), by_status=by_status)
 
 
 @router.get("/orders/{order_id}", response_model=AdminOrderOut)
@@ -160,6 +218,8 @@ def update_order(
     order = _load_order(db, order_id, lock=True)
     changes = data.model_dump(exclude_unset=True)
     was = order.status
+    # The contacts first: an address fixed in the same request as «Отправлен» still counts.
+    edit_contacts(order, changes, admin)
     if changes.get("status") is not None:
         change_status(db, order, changes["status"], admin)
     if "admin_note" in changes:
@@ -186,9 +246,23 @@ def edit_order_items(
     db: Session = Depends(get_db),
     admin: User = Depends(require_staff),
 ):
-    """Remove lines / reduce quantities before the order is shipped. Freed stock goes back."""
+    """Before the order is shipped: lower, raise or remove lines and add volumes
+    (services/orders.edit_items). Freed stock goes back; taken stock may run into a backorder."""
     order = _load_order(db, order_id, lock=True)
-    edit_items(db, order, {i.order_item_id: i.quantity for i in data.items}, data.reason, admin)
+    edit_items(
+        db,
+        order,
+        {i.order_item_id: i.quantity for i in data.items},
+        data.reason,
+        admin,
+        add={a.variant_id: a.quantity for a in data.add},
+    )
+    if data.dry_run:
+        # The preview: the order as the edit would leave it, then nothing of it is kept.
+        db.flush()
+        out = _out(db, order)
+        db.rollback()
+        return out
     db.commit()
     return _out(db, _load_order(db, order_id))
 

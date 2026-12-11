@@ -1,6 +1,6 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useQueryClient } from "@tanstack/react-query";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from "react-native";
 import {
@@ -164,6 +164,30 @@ function Pos() {
       },
     };
   };
+
+  // «В чек» on a scan's summary opens the till with ?variant=ID&at=…: that volume goes to the
+  // receipt once per tap. `at` differs on every tap, so the same volume twice in a row (the next
+  // customer buying the same perfume) is added again even when this screen is reused.
+  const { variant: openedWith, at } = useLocalSearchParams<{ variant?: string; at?: string }>();
+  const handled = useRef<string | null>(null);
+  useEffect(() => {
+    const id = Number(openedWith);
+    const tap = `${openedWith}:${at ?? ""}`;
+    if (!openedWith || handled.current === tap || !(id > 0)) return;
+    handled.current = tap;
+    api<VariantSearchItem>(`/admin/store/variants/${id}`)
+      .then((item) => {
+        const name = `${item.brand_name} ${itemLabel(item.product_name, item.volume_ml, item.is_tester, item.option, item.is_decant)}`;
+        if (!item.is_active) {
+          setError(`Объём скрыт, его нельзя продать: ${name}`);
+          return;
+        }
+        const res = addItem(item);
+        if (!res.ok) setError(res.title);
+      })
+      .catch((e: unknown) => setError(errorText(e)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per tap
+  }, [openedWith, at]);
 
   /** A barcode first; otherwise a name search, where a single hit goes to the receipt. */
   const findAndAdd = async (term: string): Promise<ScanResult> => {

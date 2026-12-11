@@ -10,7 +10,7 @@ test.describe("Цены", () => {
     await loginAsAdmin(page);
     await page.goto(`/admin/products?q=${encodeURIComponent(product.name)}`);
     await expect(page.getByRole("heading", { name: "Товары · 1" })).toBeVisible();
-    await page.locator("summary", { hasText: "Ещё фильтры" }).click();
+    await page.getByRole("button", { name: /^Ещё фильтры/ }).click();
     await page.getByLabel("Проверка цен").selectOption({ label: "Цена ниже себестоимости" });
     await expect(page).toHaveURL(/price_check=below_cost/);
     await expect(page.getByRole("heading", { name: "Товары · 1" })).toBeVisible();

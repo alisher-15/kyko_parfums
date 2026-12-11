@@ -174,6 +174,11 @@ class CardDraftOut(BaseModel):
     similar: list[SimilarProductOut] = []
 
 
+class CardPhotoIn(BaseModel):
+    # A suggestion's photo (allowed hosts only), taken into the shop for an existing product.
+    image_url: str = Field(min_length=1, max_length=1024)
+
+
 class NewCardIn(BaseModel):
     # With a supplier and a line the new volume is linked to the line.
     supplier_id: int | None = None

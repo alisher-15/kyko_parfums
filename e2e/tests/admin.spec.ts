@@ -45,7 +45,8 @@ test.describe("Админка", () => {
 
     await page.goto("/admin/products/new");
     await page.getByLabel("Название").fill(name);
-    await page.getByLabel("Бренд").selectOption({ label: brand });
+    await page.getByRole("combobox", { name: "Бренд" }).fill(brand);
+    await page.getByRole("option", { name: brand, exact: true }).click();
     // A new product starts hidden: it has no priced volume yet.
     const shown = page.locator("form").getByLabel("Показывать на сайте");
     await expect(shown).not.toBeChecked();
@@ -94,9 +95,9 @@ test.describe("Админка", () => {
     await page.goto("/admin/products");
     // The rarer filters are folded under «Ещё фильтры».
     await expect(page.getByLabel("Без фото")).toBeHidden();
-    await page.locator("summary", { hasText: "Ещё фильтры" }).click();
+    await page.getByRole("button", { name: /^Ещё фильтры/ }).click();
     await page.getByLabel("Без фото").check();
-    await expect(page.locator("summary", { hasText: "Ещё фильтры · 1" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Ещё фильтры · 1" })).toBeVisible();
     await page.getByPlaceholder("Название, бренд, артикул, штрихкод").fill(name);
     await page.getByRole("button", { name: "Найти" }).click();
     await expect(page.getByRole("heading", { name: "Товары · 1" })).toBeVisible();
@@ -106,7 +107,8 @@ test.describe("Админка", () => {
     // back to the list and by the browser's back button.
     const listIsAsLeft = async () => {
       await expect(page).toHaveURL(/\/admin\/products\?.*no_photo=true/);
-      await expect(page.getByLabel("Без фото")).toBeChecked();
+      // The applied filter shows as a chip.
+      await expect(page.getByRole("button", { name: "Убрать фильтр «Без фото»" })).toBeVisible();
       await expect(page.getByPlaceholder("Название, бренд, артикул, штрихкод")).toHaveValue(name);
       await expect(page.getByRole("heading", { name: "Товары · 1" })).toBeVisible();
     };
@@ -120,7 +122,8 @@ test.describe("Админка", () => {
     await listIsAsLeft();
 
     await api("PATCH", `/admin/products/${productId}`, admin, { image_url: "/bottles/adidas-ice-dive.jpg" });
-    await page.getByLabel("Без фото").uncheck();
+    await page.getByRole("button", { name: "Убрать фильтр «Без фото»" }).click();
+    await page.getByRole("button", { name: /^Ещё фильтры/ }).click();
     await page.getByLabel("Без фото").check();
     await expect(page.getByRole("heading", { name: "Товары · 0" })).toBeVisible();
   });
@@ -144,7 +147,7 @@ test.describe("Админка", () => {
     await page.goto("/admin/products");
     await page.getByPlaceholder("Название, бренд, артикул, штрихкод").fill(name);
     await page.getByRole("button", { name: "Найти" }).click();
-    await page.locator("summary", { hasText: "Ещё фильтры" }).click();
+    await page.getByRole("button", { name: /^Ещё фильтры/ }).click();
     await page.getByLabel("Без штрихкода").check();
     await expect(page).toHaveURL(/no_barcode=true/);
     await expect(page.getByRole("heading", { name: "Товары · 1" })).toBeVisible();

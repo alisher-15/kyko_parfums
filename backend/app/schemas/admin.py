@@ -1,5 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
+from enum import StrEnum
 
 from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
@@ -230,6 +231,104 @@ class AdminProductOut(ORMModel):
     created_at: datetime
     updated_at: datetime
     variants: list[AdminVariantOut]
+    # Why customers can't buy it («скрыт», «нет цены», «цена 0», «все объёмы скрыты», «распивы
+    # выключены»: services/decants.not_sold_reason); null: it is on sale.
+    not_sold_reason: str | None = None
+
+
+class DecantPricesIn(BaseModel):
+    """The prices of a product's decants: one of «₸ за мл», a multiplier of the bottle's price
+    per ml, or the prices by size (ml → retail price)."""
+
+    per_ml: MoneyIn | None = Field(default=None, gt=0)
+    multiplier: Decimal | None = Field(default=None, gt=0, le=20)
+    prices: dict[int, MoneyIn] | None = None
+    # Also tick them «На сайте».
+    show: bool = False
+
+    @model_validator(mode="after")
+    def one_way(self):
+        given = [x for x in (self.per_ml, self.multiplier, self.prices) if x is not None]
+        if len(given) != 1:
+            raise ValueError("Укажите цену за мл, множитель или цены распивов")
+        if self.prices is not None and not self.prices:
+            raise ValueError("Укажите цены распивов")
+        return self
+
+
+class DecantPricesOut(BaseModel):
+    product: AdminProductOut
+    # Decants whose price or tick changed.
+    changed: int
+    # The shop's «Показывать распивы»: off, customers see no decant whatever their prices.
+    show_decants: bool
+
+
+class DecantBulkIn(BaseModel):
+    multiplier: Decimal = Field(default=Decimal("1.5"), gt=0, le=20)
+    brand_id: int | None = None
+    category_id: int | None = None
+    # Only products none of whose decants has a price yet.
+    only_empty: bool = False
+    # The rows chosen in the preview; given, the filters above are not used.
+    product_ids: list[int] | None = Field(default=None, max_length=2000)
+    # Also tick the priced decants «На сайте».
+    show: bool = True
+    dry_run: bool = True
+
+
+class DecantBulkPrice(BaseModel):
+    variant_id: int
+    volume_ml: int
+    current: Money
+    price: Money | None
+    is_active: bool
+
+
+class DecantBulkRow(BaseModel):
+    product_id: int
+    brand: str
+    name: str
+    bottle_ml: int | None = None
+    bottle_price: Money | None = None
+    per_ml: Money | None = None
+    decants: list[DecantBulkPrice]
+    # Why this product gets no prices: «нет флакона с ценой», «нет распивов», …
+    problem: str | None = None
+
+
+class DecantBulkOut(BaseModel):
+    dry_run: bool
+    rows: list[DecantBulkRow]
+    # Products that would get (or got) prices; decants that changed when applied.
+    ready: int
+    changed: int = 0
+    show_decants: bool
+
+
+class ProductsBulkAction(StrEnum):
+    show = "show"
+    hide = "hide"
+    category = "category"
+    gender = "gender"
+    is_new = "is_new"
+
+
+class ProductsBulkIn(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=500)
+    action: ProductsBulkAction
+    # category: the section's id; gender: a Gender or null; is_new: true / false.
+    value: int | str | bool | None = None
+
+
+class ProductsBulkOut(BaseModel):
+    updated: int
+    # Of the products just shown, those customers still can't buy (no price, hidden volumes…).
+    not_sold: int = 0
+
+
+class BrandMergeIn(BaseModel):
+    into_id: int
 
 
 # ---------- Users ----------
@@ -585,6 +684,8 @@ class StatsOut(BaseModel):
     # with none; each tile of the overview opens the products list filtered the same way.
     variants_few: int = 0
     variants_out: int = 0
+    # Products switched on for the site that customers can't buy (the `not_sold` filter).
+    products_not_sold: int = 0
 
 
 class FieldValue(BaseModel):

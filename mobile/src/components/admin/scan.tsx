@@ -367,10 +367,15 @@ export function CameraScanner({
     });
     return () => sub.remove();
   }, [visible, getPermission]);
+  // The phone's flashlight for codes in a dark stockroom; off each time the camera opens.
+  const [torch, setTorch] = useState(false);
   const [shownFor, setShownFor] = useState(visible);
   if (shownFor !== visible) {
     setShownFor(visible);
-    if (visible) setRepeat(false);
+    if (visible) {
+      setRepeat(false);
+      setTorch(false);
+    }
   }
 
   const onScanned = ({ data }: { data: string }) => {
@@ -397,6 +402,7 @@ export function CameraScanner({
             facing="back"
             barcodeScannerSettings={{ barcodeTypes: BARCODES }}
             onBarcodeScanned={onScanned}
+            enableTorch={torch}
           />
         ) : (
           <View style={styles.noCamera}>
@@ -423,6 +429,18 @@ export function CameraScanner({
           <Text style={styles.cameraTitle} numberOfLines={1}>
             {title ?? "Сканер"}
           </Text>
+          {permission?.granted && Platform.OS !== "web" && (
+            <Pressable
+              testID="scan-torch"
+              accessibilityRole="switch"
+              accessibilityState={{ checked: torch }}
+              accessibilityLabel="Фонарик"
+              onPress={() => setTorch(!torch)}
+              style={styles.close}
+            >
+              <Ionicons name={torch ? "flashlight" : "flashlight-outline"} size={24} color="#fff" />
+            </Pressable>
+          )}
           <Pressable
             testID="scan-close"
             accessibilityRole="button"

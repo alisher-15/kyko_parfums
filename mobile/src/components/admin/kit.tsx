@@ -379,6 +379,8 @@ export function ChipPicker<T extends string | number>({
   shown: limit = PICKER_SHOWN,
   placeholder,
   clearable = false,
+  onCreate,
+  createLabel = "Создать",
 }: {
   label?: string;
   value: T | null;
@@ -390,10 +392,15 @@ export function ChipPicker<T extends string | number>({
   shown?: number;
   placeholder?: string;
   clearable?: boolean;
+  /** With it, a search that matches no option exactly offers «+ {createLabel} «typed»». */
+  onCreate?: (name: string) => Promise<void>;
+  createLabel?: string;
 }) {
   // A hundred brands from the price lists must not be a wall of chips: search, then pick.
   const [q, setQ] = useState("");
-  const searchable = options.length > PICKER_SEARCH_FROM;
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const searchable = options.length > PICKER_SEARCH_FROM || !!onCreate;
   const needle = searchable ? q.trim() : "";
   const picked = pickerShown(options, {
     query: needle,
@@ -449,7 +456,31 @@ export function ChipPicker<T extends string | number>({
       {picked.hidden > 0 && (
         <Muted style={{ fontSize: 12 }}>Ещё {picked.hidden} — уточните поиск</Muted>
       )}
-      {needle && picked.matching === 0 && <Muted style={{ fontSize: 12 }}>Ничего не найдено</Muted>}
+      {needle && picked.matching === 0 && !onCreate && (
+        <Muted style={{ fontSize: 12 }}>Ничего не найдено</Muted>
+      )}
+      {onCreate &&
+        needle &&
+        !options.some((o) => o.label.trim().toLowerCase() === needle.toLowerCase()) && (
+          <Chip
+            label={creating ? "Создаём…" : `+ ${createLabel} «${q.trim()}»`}
+            onPress={
+              creating
+                ? undefined
+                : () => {
+                    setCreating(true);
+                    setCreateError(null);
+                    onCreate(q.trim())
+                      .then(() => setQ(""))
+                      .catch((e: unknown) =>
+                        setCreateError(e instanceof Error ? e.message : String(e)),
+                      )
+                      .finally(() => setCreating(false));
+                  }
+            }
+          />
+        )}
+      {createError && <Muted style={{ fontSize: 12, color: colors.danger }}>{createError}</Muted>}
     </View>
   );
 }
@@ -467,7 +498,7 @@ export function moneyText(value: number | null | undefined): string {
 }
 
 const styles = StyleSheet.create({
-  toggle: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 40 },
+  toggle: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44 },
   label: { fontFamily: fonts.sansSemi, fontSize: 12, letterSpacing: 0.4, color: colors.muted },
   blockHead: { flexDirection: "row", alignItems: "center", gap: 8 },
   kv: { flexDirection: "row", justifyContent: "space-between", gap: 12 },

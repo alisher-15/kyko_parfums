@@ -1,11 +1,20 @@
+import Ionicons from "@expo/vector-icons/Ionicons";
 import { useQueryClient } from "@tanstack/react-query";
-import { router, useLocalSearchParams } from "expo-router";
-import { useState, type ReactNode } from "react";
+import { router, useLocalSearchParams, usePreventRemove } from "expo-router";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from "react-native";
 import { ImageUpload } from "@/components/admin/image-upload";
-import { AdminScreen, Block, ChipPicker, Toggle, confirm } from "@/components/admin/kit";
+import {
+  AdminScreen,
+  Block,
+  ChipPicker,
+  Toggle,
+  confirm,
+  parseMoney,
+} from "@/components/admin/kit";
+import { ProductSuggestion } from "@/components/admin/product-suggestion";
 import { SectionPicker } from "@/components/admin/section-picker";
-import { VariantsEditor } from "@/components/admin/variants";
+import { VariantsEditor, type RegisterSave } from "@/components/admin/variants";
 import { Button, ErrorState, Field, Loader, Muted, Notice, Txt } from "@/components/ui";
 import type {
   AdminCategory,
@@ -18,6 +27,7 @@ import type {
 } from "@/lib/admin-types";
 import { api, errorText } from "@/lib/api";
 import { GENDER_LABELS, STOCK_REASON_LABELS, dateTime, tenge, volumeLabel } from "@/lib/format";
+import { firstVolumeProblem, likeFields } from "@/lib/product-admin";
 import { useApi } from "@/lib/queries";
 import type { Brand, Gender } from "@/lib/types";
 import { colors, fonts } from "@/theme";
@@ -25,15 +35,22 @@ import { colors, fonts } from "@/theme";
 const TYPES = ["EDP", "EDT", "Parfum", "Extrait", "EDC"];
 
 export default function ProductAdminScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, like } = useLocalSearchParams<{ id: string; like?: string }>();
   const isNew = id === "new";
   return (
-    <AdminScreen title={isNew ? "Новый товар" : "Товар"} area={null}>
+    <AdminScreen title={isNew ? (like ? "Похожий товар" : "Новый товар") : "Товар"} area={null}>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
-        {isNew ? <NewProduct /> : <EditProduct id={Number(id)} />}
+        {isNew ? (
+          <NewProduct
+            like={like && /^\d+$/.test(like) ? Number(like) : null}
+            badLike={like && !/^\d+$/.test(like) ? like : null}
+          />
+        ) : (
+          <EditProduct id={Number(id)} />
+        )}
       </KeyboardAvoidingView>
     </AdminScreen>
   );
@@ -49,22 +66,89 @@ function useRefreshProducts() {
     });
 }
 
-function NewProduct() {
+/**
+ * «Сохранить всё (N)»: the product's form and each edited volume put their save here; one
+ * button saves them all, one after another. While anything is unsaved, leaving the screen asks.
+ */
+function useSaveAll() {
+  const savers = useRef(new Map<string, () => Promise<void>>());
+  const [count, setCount] = useState(0);
+  const register: RegisterSave = useCallback((key, save) => {
+    if (save) savers.current.set(key, save);
+    else savers.current.delete(key);
+    setCount(savers.current.size);
+  }, []);
+  const saveAll = async () => {
+    // The form first: a volume's save reloads the product. Every edit is tried, as on the site:
+    // the failures are said together and stay edited.
+    const all = [...savers.current.entries()].sort(([a], [b]) =>
+      a === "form" ? -1 : b === "form" ? 1 : 0,
+    );
+    const failed: string[] = [];
+    for (const [, save] of all) {
+      try {
+        await save();
+      } catch (e) {
+        failed.push(errorText(e));
+      }
+    }
+    if (failed.length) throw new Error(`Не сохранено — ${failed.join("; ")}`);
+  };
+  return { count, register, saveAll };
+}
+
+/** Asks before leaving the screen with unsaved edits (back, swipe, another tab's link). */
+function useLeaveGuard(dirty: boolean) {
+  const [leaving, setLeaving] = useState(false);
+  usePreventRemove(dirty && !leaving, ({ repeat }) => {
+    void confirm(
+      "Уйти без сохранения?",
+      "Изменения в карточке не сохранены и пропадут.",
+      "Уйти",
+    ).then((ok) => {
+      if (!ok) return;
+      setLeaving(true);
+      repeat();
+    });
+  });
+}
+
+function NewProduct({ like, badLike }: { like: number | null; badLike: string | null }) {
   const refresh = useRefreshProducts();
+  // «Создать похожий»: the form starts with that product's brand, section and description.
+  const source = useApi<AdminProduct>(like ? `/admin/products/${like}` : null);
+  const [dirty, setDirty] = useState(false);
+  const [created, setCreated] = useState<number | null>(null);
+  useLeaveGuard(dirty && created === null);
+  // Opened once the guard is off (its layout effect runs before this one).
+  useEffect(() => {
+    if (created !== null) router.replace(`/admin/products/${created}`);
+  }, [created]);
+  if (like && source.error && !source.data)
+    return <ErrorState message={source.error.message} onRetry={() => void source.refetch()} />;
+  if (like && !source.data) return <Loader />;
   return (
     <ScrollView
       contentContainerStyle={{ padding: 16, gap: 16 }}
       keyboardShouldPersistTaps="handled"
     >
+      {badLike && (
+        <Notice tone="error">{`Нет товара «${badLike}» для «Создать похожий»: форма пустая`}</Notice>
+      )}
+      {source.data && (
+        <Notice tone="info">
+          Похожий на «{source.data.brand.name} {source.data.name}»: бренд, раздел и описание уже
+          заполнены, впишите название.
+        </Notice>
+      )}
       <ProductForm
+        initial={source.data ? likeFields(source.data) : undefined}
+        onDirtyChange={setDirty}
         onSaved={(p) => {
           void refresh();
-          router.replace(`/admin/products/${p.id}`);
+          setCreated(p.id);
         }}
       />
-      <Muted style={{ fontSize: 13, textAlign: "center" }}>
-        Объёмы и цены — после сохранения товара.
-      </Muted>
     </ScrollView>
   );
 }
@@ -75,6 +159,12 @@ function EditProduct({ id }: { id: number }) {
   const [error, setError] = useState<string | null>(null);
   const [showing, setShowing] = useState(false);
   const [showError, setShowError] = useState<string | null>(null);
+  const edits = useSaveAll();
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [formVersion, setFormVersion] = useState(0);
+  const [formDirty, setFormDirty] = useState(false);
+  useLeaveGuard(edits.count > 0);
 
   if (product.error && !product.data)
     return <ErrorState message={product.error.message} onRetry={() => void product.refetch()} />;
@@ -94,6 +184,7 @@ function EditProduct({ id }: { id: number }) {
     setError(null);
     try {
       await api(`/admin/products/${id}`, { method: "DELETE" });
+      edits.register("form", null);
       void refresh();
       router.back();
     } catch (e) {
@@ -116,61 +207,142 @@ function EditProduct({ id }: { id: number }) {
   };
   const priced = p.variants.some((v) => v.is_active && Number(v.retail_price) > 0);
 
+  const saveAll = async () => {
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await edits.saveAll();
+    } catch (e) {
+      setSaveError(errorText(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
-    <ScrollView
-      contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 40 }}
-      keyboardShouldPersistTaps="handled"
-    >
-      {p.is_active ? (
-        <View style={{ flexDirection: "row", gap: 8 }}>
+    <View style={{ flex: 1 }}>
+      <ScrollView
+        contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 40 }}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+          {p.is_active && (
+            <Button
+              small
+              kind="outline"
+              icon="open-outline"
+              title="На витрине"
+              onPress={() => router.push(`/product/${id}`)}
+            />
+          )}
           <Button
             small
             kind="outline"
-            icon="open-outline"
-            title="На витрине"
-            onPress={() => router.push(`/product/${id}`)}
+            icon="copy-outline"
+            title="Создать похожий"
+            onPress={() =>
+              router.push({
+                pathname: "/admin/products/[id]",
+                params: { id: "new", like: String(id) },
+              })
+            }
           />
         </View>
-      ) : (
-        <View style={{ gap: 8 }} testID="product-hidden">
-          <Notice tone="warn">
-            {"Товар скрыт с сайта — покупатели его не видят. " +
-              (priced
-                ? "Когда карточка готова, покажите его."
-                : "Сначала задайте цену хотя бы одному объёму и включите у него «Показывать на сайте».")}
-          </Notice>
+        {!p.is_active && (
+          <View style={{ gap: 8 }} testID="product-hidden">
+            <Notice tone="warn">
+              {"Товар скрыт с сайта — покупатели его не видят. " +
+                (priced
+                  ? "Когда карточка готова, покажите его."
+                  : "Сначала задайте цену хотя бы одному объёму и включите у него «Показывать на сайте».")}
+            </Notice>
+            <Button
+              small
+              icon="eye-outline"
+              title="Показать на сайте"
+              loading={showing}
+              disabled={showing}
+              onPress={() => void show()}
+            />
+            {showError && <Notice tone="error">{showError}</Notice>}
+          </View>
+        )}
+        {p.is_active && p.not_sold_reason && (
+          <Notice tone="warn">Не продаётся на сайте: {p.not_sold_reason}.</Notice>
+        )}
+        <ProductForm
+          // Keyed by the product only: a key on updated_at rebuilt the volumes inside the form
+          // after every save or «Показать на сайте» and dropped their unsaved prices.
+          key={p.id}
+          resetKey={formVersion}
+          product={p}
+          register={edits.register}
+          onDirtyChange={setFormDirty}
+          onSaved={() => void refresh()}
+          middle={
+            <VariantsEditor
+              productId={id}
+              kind={p.kind}
+              variants={p.variants}
+              register={edits.register}
+              onChanged={() => void refresh()}
+            />
+          }
+          suggestion={
+            <ProductSuggestion
+              product={p}
+              beforeApply={async () =>
+                !formDirty ||
+                (await confirm(
+                  "Записать из базы ароматов?",
+                  "Несохранённые правки карточки (не объёмов) пропадут.",
+                  "Записать",
+                ))
+              }
+              onApplied={async () => {
+                // The form takes the written fields once the product is read again.
+                await refresh();
+                setFormVersion((n) => n + 1);
+              }}
+            />
+          }
+        />
+        <StockHistory productId={id} />
+        <PriceHistory productId={id} />
+        {error && <Notice tone="error">{error}</Notice>}
+        <Button
+          kind="danger"
+          icon="trash-outline"
+          title="Удалить товар"
+          onPress={() => void remove()}
+        />
+        <Muted style={{ fontSize: 12, textAlign: "center" }}>
+          Товар с историей (продажи, приёмки, остатки) удалить нельзя — его скрывают переключателем
+          «Показывать на сайте».
+        </Muted>
+      </ScrollView>
+      {edits.count > 0 && (
+        <View
+          style={{
+            padding: 12,
+            gap: 8,
+            borderTopWidth: 1,
+            borderTopColor: colors.line,
+            backgroundColor: colors.white,
+          }}
+        >
+          {saveError && <Notice tone="error">{saveError}</Notice>}
           <Button
-            small
-            icon="eye-outline"
-            title="Показать на сайте"
-            loading={showing}
-            disabled={showing}
-            onPress={() => void show()}
+            kind="gold"
+            icon="save-outline"
+            title={`Сохранить всё (${edits.count})`}
+            testID="product-save-all"
+            loading={saving}
+            onPress={() => void saveAll()}
           />
-          {showError && <Notice tone="error">{showError}</Notice>}
         </View>
       )}
-      <ProductForm key={p.updated_at} product={p} onSaved={() => void refresh()} />
-      <VariantsEditor
-        productId={id}
-        kind={p.kind}
-        variants={p.variants}
-        onChanged={() => void refresh()}
-      />
-      <StockHistory productId={id} />
-      <PriceHistory productId={id} />
-      {error && <Notice tone="error">{error}</Notice>}
-      <Button
-        kind="danger"
-        icon="trash-outline"
-        title="Удалить товар"
-        onPress={() => void remove()}
-      />
-      <Muted style={{ fontSize: 12, textAlign: "center" }}>
-        Товар с историей (продажи, приёмки, остатки) удалить нельзя — его скрывают переключателем
-        «Показывать на сайте».
-      </Muted>
-    </ScrollView>
+    </View>
   );
 }
 
@@ -213,30 +385,130 @@ function toForm(p?: AdminProduct): FormState {
   };
 }
 
+/** The first volume of a new product, saved with it in one step. */
+type FirstVolume = {
+  volume_ml: string;
+  option: string;
+  is_tester: boolean;
+  retail_price: string;
+  wholesale_price: string;
+  bulk_price: string;
+  barcode: string;
+};
+
+const NO_VOLUME: FirstVolume = {
+  volume_ml: "",
+  option: "",
+  is_tester: false,
+  retail_price: "",
+  wholesale_price: "",
+  bulk_price: "",
+  barcode: "",
+};
+
+/**
+ * The product's own fields. In the card: the photo, brand and name first, then `middle` (the
+ * volumes), then the section, the toggles and «Описание и ноты» (folded). A new product also
+ * gets «Первый объём»: with a retail price it is created with the product.
+ */
 function ProductForm({
   product,
+  initial,
   onSaved,
+  onDirtyChange,
+  register,
+  middle,
+  suggestion,
+  resetKey,
 }: {
   product?: AdminProduct;
+  /** A change takes the fields from `product` again (after «Фото и описание из базы ароматов»). */
+  resetKey?: number;
+  /** A new product's fields filled in beforehand («Создать похожий»). */
+  initial?: Partial<FormState>;
   onSaved: (p: AdminProduct) => void;
+  onDirtyChange?: (dirty: boolean) => void;
+  /** «Сохранить всё (N)» of the card: the edited form puts its save there. */
+  register?: RegisterSave;
+  middle?: ReactNode;
+  /** «Фото и описание из базы ароматов», shown in «Описание и ноты». */
+  suggestion?: ReactNode;
 }) {
   const brands = useApi<Brand[]>("/admin/brands");
   const tree = useApi<AdminCategory[]>("/admin/categories");
   // The groups and longevities other products have: one spelling instead of three.
   const values = useApi<FieldValues>("/admin/products/field-values");
-  const [form, setForm] = useState<FormState>(() => toForm(product));
+  const queryClient = useQueryClient();
+  const [start] = useState<FormState>(() => ({
+    ...toForm(product),
+    ...(product ? {} : initial),
+  }));
+  const [form, setForm] = useState<FormState>(start);
+  // What the server keeps (after a save): the form is edited when it differs.
+  const [kept, setKept] = useState<FormState>(start);
+  const [first, setFirst] = useState<FirstVolume>(NO_VOLUME);
+  const [notesOpen, setNotesOpen] = useState(!product);
+  // Fields written elsewhere, taken while rendering (React's «adjust state on a prop change»):
+  // a suggestion applied (resetKey) takes the product as read again; «Показать на сайте» above
+  // the form takes the new visibility unless the switch here was edited.
+  const [seenReset, setSeenReset] = useState(resetKey);
+  const [seenActive, setSeenActive] = useState(product?.is_active);
+  if (product && seenReset !== resetKey) {
+    setSeenReset(resetKey);
+    setSeenActive(product.is_active);
+    setForm(toForm(product));
+    setKept(toForm(product));
+  } else if (product && seenActive !== product.is_active) {
+    setSeenActive(product.is_active);
+    setKept({ ...kept, is_active: product.is_active });
+    if (form.is_active === kept.is_active) setForm({ ...form, is_active: product.is_active });
+  }
   // A new product starts in the first perfume section, as the shop is mostly perfumes.
   const defaultSection = tree.data?.find((c) => c.parent_id === null && c.kind === "perfume");
   const categoryId = form.category_id ?? (!product && defaultSection ? defaultSection.id : null);
   // Perfume fields (concentration, olfactory group, longevity, notes) only for perfumes.
-  const perfume = (tree.data?.find((c) => c.id === categoryId)?.kind ?? "perfume") === "perfume";
+  const kind = tree.data?.find((c) => c.id === categoryId)?.kind ?? "perfume";
+  const perfume = kind === "perfume";
+  const fields = {
+    volume: kind !== "accessories",
+    option: kind !== "perfume",
+    tester: kind !== "accessories",
+  };
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const set = (key: keyof FormState) => (text: string) => setForm({ ...form, [key]: text });
+  const dirty =
+    JSON.stringify(form) !== JSON.stringify(kept) ||
+    (!product && JSON.stringify(first) !== JSON.stringify(NO_VOLUME));
+  const firstPrice = parseMoney(first.retail_price) ?? 0;
+  const firstProblem = product
+    ? null
+    : firstVolumeProblem(
+        [
+          first.volume_ml,
+          first.option,
+          first.retail_price,
+          first.wholesale_price,
+          first.bulk_price,
+          first.barcode,
+        ],
+        parseMoney(first.retail_price),
+        first.volume_ml,
+        perfume,
+      );
+  const ready = !!form.brand_id && !!form.name.trim() && categoryId !== null;
 
-  const submit = async () => {
-    setBusy(true);
+  // «Показывать на сайте» is the owner's own switch: a price typed here never publishes it.
+  const setFirstField = (key: keyof FirstVolume) => (text: string) =>
+    setFirst({ ...first, [key]: text });
+
+  /** Saves the form; throws when the server says no (the message is shown under the form). */
+  const save = async () => {
     setMsg(null);
+    if (firstProblem) {
+      setMsg({ ok: false, text: firstProblem });
+      throw new Error(firstProblem);
+    }
     const nullIfEmpty = (s: string) => (s.trim() ? s.trim() : null);
     const body = {
       brand_id: form.brand_id,
@@ -255,157 +527,335 @@ function ProductForm({
       is_active: form.is_active,
       is_new: form.is_new,
     };
+    // The first volume goes with a new product when it has a retail price.
+    const volume =
+      !product && firstPrice > 0
+        ? {
+            volume_ml: fields.volume ? parseMoney(first.volume_ml) : null,
+            option: fields.option ? first.option.trim() : "",
+            is_tester: fields.tester && first.is_tester,
+            retail_price: firstPrice,
+            wholesale_price: parseMoney(first.wholesale_price),
+            bulk_price: parseMoney(first.bulk_price),
+            stock: 0,
+            is_active: true,
+          }
+        : null;
     try {
       const saved = product
         ? await api<AdminProduct>(`/admin/products/${product.id}`, { method: "PATCH", body })
-        : await api<AdminProduct>("/admin/products", { body });
+        : await api<AdminProduct>("/admin/products", {
+            body: volume ? { ...body, variants: [volume] } : body,
+          });
+      // The barcode of the first volume goes on after the product is made.
+      const code = first.barcode.replace(/\s/g, "");
+      let note = "";
+      if (volume && code) {
+        const made = saved.variants.find(
+          (v) =>
+            !v.is_decant &&
+            v.is_tester === volume.is_tester &&
+            v.volume_ml === volume.volume_ml &&
+            (v.option ?? "") === volume.option,
+        );
+        try {
+          if (!made) throw new Error("объём не найден");
+          await api(`/admin/variants/${made.id}/barcodes`, { body: { code } });
+        } catch (e) {
+          note = ` Штрихкод ${code} не добавлен: ${errorText(e)}`;
+        }
+      }
       setForm(toForm(saved));
-      setMsg({ ok: true, text: "Сохранено" });
+      setKept(toForm(saved));
+      setFirst(NO_VOLUME);
+      setMsg({ ok: !note, text: `Сохранено.${note}` });
       onSaved(saved);
     } catch (e) {
       setMsg({ ok: false, text: errorText(e) });
+      throw e;
+    }
+  };
+
+  const submit = async () => {
+    setBusy(true);
+    try {
+      await save();
+    } catch {
+      // shown under the form
     } finally {
       setBusy(false);
     }
   };
 
+  // The card's «Сохранить всё» and the leave guard see the edited form.
+  const latestSave = useRef(save);
+  useEffect(() => {
+    latestSave.current = save;
+  });
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    if (product) register?.("form", dirty ? () => latestSave.current() : null);
+  }, [dirty, product, register, onDirtyChange]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- on unmount only
+  useEffect(() => () => register?.("form", null), []);
+
+  /** «+ Создать бренд «X»»: a brand of that name (an existing one is taken as it is). */
+  const createBrand = async (name: string) => {
+    const same = brands.data?.find((b) => b.name.trim().toLowerCase() === name.toLowerCase());
+    if (same) {
+      setForm((f) => ({ ...f, brand_id: same.id }));
+      return;
+    }
+    const made = await api<Brand>("/admin/brands", { body: { name } });
+    await queryClient.invalidateQueries({
+      predicate: (q) =>
+        typeof q.queryKey[0] === "string" && /^\/(admin\/)?brands/.test(q.queryKey[0]),
+    });
+    setForm((f) => ({ ...f, brand_id: made.id }));
+  };
+
   return (
-    <Block title={product ? `${product.brand.name} ${product.name}` : "Товар"}>
-      <ImageUpload
-        value={form.image_url}
-        seed={product?.id ?? 0}
-        onChange={(url) => setForm({ ...form, image_url: url })}
-        hint="Фото станет белым квадратом 600×600 с флаконом в масштабе магазина."
-      />
-      {brands.error && <Notice tone="error">{brands.error.message}</Notice>}
-      {!brands.data && !brands.error && <Loader />}
-      {brands.data && (
-        <ChipPicker
-          label="Бренд *"
-          value={form.brand_id}
-          options={brands.data.map((b) => ({ value: b.id, label: b.name }))}
-          onChange={(v) => setForm({ ...form, brand_id: v })}
+    <>
+      <Block title={product ? `${product.brand.name} ${product.name}` : "Товар"}>
+        <ImageUpload
+          value={form.image_url}
+          seed={product?.id ?? 0}
+          onChange={(url) => setForm({ ...form, image_url: url })}
+          hint="Фото станет белым квадратом 600×600 с флаконом в масштабе магазина."
         />
-      )}
-      <Field
-        label="Название *"
-        value={form.name}
-        onChangeText={set("name")}
-        testID="product-name"
-      />
-      {tree.error && <Notice tone="error">{tree.error.message}</Notice>}
-      {tree.data && (
-        <SectionPicker
-          label="Раздел *"
-          all={tree.data}
-          value={categoryId}
-          onChange={(id) => setForm({ ...form, category_id: id })}
-        />
-      )}
-      {perfume && (
-        <View style={{ gap: 6 }}>
-          <Field label="Тип" value={form.type} onChangeText={set("type")} autoCapitalize="none" />
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-            {TYPES.map((t) => (
-              <Pressable key={t} onPress={() => setForm({ ...form, type: t })} hitSlop={4}>
-                <Text
-                  style={{
-                    color: form.type === t ? colors.ink : colors.goldDark,
-                    fontFamily: fonts.sansSemi,
-                  }}
-                >
-                  {t}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-        </View>
-      )}
-      <ChipPicker
-        label="Для кого"
-        value={form.gender}
-        allowNone="Не указано"
-        options={(Object.keys(GENDER_LABELS) as Gender[]).map((g) => ({
-          value: g,
-          label: GENDER_LABELS[g],
-        }))}
-        onChange={(v) => setForm({ ...form, gender: v })}
-      />
-      {perfume && (
-        <>
-          <View style={{ gap: 6 }}>
-            <Field
-              label="Группа ароматов"
-              value={form.category}
-              onChangeText={set("category")}
-              placeholder="Восточные, цветочные…"
-            />
-            <Suggestions
-              values={values.data?.groups}
-              current={form.category}
-              onPick={(v) => setForm({ ...form, category: v })}
-            />
-          </View>
-          <View style={{ gap: 6 }}>
-            <Field
-              label="Стойкость"
-              value={form.longevity}
-              onChangeText={set("longevity")}
-              placeholder="8–10 часов"
-            />
-            <Suggestions
-              values={values.data?.longevity}
-              current={form.longevity}
-              onPick={(v) => setForm({ ...form, longevity: v })}
-            />
-          </View>
-          <Field
-            label="Верхние ноты"
-            value={form.top_notes}
-            onChangeText={set("top_notes")}
-            hint="Через запятую"
+        {brands.error && <Notice tone="error">{brands.error.message}</Notice>}
+        {!brands.data && !brands.error && <Loader />}
+        {brands.data && (
+          <ChipPicker
+            label="Бренд *"
+            value={form.brand_id}
+            options={brands.data.map((b) => ({ value: b.id, label: b.name }))}
+            onChange={(v) => setForm({ ...form, brand_id: v })}
+            onCreate={createBrand}
+            createLabel="Создать бренд"
           />
-          <Field label="Ноты сердца" value={form.mid_notes} onChangeText={set("mid_notes")} />
-          <Field label="Базовые ноты" value={form.base_notes} onChangeText={set("base_notes")} />
-        </>
+        )}
+        <Field
+          label="Название *"
+          value={form.name}
+          onChangeText={set("name")}
+          testID="product-name"
+        />
+      </Block>
+      {middle}
+      {!product && (
+        <Block title="Первый объём">
+          <Muted style={{ fontSize: 12 }}>
+            Можно сразу, можно потом. С розничной ценой объём создаётся вместе с товаром.
+          </Muted>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+            {fields.volume && (
+              <Field
+                label="Объём, мл"
+                value={first.volume_ml}
+                onChangeText={setFirstField("volume_ml")}
+                keyboardType="numeric"
+                style={{ flexBasis: "46%", flexGrow: 1 }}
+              />
+            )}
+            {fields.option && (
+              <Field
+                label="Вариант"
+                value={first.option}
+                onChangeText={setFirstField("option")}
+                placeholder={kind === "accessories" ? "Чёрная, большая…" : "Оттенок, 10 г…"}
+                style={{ flexBasis: "46%", flexGrow: 1 }}
+              />
+            )}
+            <Field
+              label="Розница, ₸"
+              value={first.retail_price}
+              onChangeText={setFirstField("retail_price")}
+              keyboardType="numeric"
+              style={{ flexBasis: "46%", flexGrow: 1 }}
+            />
+            <Field
+              label="Опт, ₸"
+              value={first.wholesale_price}
+              onChangeText={setFirstField("wholesale_price")}
+              keyboardType="numeric"
+              style={{ flexBasis: "46%", flexGrow: 1 }}
+            />
+            <Field
+              label="Кр. опт, ₸"
+              value={first.bulk_price}
+              onChangeText={setFirstField("bulk_price")}
+              keyboardType="numeric"
+              style={{ flexBasis: "46%", flexGrow: 1 }}
+            />
+            <Field
+              label="Штрихкод"
+              value={first.barcode}
+              onChangeText={setFirstField("barcode")}
+              keyboardType="numeric"
+              style={{ flexBasis: "46%", flexGrow: 1 }}
+            />
+          </View>
+          {fields.tester && (
+            <Toggle
+              label="Это тестер"
+              value={first.is_tester}
+              onChange={(v) => setFirst({ ...first, is_tester: v })}
+            />
+          )}
+          <Muted style={{ fontSize: 12 }}>
+            Можно оставить пустым и добавить объём в карточке. Объём с ценой создаётся показанным, а
+            сам товар — как отмечено в «Показывать на сайте».
+          </Muted>
+          {firstProblem && (
+            <Muted style={{ fontSize: 12, color: colors.warn }}>{firstProblem}</Muted>
+          )}
+        </Block>
       )}
-      <Field
-        label="Описание"
-        value={form.description}
-        onChangeText={set("description")}
-        multiline
-      />
-      <Field
-        label="Другие названия для поиска"
-        value={form.search_names}
-        onChangeText={set("search_names")}
-        placeholder="соваж, баккара"
-      />
-      <Toggle
-        label="Показывать на сайте"
-        hint={
-          product
-            ? undefined
-            : "Новый товар пока скрыт с сайта: включите, когда у объёма будет цена."
-        }
-        value={form.is_active}
-        onChange={(v) => setForm({ ...form, is_active: v })}
-      />
-      <Toggle
-        label="Выбор Kyko"
-        hint="В блоке «Выбор Kyko» на главной"
-        value={form.is_new}
-        onChange={(v) => setForm({ ...form, is_new: v })}
-      />
-      {msg && <Notice tone={msg.ok ? "success" : "error"}>{msg.text}</Notice>}
-      <Button
-        title={product ? "Сохранить" : "Создать товар"}
-        testID="product-save"
-        loading={busy}
-        disabled={!form.brand_id || !form.name.trim() || categoryId === null}
-        onPress={() => void submit()}
-      />
-    </Block>
+      <Block>
+        {tree.error && <Notice tone="error">{tree.error.message}</Notice>}
+        {tree.data && (
+          <SectionPicker
+            label="Раздел *"
+            all={tree.data}
+            value={categoryId}
+            onChange={(id) => setForm({ ...form, category_id: id })}
+          />
+        )}
+        {perfume && (
+          <View style={{ gap: 6 }}>
+            <Field label="Тип" value={form.type} onChangeText={set("type")} autoCapitalize="none" />
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+              {TYPES.map((t) => (
+                <Pressable key={t} onPress={() => setForm({ ...form, type: t })} hitSlop={4}>
+                  <Text
+                    style={{
+                      color: form.type === t ? colors.ink : colors.goldDark,
+                      fontFamily: fonts.sansSemi,
+                    }}
+                  >
+                    {t}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        )}
+        <ChipPicker
+          label="Для кого"
+          value={form.gender}
+          allowNone="Не указано"
+          options={(Object.keys(GENDER_LABELS) as Gender[]).map((g) => ({
+            value: g,
+            label: GENDER_LABELS[g],
+          }))}
+          onChange={(v) => setForm({ ...form, gender: v })}
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: notesOpen }}
+          onPress={() => setNotesOpen(!notesOpen)}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
+            borderTopWidth: 1,
+            borderTopColor: colors.line,
+            paddingTop: 10,
+          }}
+        >
+          <Txt style={{ fontFamily: fonts.sansBold, flex: 1 }}>Описание и ноты</Txt>
+          <Ionicons
+            name={notesOpen ? "chevron-up" : "chevron-down"}
+            size={18}
+            color={colors.muted}
+          />
+        </Pressable>
+        {notesOpen && (
+          <View style={{ gap: 12 }}>
+            {suggestion}
+            {perfume && (
+              <>
+                <View style={{ gap: 6 }}>
+                  <Field
+                    label="Группа ароматов"
+                    value={form.category}
+                    onChangeText={set("category")}
+                    placeholder="Восточные, цветочные…"
+                  />
+                  <Suggestions
+                    values={values.data?.groups}
+                    current={form.category}
+                    onPick={(v) => setForm({ ...form, category: v })}
+                  />
+                </View>
+                <View style={{ gap: 6 }}>
+                  <Field
+                    label="Стойкость"
+                    value={form.longevity}
+                    onChangeText={set("longevity")}
+                    placeholder="8–10 часов"
+                  />
+                  <Suggestions
+                    values={values.data?.longevity}
+                    current={form.longevity}
+                    onPick={(v) => setForm({ ...form, longevity: v })}
+                  />
+                </View>
+                <Field
+                  label="Верхние ноты"
+                  value={form.top_notes}
+                  onChangeText={set("top_notes")}
+                  hint="Через запятую"
+                />
+                <Field label="Ноты сердца" value={form.mid_notes} onChangeText={set("mid_notes")} />
+                <Field
+                  label="Базовые ноты"
+                  value={form.base_notes}
+                  onChangeText={set("base_notes")}
+                />
+              </>
+            )}
+            <Field
+              label="Описание"
+              value={form.description}
+              onChangeText={set("description")}
+              multiline
+            />
+            <Field
+              label="Другие названия для поиска"
+              value={form.search_names}
+              onChangeText={set("search_names")}
+              placeholder="соваж, баккара"
+            />
+          </View>
+        )}
+        <Toggle
+          label="Показывать на сайте"
+          hint={
+            product
+              ? undefined
+              : "Новый товар пока скрыт с сайта: включите, когда у объёма будет цена."
+          }
+          value={form.is_active}
+          onChange={(v) => setForm({ ...form, is_active: v })}
+        />
+        <Toggle
+          label="Выбор Kyko"
+          hint="В блоке «Выбор Kyko» на главной"
+          value={form.is_new}
+          onChange={(v) => setForm({ ...form, is_new: v })}
+        />
+        {msg && <Notice tone={msg.ok ? "success" : "error"}>{msg.text}</Notice>}
+        <Button
+          title={product ? "Сохранить" : "Создать товар"}
+          testID="product-save"
+          loading={busy}
+          disabled={!ready || (!!product && !dirty)}
+          onPress={() => void submit()}
+        />
+      </Block>
+    </>
   );
 }
 

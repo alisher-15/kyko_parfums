@@ -83,6 +83,13 @@ def test_a_cashier_sells_without_seeing_the_cost(client, auth, catalog, db):
         == 60
     )
 
+    # One volume by id, for the till opened with it («В чек» on a scan's summary).
+    one = client.get(f"/api/admin/store/variants/{vid}", headers=cashier)
+    assert one.status_code == 200 and one.json()["variant_id"] == vid
+    assert one.json()["cost_price"] is None
+    assert client.get(f"/api/admin/store/variants/{vid}", headers=owner).json()["cost_price"] == 60
+    assert client.get("/api/admin/store/variants/999999", headers=owner).status_code == 404
+
     sale = {"items": [{"variant_id": vid, "quantity": 1}], "payment_method": "cash"}
     quote = client.post("/api/admin/store/quote", json=sale, headers=cashier).json()
     assert quote["lines"][0]["cost_price"] is None

@@ -373,7 +373,12 @@ def import_catalog(
         elif _text(cell):
             unmapped.append(str(cell).strip())
 
-    brands = {(_text(b.name) or "").lower(): b for b in db.scalars(select(Brand))}
+    # Held (FOR KEY SHARE, id order) while the file is written: a brand merge waits for the import
+    # instead of deleting a brand its new products are about to name.
+    brand_rows = select(Brand).order_by(Brand.id)
+    if not dry_run:
+        brand_rows = brand_rows.with_for_update(key_share=True)
+    brands = {(_text(b.name) or "").lower(): b for b in db.scalars(brand_rows)}
     tree = categories.load_tree(db)
     # New products of rows without a section: the file is a perfume list, as it used to be.
     default_section = categories.default_perfume_section(db)

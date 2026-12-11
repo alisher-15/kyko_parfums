@@ -64,7 +64,12 @@ Prices = tuple[Decimal, Decimal | None, Decimal | None]
 
 def price_from_cost(cost: Decimal, markup: Decimal) -> Decimal:
     """cost × (1 + markup / 100) in whole tenge, rounded up to hundreds (tens under 5 000 ₸)."""
-    price = (cost * (100 + markup) / 100).quantize(Decimal(1), rounding=ROUND_HALF_UP)
+    return round_up(cost * (100 + markup) / 100)
+
+
+def round_up(price: Decimal) -> Decimal:
+    """A price in whole tenge, rounded up to hundreds (tens under 5 000 ₸): the shop's prices."""
+    price = price.quantize(Decimal(1), rounding=ROUND_HALF_UP)
     step = SMALL_PRICE_STEP if price < SMALL_PRICE else PRICE_STEP
     return (price / step).to_integral_value(rounding=ROUND_CEILING) * step
 

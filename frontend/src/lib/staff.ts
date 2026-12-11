@@ -49,6 +49,7 @@ export const ADMIN_NAV_GROUPS: { title: string; items: AdminNavItem[] }[] = [
     title: "Каталог",
     items: [
       { href: "/admin/products", label: "Товары", area: null },
+      { href: "/admin/products/decants", label: "Цены распивов", area: null },
       { href: "/admin/categories", label: "Разделы", area: null },
       { href: "/admin/brands", label: "Бренды", area: null },
       { href: "/admin/suppliers", label: "Поставщики", area: null },

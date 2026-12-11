@@ -141,6 +141,13 @@ function Overview() {
           value={String(d.products_without_variants)}
           href={{ pathname: "/admin/products", params: { no_variants: "true" } }}
         />
+        {d.products_not_sold !== undefined && (
+          <Tile
+            label="Не продаётся на сайте"
+            value={String(d.products_not_sold)}
+            href={{ pathname: "/admin/products", params: { not_sold: "true" } }}
+          />
+        )}
         <Tile label="Брендов" value={String(d.brands_total)} href="/admin/brands" />
       </View>
 

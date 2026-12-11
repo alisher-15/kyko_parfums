@@ -2,14 +2,16 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { AdminHeader } from "@/components/admin/AdminHeader";
 import { PriceHistory } from "@/components/admin/PriceHistory";
 import { ProductForm } from "@/components/admin/ProductForm";
+import { ProductSuggestion } from "@/components/admin/ProductSuggestion";
 import { StockHistory } from "@/components/admin/StockHistory";
 import { VariantsEditor } from "@/components/admin/VariantsEditor";
 import { ErrorBox, Spinner } from "@/components/ui";
 import { api } from "@/lib/api";
+import { LEAVE_QUESTION, useLeaveGuard } from "@/lib/leave-guard";
 import { useProductsListHref } from "@/lib/products-list";
 import type { AdminProduct } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
@@ -24,9 +26,23 @@ export function ProductEdit({ id }: { id: number }) {
   const [deleting, setDeleting] = useState(false);
   const [showing, setShowing] = useState(false);
   const [showError, setShowError] = useState<string | null>(null);
+  // Unsaved edits of the form and of the volumes: leaving the page asks first.
+  const [formDirty, setFormDirty] = useState(false);
+  const [volumesDirty, setVolumesDirty] = useState(0);
+  const onVolumesDirty = useCallback((n: number) => setVolumesDirty(n), []);
+  useLeaveGuard(formDirty || volumesDirty > 0);
+  // A suggestion written into the card remounts the form once the reload has brought the product
+  // back (its updated_at moved), so the form shows and saves the new photo, notes and description.
+  const [formVersion, setFormVersion] = useState(0);
+  const [remountAfter, setRemountAfter] = useState<string | null>(null);
 
   if (error) return <ErrorBox>{error.message}</ErrorBox>;
   if (!product) return <Spinner />;
+  if (remountAfter !== null && product.updated_at !== remountAfter) {
+    setRemountAfter(null);
+    setFormVersion((v) => v + 1);
+    setFormDirty(false);
+  }
 
   const remove = async () => {
     if (
@@ -37,6 +53,7 @@ export function ProductEdit({ id }: { id: number }) {
       )
     )
       return;
+    if ((formDirty || volumesDirty > 0) && !confirm(LEAVE_QUESTION)) return;
     setDeleteError(null);
     setDeleting(true);
     try {
@@ -77,6 +94,13 @@ export function ProductEdit({ id }: { id: number }) {
         }
         actions={
           <>
+            <Link
+              href={`/admin/products/new?like=${product.id}`}
+              className="btn btn-outline btn-sm"
+              title="Новый товар с тем же брендом, разделом, типом, полом, нотами и описанием"
+            >
+              Создать похожий
+            </Link>
             {product.is_active && (
               <Link href={`/products/${product.id}`} className="btn btn-outline btn-sm" target="_blank">
                 Открыть на сайте
@@ -111,8 +135,35 @@ export function ProductEdit({ id }: { id: number }) {
         </div>
       )}
       {/* Keyed by id, not by updated_at: a reload after saving keeps «Сохранено» and unsaved edits. */}
-      <ProductForm key={product.id} product={product} onSaved={reload} />
-      <VariantsEditor productId={product.id} kind={product.kind} variants={product.variants} onChanged={reload} />
+      {product.not_sold_reason && product.is_active && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          Покупатели не видят этот товар: {product.not_sold_reason}.
+        </div>
+      )}
+      <ProductForm
+        key={`${product.id}-${formVersion}`}
+        product={product}
+        onSaved={reload}
+        onDirtyChange={setFormDirty}
+      />
+      <ProductSuggestion
+        product={product}
+        beforeApply={() =>
+          !formDirty ||
+          confirm("В форме товара есть несохранённые правки. Записать подсказку? Правки формы пропадут.")
+        }
+        onApplied={() => {
+          setRemountAfter(product.updated_at);
+          reload();
+        }}
+      />
+      <VariantsEditor
+        productId={product.id}
+        kind={product.kind}
+        variants={product.variants}
+        onChanged={reload}
+        onDirtyChange={onVolumesDirty}
+      />
       <StockHistory
         productId={product.id}
         version={product.variants.map((v) => `${v.id}:${v.stock}`).join(",")}

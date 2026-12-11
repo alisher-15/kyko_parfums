@@ -2,6 +2,10 @@
 
 import { useEffect } from "react";
 
+/** What a guarded page asks before it is left with unsaved changes (also for an in-page step
+ * that would drop them, like the product page's «Создать похожий»). */
+export const LEAVE_QUESTION = "Изменения не сохранены. Уйти без сохранения?";
+
 /** Marks the extra history entry a guarded page adds, so the browser's Back can ask first. */
 const GUARD = "kykoLeaveGuard";
 
@@ -50,7 +54,7 @@ function onPopState() {
  * browser's Back (`onPopState`) and on «Выйти» (`confirmLeave`). The click is caught before
  * React's handlers, so a declined question leaves Next nothing to do.
  */
-export function useLeaveGuard(dirty: boolean, message = "Изменения не сохранены. Уйти со страницы?") {
+export function useLeaveGuard(dirty: boolean, message = LEAVE_QUESTION) {
   useEffect(() => {
     if (!dirty) return;
     guarding = message;

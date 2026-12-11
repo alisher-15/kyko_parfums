@@ -1,24 +1,59 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useState } from "react";
 import { AdminHeader } from "@/components/admin/AdminHeader";
-import { ProductForm } from "@/components/admin/ProductForm";
+import { ProductForm, likeForm } from "@/components/admin/ProductForm";
+import { ErrorBox, Spinner } from "@/components/ui";
+import { useLeaveGuard } from "@/lib/leave-guard";
 import { useProductsListHref } from "@/lib/products-list";
+import type { AdminProduct } from "@/lib/types";
+import { useApi } from "@/lib/use-api";
 
 export default function NewProductPage() {
+  return (
+    <Suspense fallback={<Spinner />}>
+      <NewProduct />
+    </Suspense>
+  );
+}
+
+/** /admin/products/new, or ?like=12 («Создать похожий»): the form starts with that product's
+ * brand, section, type, gender, group, longevity, notes and description. */
+function NewProduct() {
   const router = useRouter();
   const listHref = useProductsListHref();
+  const like = useSearchParams().get("like");
+  // «?like=abc»: not a product number; said, and the form starts empty.
+  const likeId = like && /^\d+$/.test(like) ? like : null;
+  const source = useApi<AdminProduct>(likeId ? `/admin/products/${likeId}` : null);
+  const [dirty, setDirty] = useState(false);
+  useLeaveGuard(dirty);
   return (
     <>
       <Link href={listHref} className="text-sm text-muted hover:text-ink">
         ← К списку товаров
       </Link>
-      <AdminHeader title="Новый товар" />
+      <AdminHeader title={source.data ? `Похожий на «${source.data.brand.name} ${source.data.name}»` : "Новый товар"} />
       <p className="mb-4 text-sm text-muted">
-        После создания товара добавьте объёмы с ценами и остатками.
+        Первый объём с ценой можно задать сразу ниже; остальные объёмы — в карточке после создания.
       </p>
-      <ProductForm onSaved={(p) => router.replace(`/admin/products/${p.id}`)} />
+      {source.error && <ErrorBox>{source.error.message}</ErrorBox>}
+      {like && !likeId && <ErrorBox>{`Нет товара «${like}» для «Создать похожий»: форма пустая`}</ErrorBox>}
+      {likeId && !source.data && !source.error ? (
+        <Spinner />
+      ) : (
+        <ProductForm
+          key={source.data?.id ?? "new"}
+          initial={source.data ? likeForm(source.data) : undefined}
+          onDirtyChange={setDirty}
+          onSaved={(p) => {
+            setDirty(false);
+            router.replace(`/admin/products/${p.id}`);
+          }}
+        />
+      )}
     </>
   );
 }

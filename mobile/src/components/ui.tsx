@@ -324,7 +324,7 @@ export function Notice({
   );
 }
 
-const noticeTones: Record<NoticeTone, { bg: string; fg: string; border: string }> = {
+export const noticeTones: Record<NoticeTone, { bg: string; fg: string; border: string }> = {
   error: { bg: colors.dangerSoft, fg: colors.danger, border: colors.dangerLine },
   success: { bg: colors.okSoft, fg: colors.ok, border: "#a7f3d0" },
   warn: { bg: colors.warnSoft, fg: "#78350f", border: colors.warnLine },

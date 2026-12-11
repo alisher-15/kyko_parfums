@@ -32,6 +32,8 @@ const NEXT: Record<OrderStatus, OrderStatus[]> = {
   delivered: [],
   cancelled: [],
 };
+// The order of the statuses on an order's way, to word a move back or past a step.
+const WAY: OrderStatus[] = ["new", "processing", "shipped", "delivered"];
 // The usual next step of an open order: the one main button. The other moves are under «Ещё».
 const FORWARD: Partial<Record<OrderStatus, OrderStatus>> = {
   new: "processing",
@@ -152,7 +154,7 @@ function OrderAdmin({ id }: { id: number }) {
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
               {forward && (
                 <Button
-                  title={`Дальше: ${STATUS_LABELS[forward]}`}
+                  title={`Дальше: «${STATUS_LABELS[forward]}»`}
                   disabled={busy}
                   testID={`status-${forward}`}
                   onPress={() => void changeStatus(forward)}
@@ -188,7 +190,7 @@ function OrderAdmin({ id }: { id: number }) {
                   key={s}
                   small
                   kind="outline"
-                  title={`Статус: ${STATUS_LABELS[s]}`}
+                  title={`${WAY.indexOf(s) < WAY.indexOf(o.status) ? "Вернуть в" : "Сразу в"} «${STATUS_LABELS[s]}»`}
                   disabled={busy}
                   testID={`status-${s}`}
                   onPress={() => void changeStatus(s)}
@@ -244,7 +246,7 @@ function OrderAdmin({ id }: { id: number }) {
         {backordered && (
           <Notice tone="warn">
             Часть товара под заказ: при оформлении её не было на складе. Закажите у поставщика и
-            проведите приёмку, или уберите недостающее через «Изменить состав».
+            проведите приёмку, или уберите недостающее: «Ещё» → «Изменить состав».
           </Notice>
         )}
 

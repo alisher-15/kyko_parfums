@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useEffect, useRef, useState, type ComponentRef } from "react";
 import {
+  AccessibilityInfo,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -10,7 +11,6 @@ import {
   type LayoutChangeEvent,
 } from "react-native";
 import { Consent, QuoteHints, TengeNote } from "@/components/shop";
-import { useTabBarInset } from "@/components/tab-stack";
 import {
   Button,
   Card,
@@ -20,6 +20,7 @@ import {
   Muted,
   Notice,
   Title,
+  noticeTones,
   Txt,
 } from "@/components/ui";
 import { orderOrigin } from "@/lib/analytics";
@@ -67,7 +68,6 @@ onSignedOut(() => {
 });
 
 export default function CheckoutScreen() {
-  const tabInset = useTabBarInset();
   const { user } = useAuth();
   const { items, clear, ready } = useCart();
   const quote = useQuote(items);
@@ -148,6 +148,7 @@ export default function CheckoutScreen() {
   const confirmOrder = () => {
     if (missing || badEmail || !consent) {
       setTried(true);
+      AccessibilityInfo.announceForAccessibility("Заполните отмеченные поля");
       const first = missing
         ? REQUIRED.find((k) => empty[k])
         : badEmail
@@ -227,7 +228,7 @@ export default function CheckoutScreen() {
                   fontSize: 14,
                   lineHeight: 20,
                   // The colours of a plain Notice of this tone.
-                  color: sessionEnded ? "#78350f" : colors.muted,
+                  color: noticeTones[sessionEnded ? "warn" : "info"].fg,
                 }}
               >
                 {sessionEnded
@@ -345,7 +346,9 @@ export default function CheckoutScreen() {
         <View onLayout={(e) => place("consent", e)} style={{ gap: 6 }}>
           <Consent offer checked={consent} onChange={setConsent} />
           {tried && !consent && (
-            <Txt style={{ fontSize: 12, color: colors.danger }}>Отметьте согласие</Txt>
+            <Txt style={{ fontSize: 12, color: colors.danger }}>
+              Отметьте согласие, чтобы продолжить
+            </Txt>
           )}
         </View>
         {quoteFailed && (
@@ -368,7 +371,7 @@ export default function CheckoutScreen() {
       </ScrollView>
 
       {/* Pinned under the form, so the order can be confirmed without scrolling to the end. */}
-      <View style={[styles.bar, { marginBottom: tabInset }]}>
+      <View style={styles.bar}>
         {error && <Notice tone="error">{error}</Notice>}
         <Button
           testID="place-order"
@@ -377,7 +380,7 @@ export default function CheckoutScreen() {
           disabled={quote.isFetching || !q?.can_checkout}
           onPress={confirmOrder}
         />
-        {(quoteFailed || missing || badEmail || !consent) && (
+        {(quoteFailed || (tried && (missing || badEmail || !consent))) && (
           <Muted style={{ textAlign: "center", fontSize: 13 }}>
             {quoteFailed
               ? "Сумма не посчиталась: нажмите «Попробовать ещё раз» выше"

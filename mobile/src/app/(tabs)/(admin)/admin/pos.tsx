@@ -22,7 +22,6 @@ import {
   confirm,
 } from "@/components/admin/kit";
 import { ScanField, useScanCamera, type ScanResult } from "@/components/admin/scan";
-import { useTabBarInset } from "@/components/tab-stack";
 import { ProductImage, QuantityStepper } from "@/components/product";
 import { Button, Chip, Field, Muted, Notice, Txt } from "@/components/ui";
 import type { AdminOrder, AdminUser, StoreQuote, VariantSearchItem } from "@/lib/admin-types";
@@ -66,7 +65,6 @@ export default function PosScreen() {
 }
 
 function Pos() {
-  const tabInset = useTabBarInset();
   const queryClient = useQueryClient();
   const camera = useScanCamera();
   const owner = useAuth().user?.role === "admin";
@@ -539,11 +537,19 @@ function Pos() {
       </ScrollView>
       {/* Pinned at the bottom: the sum to pay and «Провести» stay in sight however long the
           receipt, beside the camera. */}
-      <View style={[styles.dock, { paddingBottom: 10 + tabInset }]}>
+      <View style={styles.dock}>
         {error && <Notice tone="error">{error}</Notice>}
+        {quoteError && (
+          <Txt style={{ fontSize: 12, color: colors.danger }}>Чек не посчитан: {quoteError}</Txt>
+        )}
+        {done && lines.length === 0 && (
+          <Txt style={{ fontSize: 13, color: colors.ok }}>
+            Продажа № {done.id} проведена на {tenge(done.total_amount)}
+          </Txt>
+        )}
         {lines.length > 0 && !!quote?.errors.length && (
           <Txt style={{ fontSize: 12, color: colors.danger }}>
-            В чеке есть ошибки, они выше над итогом
+            Исправьте ошибки в чеке: они выше, над итогом
           </Txt>
         )}
         <View style={styles.dockTotal}>

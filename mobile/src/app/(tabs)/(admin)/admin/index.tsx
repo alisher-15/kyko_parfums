@@ -1,6 +1,6 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { router } from "expo-router";
-import { Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import { useTabBarInset } from "@/components/tab-stack";
 import { Button, EmptyState, Eyebrow, Muted, Title, Txt } from "@/components/ui";
 import type { AdminOrderBrief } from "@/lib/admin-types";
@@ -34,6 +34,13 @@ export default function AdminHome() {
     <ScrollView
       contentContainerStyle={{ padding: 16, paddingBottom: 16 + tabInset, gap: 16 }}
       scrollIndicatorInsets={{ bottom: tabInset }}
+      refreshControl={
+        <RefreshControl
+          refreshing={fresh.isRefetching}
+          onRefresh={() => void fresh.refetch()}
+          tintColor={colors.gold}
+        />
+      }
     >
       <View style={{ gap: 2 }}>
         <Eyebrow>{ROLE_LABELS[user.role]}</Eyebrow>

@@ -45,7 +45,7 @@ export default function CategoriesScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: parent?.name ?? "Категории" }} />
+      <Stack.Screen options={{ title: parent?.name ?? "Каталог" }} />
       <FlatList
         key={columns}
         data={cells}

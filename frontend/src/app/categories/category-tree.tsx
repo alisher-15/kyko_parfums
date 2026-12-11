@@ -10,7 +10,7 @@ import type { Category, Page, ProductListItem } from "@/lib/types";
 import { useApi, useApiAll } from "@/lib/use-api";
 import { EntryTile, FIXED_TILES, tileRequests } from "../home-sections";
 
-// The root of «Категории» as a catalog's first level (Baymard): almost everything the shop sells
+// The root of «Каталог» (/categories) as a catalog's first level (Baymard): almost everything the shop sells
 // is perfume, so «Для кого» and the perfume rows lead and the small sections stay folded below.
 // Gender is a filter of the one perfume catalog, not a copy of the tree: the tiles open
 // /catalog?gender=…. Every list starts with all of its products, and every entry says how many
@@ -161,7 +161,7 @@ export function CategoryTree({ tree: data, error }: { tree: Category[] | undefin
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6 sm:py-8">
-      <h1 className="mb-5 font-serif text-3xl font-bold sm:text-4xl">Категории</h1>
+      <h1 className="mb-5 font-serif text-3xl font-bold sm:text-4xl">Каталог</h1>
       {error && (
         <div className="mb-4">
           <ErrorBox>{error.message}</ErrorBox>

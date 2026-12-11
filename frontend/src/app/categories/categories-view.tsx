@@ -11,11 +11,12 @@ import { useApi } from "@/lib/use-api";
 import { CategoryTree } from "./category-tree";
 
 /**
- * «Категории». The root is the catalog's first level (category-tree.tsx: «Для кого», the perfume
- * rows, the other sections folded). Below it the tree goes step by step, as Kaspi's: a section
+ * «Каталог» (/categories). The root is the catalog's first level (category-tree.tsx: «Для кого»,
+ * the perfume rows, the other sections folded). Below it the tree goes step by step, as Kaspi's: a section
  * with groups opens its groups as cards (`?parent=`; the name at the top left, the picture at the
  * bottom right, three in a row on phones), with «Все товары» of the section first; a node without
- * groups opens its products in the catalog. «Все категории» on the home page leads here.
+ * groups opens its products in the catalog. «Каталог» in the header and «Все категории» on the
+ * home page lead here.
  */
 export function CategoriesView() {
   const params = useSearchParams();
@@ -32,7 +33,7 @@ export function CategoriesView() {
       {parent && (
         <nav aria-label="Разделы" className="mb-1 flex flex-wrap items-center gap-1 text-sm text-muted">
           <Link href="/categories" className="hover:text-ink">
-            Категории
+            Каталог
           </Link>
           {path.slice(0, -1).map((c) => (
             <span key={c.id}>
@@ -45,7 +46,7 @@ export function CategoriesView() {
         </nav>
       )}
       <div className="mb-5 flex items-end justify-between gap-4">
-        <h1 className="font-serif text-3xl font-bold sm:text-4xl">{parent ? parent.name : "Категории"}</h1>
+        <h1 className="font-serif text-3xl font-bold sm:text-4xl">{parent ? parent.name : "Каталог"}</h1>
         <Link
           href={parent ? `/catalog?category_id=${parent.id}` : "/catalog"}
           className="shrink-0 text-sm font-semibold text-gold hover:text-gold-dark"

@@ -95,6 +95,53 @@ test.describe("Админка: меню по группам, разделы, г�
     }
   });
 
+  test("товары: «Бренд» — поиск по брендам с товарами, со счётчиком; «Раздел» без пустых", async ({ page }) => {
+    const admin = await adminToken();
+    const tag = `${Date.now()}`;
+    const full = await api("POST", "/admin/brands", admin, { name: `E2E Полный ${tag}` });
+    const empty = await api("POST", "/admin/brands", admin, { name: `E2E Пустой ${tag}` });
+    const all: Node[] = await api("POST", "/admin/categories", admin, { name: `Пустой раздел ${tag}` });
+    const emptySection = all.find((c) => c.name === `Пустой раздел ${tag}`)!;
+    const made = [];
+    for (const name of [`Первый ${tag}`, `Второй ${tag}`]) {
+      made.push(
+        await api("POST", "/admin/products", admin, {
+          brand_id: full.id,
+          name,
+          is_active: false,
+          variants: [{ volume_ml: 50, stock: 0, retail_price: 5000 }],
+        }),
+      );
+    }
+    try {
+      await loginAsAdmin(page);
+      await page.goto("/admin/products");
+      // An empty section is not offered; «Без раздела» is.
+      const section = page.getByLabel("Раздел", { exact: true });
+      await expect(section.locator("option", { hasText: "Без раздела" })).toHaveCount(1);
+      await expect(section.locator("option", { hasText: `Пустой раздел ${tag}` })).toHaveCount(0);
+
+      const brand = page.getByRole("combobox", { name: "Бренд" });
+      await brand.fill(tag);
+      const list = page.getByRole("listbox", { name: "Бренды" });
+      await expect(list.getByRole("option", { name: `E2E Полный ${tag} · 2` })).toBeVisible();
+      // A brand with no products is not offered.
+      await expect(list.getByRole("option", { name: new RegExp(`E2E Пустой ${tag}`) })).toHaveCount(0);
+      await list.getByRole("option", { name: `E2E Полный ${tag} · 2` }).click();
+      await expect(page).toHaveURL(new RegExp(`brand_id=${full.id}`));
+      await expect(brand).toHaveValue(`E2E Полный ${tag} · 2`);
+      await expect(page.getByText(`Первый ${tag}`, { exact: true }).filter({ visible: true }).first()).toBeVisible();
+
+      await page.getByRole("button", { name: "Сбросить бренд" }).click();
+      await expect(page).not.toHaveURL(/brand_id=/);
+      await expect(brand).toHaveValue("");
+    } finally {
+      for (const p of made) await api("DELETE", `/admin/products/${p.id}`, admin).catch(() => {});
+      for (const id of [full.id, empty.id]) await api("DELETE", `/admin/brands/${id}`, admin).catch(() => {});
+      await api("DELETE", `/admin/categories/${emptySection.id}`, admin).catch(() => {});
+    }
+  });
+
   test("каталог: «Группа ароматов» с числом товаров фильтрует по `category`", async ({ page }) => {
     const filters = await api("GET", "/filters");
     const top = filters.category_counts?.[0];

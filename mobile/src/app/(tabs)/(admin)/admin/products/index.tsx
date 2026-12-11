@@ -9,6 +9,7 @@ import { ProductImage } from "@/components/product";
 import { Button, Chip, EmptyState, ErrorState, Loader, Muted, Notice, Txt } from "@/components/ui";
 import type { AdminCategory, AdminProduct } from "@/lib/admin-types";
 import { errorText } from "@/lib/api";
+import { brandChoices } from "@/lib/brand-options";
 import { fullName, sectionChoices } from "@/lib/categories";
 import { XLSX, saveAndShare } from "@/lib/files";
 import { emptyDecantsNote, isEmptyDecant, tenge, volumeLabel } from "@/lib/format";
@@ -16,6 +17,9 @@ import { useApi, usePages } from "@/lib/queries";
 import { findScanned, type ScanHit } from "@/lib/scan-summary";
 import type { Brand } from "@/lib/types";
 import { colors, fonts, radius } from "@/theme";
+
+/** Brands in the filter before «Ещё N — уточните поиск». */
+const BRANDS_SHOWN = 10;
 
 type PriceCheck = "" | "below_cost" | "markup_down" | "markup_up";
 
@@ -471,11 +475,15 @@ function FiltersSheet({
         {!!brands?.length && (
           <View style={{ gap: 8 }}>
             <Txt style={styles.group}>Бренд</Txt>
-            {/* Hundreds of brands: a search, then the first matches, not a wall of chips. */}
+            {/* Hundreds of brands: only those with products, the most first, «Chanel · 42»; a
+                search and the first ten, not a wall of chips. */}
             <ChipPicker
               value={draft.brand_id || null}
               allowNone="Все"
-              options={brands.map((b) => ({ value: String(b.id), label: b.name }))}
+              clearable
+              shown={BRANDS_SHOWN}
+              placeholder="Найти бренд"
+              options={brandChoices(brands, { selected: Number(draft.brand_id) || null })}
               onChange={(v) => setDraft({ ...draft, brand_id: v ?? "" })}
             />
           </View>

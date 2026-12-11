@@ -42,6 +42,22 @@ def test_brand_crud(client, auth, catalog):
     assert client.delete(f"/api/admin/brands/{brand_id}", headers=h).status_code == 204
 
 
+def test_admin_brands_count_every_product(client, auth, catalog):
+    """The products list's brand filter offers brands with products and their counts: the admin
+    list counts hidden products too (Dior: Sauvage, J'adore, Hidden), and a brand with none says
+    0 rather than dropping out (the «Бренды» page lists it to delete)."""
+    h = auth(UserRole.admin)
+    client.post("/api/admin/brands", json={"name": "Amouage"}, headers=h)
+    rows = client.get("/api/admin/brands", headers=h).json()
+    assert [(b["name"], b["product_count"]) for b in rows] == [
+        ("Amouage", 0),
+        ("Chanel", 1),
+        ("Dior", 3),
+    ]
+    rows = client.get("/api/admin/brands", params={"q": "dio"}, headers=h).json()
+    assert [(b["name"], b["product_count"]) for b in rows] == [("Dior", 3)]
+
+
 def test_product_and_variant_crud(client, auth, catalog):
     h = auth(UserRole.admin)
     payload = {

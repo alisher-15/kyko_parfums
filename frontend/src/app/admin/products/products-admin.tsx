@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { startTransition, useEffect, useOptimistic, useState } from "react";
 import { AdminHeader } from "@/components/admin/AdminHeader";
+import { BrandFilter } from "@/components/admin/BrandFilter";
 import { CameraScanner } from "@/components/admin/CameraScanner";
 import type { ScanResult } from "@/components/admin/ScanResultCard";
 import { ErrorBox, Pagination, ProductImage, Spinner } from "@/components/ui";
@@ -152,19 +153,7 @@ export function ProductsAdmin() {
           onSearch={(q) => setFilters({ q })}
           onOpen={(href) => router.push(href)}
         />
-        <select
-          className="input w-auto"
-          value={brandId}
-          onChange={(e) => setFilters({ brand_id: e.target.value })}
-          aria-label="Бренд"
-        >
-          <option value="">Все бренды</option>
-          {brands.data?.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.name}
-            </option>
-          ))}
-        </select>
+        <BrandFilter brands={brands.data} value={brandId} onChange={(id) => setFilters({ brand_id: id })} />
         <select
           className="input w-auto"
           value={categoryId}

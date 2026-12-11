@@ -35,22 +35,30 @@ test("every admin section sits in one of the admin home's groups", () => {
   assert.equal(shown.length, ADMIN_SECTIONS.length);
 });
 
-test("the owner sees all six groups in order", () => {
+test("the owner sees the website's menu groups in its order", () => {
   assert.deepEqual(titles("admin"), [
-    ["Продажи", ["Продажа в магазине", "Заказы и продажи"]],
-    ["Склад", ["Приёмка", "Инвентаризация", "Поставщики"]],
-    ["Каталог", ["Товары", "Категории", "Бренды", "Импорт Excel"]],
-    ["Маркетинг", ["Акции", "Главная страница", "Баннеры и сторис"]],
-    ["Отчёты", ["Обзор", "Аналитика"]],
-    ["Магазин", ["Пользователи", "Настройки"]],
+    ["Сегодня", ["Обзор", "Касса", "Заказы"]],
+    ["Склад", ["Приёмка", "Пересчёт"]],
+    ["Каталог", ["Товары", "Разделы", "Бренды", "Поставщики", "Импорт"]],
+    ["Витрина", ["Главная страница", "Акции"]],
+    ["Покупатели", ["Пользователи"]],
+    ["Отчёты", ["Аналитика"]],
+    ["Настройки", ["Настройки"]],
   ]);
 });
 
 test("a cashier and the warehouse see only their sections, empty groups left out", () => {
-  assert.deepEqual(titles("cashier"), [["Продажи", ["Продажа в магазине", "Заказы и продажи"]]]);
+  assert.deepEqual(titles("cashier"), [["Сегодня", ["Касса", "Заказы"]]]);
   assert.deepEqual(titles("warehouse"), [
-    ["Продажи", ["Заказы и продажи"]],
-    ["Склад", ["Приёмка", "Инвентаризация"]],
+    ["Сегодня", ["Заказы"]],
+    ["Склад", ["Приёмка", "Пересчёт"]],
   ]);
   assert.deepEqual(titles("retail"), []);
+});
+
+test("«Баннеры и сторис» is a button on «Акции», not a section", () => {
+  assert.equal(
+    ADMIN_SECTIONS.some((s) => s.href === "/admin/creatives"),
+    false,
+  );
 });

@@ -161,7 +161,7 @@ export interface StartTile {
   title: string;
   params: Params;
   note?: (total: number) => string;
-  /** A section's own picture (set in «Категории»), instead of its most popular product's. */
+  /** A section's own picture (set in «Разделы»), instead of its most popular product's. */
   image?: string | null;
   /** The mother-of-pearl tile (testers), standing out among the white ones. */
   accent?: boolean;

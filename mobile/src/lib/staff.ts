@@ -48,7 +48,6 @@ export interface AdminSection {
     | "/admin/categories"
     | "/admin/promotions"
     | "/admin/home"
-    | "/admin/creatives"
     | "/admin/brands"
     | "/admin/users"
     | "/admin/import"
@@ -61,19 +60,25 @@ export interface AdminSection {
   group: AdminGroup;
 }
 
-/** The admin home's groups, in this order (a group with nothing the role may open is not shown). */
-export type AdminGroup = "sales" | "stock" | "catalog" | "marketing" | "reports" | "shop";
+/**
+ * The admin home's groups, in this order, as the website's menu (frontend/src/lib/staff.ts
+ * ADMIN_NAV_GROUPS); a group with nothing the role may open is not shown. «Баннеры и сторис» is
+ * a button on «Акции», not a section.
+ */
+export type AdminGroup =
+  "today" | "stock" | "catalog" | "showcase" | "customers" | "reports" | "settings";
 
 export const ADMIN_GROUPS: { key: AdminGroup; title: string }[] = [
-  { key: "sales", title: "Продажи" },
+  { key: "today", title: "Сегодня" },
   { key: "stock", title: "Склад" },
   { key: "catalog", title: "Каталог" },
-  { key: "marketing", title: "Маркетинг" },
+  { key: "showcase", title: "Витрина" },
+  { key: "customers", title: "Покупатели" },
   { key: "reports", title: "Отчёты" },
-  { key: "shop", title: "Магазин" },
+  { key: "settings", title: "Настройки" },
 ];
 
-/** The sections a role sees, grouped as on the admin home. */
+/** The sections a role sees, grouped and ordered as on the admin home. */
 export function groupedSections(
   role: UserRole | null | undefined,
 ): { key: AdminGroup; title: string; sections: AdminSection[] }[] {
@@ -84,6 +89,7 @@ export function groupedSections(
   })).filter((g) => g.sections.length > 0);
 }
 
+/** In the order of the groups, and within each as the website's menu lists them. */
 export const ADMIN_SECTIONS: AdminSection[] = [
   {
     href: "/admin/overview",
@@ -91,31 +97,23 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     hint: "Выручка, заказы, склад",
     icon: "stats-chart-outline",
     area: null,
-    group: "reports",
-  },
-  {
-    href: "/admin/analytics",
-    title: "Аналитика",
-    hint: "Что смотрят, ищут и не находят",
-    icon: "analytics-outline",
-    area: null,
-    group: "reports",
+    group: "today",
   },
   {
     href: "/admin/pos",
-    title: "Продажа в магазине",
-    hint: "Касса со сканером",
+    title: "Касса",
+    hint: "Продажа в магазине со сканером",
     icon: "cart-outline",
     area: "till",
-    group: "sales",
+    group: "today",
   },
   {
     href: "/admin/orders",
-    title: "Заказы и продажи",
+    title: "Заказы",
     hint: "Статусы, сборка, возвраты",
     icon: "receipt-outline",
     area: "orders",
-    group: "sales",
+    group: "today",
   },
   {
     href: "/admin/receipts",
@@ -127,8 +125,8 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   },
   {
     href: "/admin/counts",
-    title: "Инвентаризация",
-    hint: "Пересчёт остатков",
+    title: "Пересчёт",
+    hint: "Остатки по факту",
     icon: "clipboard-outline",
     area: "stock",
     group: "stock",
@@ -143,35 +141,11 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   },
   {
     href: "/admin/categories",
-    title: "Категории",
-    hint: "Разделы и плитки на главной",
+    title: "Разделы",
+    hint: "Дерево каталога и плитки",
     icon: "grid-outline",
     area: null,
     group: "catalog",
-  },
-  {
-    href: "/admin/promotions",
-    title: "Акции",
-    hint: "Баннеры и скидки",
-    icon: "megaphone-outline",
-    area: null,
-    group: "marketing",
-  },
-  {
-    href: "/admin/home",
-    title: "Главная страница",
-    hint: "Порядок блоков и заголовки",
-    icon: "home-outline",
-    area: null,
-    group: "marketing",
-  },
-  {
-    href: "/admin/creatives",
-    title: "Баннеры и сторис",
-    hint: "Картинки по шаблону",
-    icon: "image-outline",
-    area: null,
-    group: "marketing",
   },
   {
     href: "/admin/brands",
@@ -182,35 +156,59 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     group: "catalog",
   },
   {
-    href: "/admin/users",
-    title: "Пользователи",
-    hint: "Роли, заявки на опт",
-    icon: "people-outline",
-    area: null,
-    group: "shop",
-  },
-  {
-    href: "/admin/import",
-    title: "Импорт Excel",
-    hint: "Каталог из файла",
-    icon: "document-text-outline",
-    area: null,
-    group: "catalog",
-  },
-  {
     href: "/admin/suppliers",
     title: "Поставщики",
     hint: "Прайсы и себестоимость",
     icon: "business-outline",
     area: null,
-    group: "stock",
+    group: "catalog",
+  },
+  {
+    href: "/admin/import",
+    title: "Импорт",
+    hint: "Каталог из Excel",
+    icon: "document-text-outline",
+    area: null,
+    group: "catalog",
+  },
+  {
+    href: "/admin/home",
+    title: "Главная страница",
+    hint: "Порядок блоков и заголовки",
+    icon: "home-outline",
+    area: null,
+    group: "showcase",
+  },
+  {
+    href: "/admin/promotions",
+    title: "Акции",
+    hint: "Баннеры, скидки, сторис",
+    icon: "megaphone-outline",
+    area: null,
+    group: "showcase",
+  },
+  {
+    href: "/admin/users",
+    title: "Пользователи",
+    hint: "Роли, заявки на опт",
+    icon: "people-outline",
+    area: null,
+    group: "customers",
+  },
+  {
+    href: "/admin/analytics",
+    title: "Аналитика",
+    hint: "Что смотрят, ищут и не находят",
+    icon: "analytics-outline",
+    area: null,
+    group: "reports",
   },
   {
     href: "/admin/settings",
     title: "Настройки",
-    hint: "Пороги, курс, Telegram",
+    hint: "Распивы, курс, Telegram",
     icon: "settings-outline",
     area: null,
-    group: "shop",
+    group: "settings",
   },
 ];

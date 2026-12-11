@@ -3,13 +3,13 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useMemo, useState } from "react";
 import { FlatList, Pressable, RefreshControl, StyleSheet, Switch, View } from "react-native";
 import { Sheet } from "@/components/catalog";
-import { AdminScreen, Pill, SearchBox } from "@/components/admin/kit";
+import { AdminScreen, ChipPicker, Pill, SearchBox } from "@/components/admin/kit";
 import { CameraScanner, normalizeScan, type ScanResult } from "@/components/admin/scan";
 import { ProductImage } from "@/components/product";
 import { Button, Chip, EmptyState, ErrorState, Loader, Muted, Notice, Txt } from "@/components/ui";
 import type { AdminCategory, AdminProduct } from "@/lib/admin-types";
 import { errorText } from "@/lib/api";
-import { fullName } from "@/lib/categories";
+import { fullName, sectionChoices } from "@/lib/categories";
 import { XLSX, saveAndShare } from "@/lib/files";
 import { emptyDecantsNote, isEmptyDecant, tenge, volumeLabel } from "@/lib/format";
 import { useApi, usePages } from "@/lib/queries";
@@ -29,7 +29,6 @@ interface Filters {
   stock_state: "" | "few" | "out" | "minus";
   no_cost: boolean;
   no_variants: boolean;
-  backordered: boolean;
   is_new: boolean;
   no_photo: boolean;
   no_barcode: boolean;
@@ -43,17 +42,15 @@ const EMPTY: Filters = {
   stock_state: "",
   no_cost: false,
   no_variants: false,
-  backordered: false,
   is_new: false,
   no_photo: false,
   no_barcode: false,
 };
 
 const TOGGLES: {
-  key: "no_variants" | "backordered" | "is_new" | "no_photo" | "no_barcode" | "no_cost";
+  key: "no_variants" | "is_new" | "no_photo" | "no_barcode" | "no_cost";
   label: string;
 }[] = [
-  { key: "backordered", label: "Нужно заказать у поставщика" },
   { key: "no_cost", label: "В наличии без себестоимости" },
   { key: "no_variants", label: "Без цен / объёмов" },
   { key: "is_new", label: "Выбор Kyko" },
@@ -89,10 +86,12 @@ function Products() {
   }
   const [filters, setFilters] = useState<Filters>({
     ...EMPTY,
-    backordered: params.backordered === "true",
     no_variants: params.no_variants === "true",
     no_cost: params.no_cost === "true",
-    stock_state: (["few", "out", "minus"] as const).find((v) => v === params.stock_state) ?? "",
+    // «Нужно заказать» is the «minus» of the stock filter; older links say backordered=true.
+    stock_state:
+      (["few", "out", "minus"] as const).find((v) => v === params.stock_state) ??
+      (params.backordered === "true" ? "minus" : ""),
     category_id: params.category_id ?? "",
   });
   const [open, setOpen] = useState(false);
@@ -110,7 +109,6 @@ function Products() {
       stock_state: filters.stock_state,
       no_cost: filters.no_cost,
       no_variants: filters.no_variants,
-      backordered: filters.backordered,
       is_new: filters.is_new,
       no_photo: filters.no_photo,
       no_barcode: filters.no_barcode,
@@ -385,7 +383,7 @@ function FiltersSheet({
             {(
               [
                 ["", "На сайте и скрытые"],
-                ["true", "Опубликованные"],
+                ["true", "На сайте"],
                 ["false", "Скрытые"],
               ] as const
             ).map(([v, l]) => (
@@ -406,7 +404,7 @@ function FiltersSheet({
                 ["", "Любой"],
                 ["few", "Мало (1–5 шт.)"],
                 ["out", "Нет в наличии"],
-                ["minus", "В минусе (под заказ)"],
+                ["minus", "Нужно заказать (в минусе)"],
               ] as const
             ).map(([v, l]) => (
               <Chip
@@ -453,46 +451,30 @@ function FiltersSheet({
         {!!tree?.length && (
           <View style={{ gap: 8 }}>
             <Txt style={styles.group}>Раздел</Txt>
-            <View style={styles.chips}>
-              <Chip
-                label="Все"
-                active={!draft.category_id}
-                onPress={() => setDraft({ ...draft, category_id: "" })}
-              />
-              {tree.map((c) => (
-                <Chip
-                  key={c.id}
-                  label={fullName(tree, c.id)}
-                  active={draft.category_id === String(c.id)}
-                  onPress={() => setDraft({ ...draft, category_id: String(c.id) })}
-                />
-              ))}
-              <Chip
-                label="Без раздела"
-                active={draft.category_id === "0"}
-                onPress={() => setDraft({ ...draft, category_id: "0" })}
-              />
-            </View>
+            {/* Only the sections with products, with their counts, as on the website. */}
+            <ChipPicker
+              value={draft.category_id || null}
+              allowNone="Все"
+              options={[
+                ...sectionChoices(tree, {
+                  selected: Number(draft.category_id) || null,
+                }).options.map((c) => ({ value: String(c.id), label: c.label })),
+                { value: "0", label: "Без раздела" },
+              ]}
+              onChange={(v) => setDraft({ ...draft, category_id: v ?? "" })}
+            />
           </View>
         )}
         {!!brands?.length && (
           <View style={{ gap: 8 }}>
             <Txt style={styles.group}>Бренд</Txt>
-            <View style={styles.chips}>
-              <Chip
-                label="Все"
-                active={!draft.brand_id}
-                onPress={() => setDraft({ ...draft, brand_id: "" })}
-              />
-              {brands.map((b) => (
-                <Chip
-                  key={b.id}
-                  label={b.name}
-                  active={draft.brand_id === String(b.id)}
-                  onPress={() => setDraft({ ...draft, brand_id: String(b.id) })}
-                />
-              ))}
-            </View>
+            {/* Hundreds of brands: a search, then the first matches, not a wall of chips. */}
+            <ChipPicker
+              value={draft.brand_id || null}
+              allowNone="Все"
+              options={brands.map((b) => ({ value: String(b.id), label: b.name }))}
+              onChange={(v) => setDraft({ ...draft, brand_id: v ?? "" })}
+            />
           </View>
         )}
       </View>

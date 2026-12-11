@@ -49,7 +49,7 @@ function marginText(total: number, cost: number): string {
 
 export default function PosScreen() {
   return (
-    <AdminScreen title="Продажа в магазине" area="till">
+    <AdminScreen title="Касса" area="till">
       <Pos />
     </AdminScreen>
   );
@@ -268,7 +268,7 @@ function Pos() {
           <ScanField
             onScan={findAndAdd}
             placeholder="Штрихкод или название"
-            cameraTitle="Продажа в магазине"
+            cameraTitle="Касса"
             camera={camera}
           />
           {results.map((r) => (

@@ -663,3 +663,15 @@ export interface CardSuggestion {
 
 /** «Главная страница»: a row of GET /api/admin/home-blocks (lib/home-model.ts edits them). */
 export type { HomeAudience, HomeBlockRow } from "./home-model";
+
+export interface NameCount {
+  name: string;
+  count: number;
+}
+
+/** GET /admin/products/field-values: what the product form suggests, most common first. */
+export interface FieldValues {
+  /** Olfactory groups («Группа ароматов», `product.category`). */
+  groups: NameCount[];
+  longevity: NameCount[];
+}

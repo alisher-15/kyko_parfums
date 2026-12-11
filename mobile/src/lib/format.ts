@@ -203,7 +203,7 @@ export const STOCK_REASON_LABELS: Record<StockReason, string> = {
   order_edit: "Изменение заказа",
   return: "Возврат покупателя",
   receipt: "Приёмка",
-  inventory: "Инвентаризация",
+  inventory: "Пересчёт",
 };
 
 /** "12.11.2026" for a calendar date "2026-11-12". */

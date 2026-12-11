@@ -24,7 +24,7 @@ import { colors, fonts, radius } from "@/theme";
 export default function CountScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   return (
-    <AdminScreen title={`Инвентаризация № ${id}`} area="stock">
+    <AdminScreen title={`Пересчёт № ${id}`} area="stock">
       <CountView id={Number(id)} />
     </AdminScreen>
   );
@@ -126,7 +126,7 @@ function CountView({ id }: { id: number }) {
   const post = async () => {
     if (
       !(await confirm(
-        "Провести инвентаризацию?",
+        "Провести пересчёт?",
         `Остатки ${count.items.length} поз. станут равны посчитанному.`,
         "Провести",
       ))
@@ -151,12 +151,12 @@ function CountView({ id }: { id: number }) {
     }
     await run(
       () => api<StockCount>(`${base}/post`, { method: "POST" }),
-      "Инвентаризация проведена, остатки исправлены",
+      "Пересчёт проведён, остатки исправлены",
     );
     void queryClient.invalidateQueries({ queryKey: ["/admin/stats"] });
   };
   const remove = async () => {
-    if (!(await confirm("Удалить эту инвентаризацию?", "Посчитанное пропадёт.", "Удалить"))) return;
+    if (!(await confirm("Удалить этот пересчёт?", "Посчитанное пропадёт.", "Удалить"))) return;
     await run(async () => {
       await api(base, { method: "DELETE" });
       void queryClient.invalidateQueries({ queryKey: ["/admin/counts"] });
@@ -181,7 +181,7 @@ function CountView({ id }: { id: number }) {
         <NoteField key={`${count.id}-${draft}`} count={count} onSaved={apply} />
         {draft && (
           <Block title="Сканер">
-            <ScanField onScan={scan} cameraTitle={`Инвентаризация № ${count.id}`} camera={camera} />
+            <ScanField onScan={scan} cameraTitle={`Пересчёт № ${count.id}`} camera={camera} />
             <Muted style={{ fontSize: 12 }}>
               Один скан — одна штука. Несколько одинаковых — впишите количество в строке.
             </Muted>
@@ -262,7 +262,7 @@ function CountView({ id }: { id: number }) {
             </Muted>
             <Button
               testID="count-post"
-              title="Провести инвентаризацию"
+              title="Провести пересчёт"
               disabled={busy || count.items.length === 0}
               onPress={() => void post()}
             />

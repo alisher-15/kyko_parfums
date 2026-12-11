@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { router } from "expo-router";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import { Stack, router } from "expo-router";
 import { useState } from "react";
 import {
   KeyboardAvoidingView,
@@ -10,15 +11,24 @@ import {
   View,
 } from "react-native";
 import { ImageUpload } from "@/components/admin/image-upload";
-import { AdminScreen, ChipPicker, confirm } from "@/components/admin/kit";
+import { AdminScreen, ChipPicker, Toggle, confirm } from "@/components/admin/kit";
+import { Sheet } from "@/components/catalog";
 import { ProductImage } from "@/components/product";
-import { Button, ErrorState, Field, Loader, Muted, Notice, Txt } from "@/components/ui";
+import { Button, ErrorState, Field, IconButton, Loader, Muted, Notice, Txt } from "@/components/ui";
 import type { AdminCategory } from "@/lib/admin-types";
 import { api, errorText } from "@/lib/api";
-import { KIND_LABELS, MAX_DEPTH, childrenOf, pathOf } from "@/lib/categories";
+import {
+  KIND_LABELS,
+  MAX_DEPTH,
+  childrenOf,
+  pathOf,
+  sectionChoices,
+  subtreeIds,
+} from "@/lib/categories";
 import { plural } from "@/lib/format";
 import { useApi } from "@/lib/queries";
 import type { CategoryKind } from "@/lib/types";
+import type { IconName } from "@/components/ui";
 import { colors, fonts, radius } from "@/theme";
 
 const KINDS = Object.keys(KIND_LABELS) as CategoryKind[];
@@ -32,7 +42,7 @@ type Run = (fn: () => Promise<unknown>) => Promise<boolean>;
  */
 export default function CategoriesAdminScreen() {
   return (
-    <AdminScreen title="Категории" area={null}>
+    <AdminScreen title="Разделы" area={null}>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -49,6 +59,17 @@ function Categories() {
   const [name, setName] = useState("");
   const [kind, setKind] = useState<CategoryKind>("cosmetics");
   const [msg, setMsg] = useState<string | null>(null);
+  // «Новый раздел» opens from the header's «+»; the sections are folded until tapped.
+  const [adding, setAdding] = useState(false);
+  const [hideEmpty, setHideEmpty] = useState(false);
+  const [open, setOpen] = useState<Set<number>>(() => new Set());
+  const toggle = (id: number) =>
+    setOpen((was) => {
+      const next = new Set(was);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
 
   // The shop's tiles and the products' sections change with the tree.
   const run: Run = async (fn) => {
@@ -72,58 +93,112 @@ function Categories() {
   if (!tree.data) return <Loader />;
   const all = tree.data;
 
+  const sections = childrenOf(all, null).filter((c) => !hideEmpty || c.product_count > 0);
+
   return (
     <ScrollView
       contentContainerStyle={{ padding: 16, gap: 12, paddingBottom: 40 }}
       keyboardShouldPersistTaps="handled"
     >
+      <Stack.Screen
+        options={{
+          headerRight: () => (
+            <IconButton
+              name={adding ? "close" : "add"}
+              label={adding ? "Закрыть форму раздела" : "Новый раздел"}
+              testID="category-add"
+              onPress={() => setAdding(!adding)}
+            />
+          ),
+        }}
+      />
+      {adding && (
+        <View style={styles.card}>
+          <Field
+            label="Новый раздел"
+            value={name}
+            onChangeText={setName}
+            placeholder="Например, Для мужчин"
+            testID="category-new-name"
+            autoFocus
+          />
+          <ChipPicker
+            label="Тип"
+            value={kind}
+            options={KINDS.map((k) => ({ value: k, label: KIND_LABELS[k] }))}
+            onChange={(k) => k && setKind(k)}
+          />
+          <Button
+            title="Добавить раздел"
+            disabled={!name.trim()}
+            onPress={() =>
+              void run(() => api("/admin/categories", { body: { name: name.trim(), kind } })).then(
+                (ok) => {
+                  if (!ok) return;
+                  setName("");
+                  setAdding(false);
+                },
+              )
+            }
+          />
+        </View>
+      )}
       <Muted style={{ fontSize: 13, lineHeight: 18 }}>
         Разделы — плитки вверху главной (как в Kaspi) в этом порядке, группы — подборки на странице
-        раздела. Раздел без товаров не показывается. Картинка плитки — квадратная, предмет на белом
-        фоне; без неё берётся фото одного из товаров. У парфюмерии есть концентрация, ноты и
-        олфактивная группа, у косметики нет. Не больше трёх уровней: Макияж → Губы → Помада.
+        раздела. Раздел без товаров не показывается. Действия с разделом — под «…». Не больше трёх
+        уровней: Макияж → Губы → Помада.
       </Muted>
-      <View style={styles.card}>
-        <Field
-          label="Новый раздел"
-          value={name}
-          onChangeText={setName}
-          placeholder="Например, Для мужчин"
-          testID="category-new-name"
-        />
-        <ChipPicker
-          label="Тип"
-          value={kind}
-          options={KINDS.map((k) => ({ value: k, label: KIND_LABELS[k] }))}
-          onChange={(k) => k && setKind(k)}
-        />
-        <Button
-          title="Добавить раздел"
-          disabled={!name.trim()}
-          onPress={() =>
-            void run(() => api("/admin/categories", { body: { name: name.trim(), kind } })).then(
-              (ok) => ok && setName(""),
-            )
-          }
-        />
-      </View>
+      <Toggle
+        label="Скрыть пустые"
+        hint="Только разделы и группы, где есть товары"
+        value={hideEmpty}
+        onChange={setHideEmpty}
+      />
       {msg && <Notice tone="error">{msg}</Notice>}
-      {childrenOf(all, null).map((section) => (
+      {sections.map((section) => (
         <View key={section.id} style={styles.card}>
-          <Node node={section} all={all} run={run} />
+          <Node
+            node={section}
+            all={all}
+            run={run}
+            hideEmpty={hideEmpty}
+            open={open.has(section.id)}
+            onToggle={() => toggle(section.id)}
+            onOpen={() => setOpen((was) => new Set(was).add(section.id))}
+          />
         </View>
       ))}
     </ScrollView>
   );
 }
 
-function Node({ node, all, run }: { node: AdminCategory; all: AdminCategory[]; run: Run }) {
-  const [mode, setMode] = useState<"view" | "edit" | "add">("view");
+function Node({
+  node,
+  all,
+  run,
+  hideEmpty,
+  open,
+  onToggle,
+  onOpen,
+}: {
+  node: AdminCategory;
+  all: AdminCategory[];
+  run: Run;
+  hideEmpty: boolean;
+  /** A section's groups are shown; groups below a section are always open. */
+  open: boolean;
+  onToggle: () => void;
+  onOpen: () => void;
+}) {
+  const [mode, setMode] = useState<"view" | "edit" | "add" | "move">("view");
+  const [menu, setMenu] = useState(false);
   const depth = pathOf(all, node.id).length;
-  const children = childrenOf(all, node.id);
+  const allChildren = childrenOf(all, node.id);
+  const children = allChildren.filter((c) => !hideEmpty || c.product_count > 0);
   const siblings = childrenOf(all, node.parent_id);
   const index = siblings.findIndex((c) => c.id === node.id);
-  const empty = children.length === 0 && node.product_count === 0;
+  const empty = allChildren.length === 0 && node.product_count === 0;
+  const shown = depth > 1 || open;
 
   const move = (direction: "up" | "down") =>
     run(() => api(`/admin/categories/${node.id}/move`, { body: {}, query: { direction } }));
@@ -131,10 +206,62 @@ function Node({ node, all, run }: { node: AdminCategory; all: AdminCategory[]; r
     if (!(await confirm("Удалить?", `«${node.name}»`, "Удалить"))) return;
     await run(() => api(`/admin/categories/${node.id}`, { method: "DELETE" }));
   };
+  const actions: { label: string; icon: IconName; onPress: () => void; danger?: boolean }[] = [
+    ...(index > 0
+      ? [{ label: "Выше", icon: "arrow-up" as const, onPress: () => void move("up") }]
+      : []),
+    ...(index < siblings.length - 1
+      ? [{ label: "Ниже", icon: "arrow-down" as const, onPress: () => void move("down") }]
+      : []),
+    ...(depth < MAX_DEPTH
+      ? [
+          {
+            label: depth === 1 ? "Добавить группу" : "Добавить вид",
+            icon: "add" as const,
+            onPress: () => setMode("add"),
+          },
+        ]
+      : []),
+    { label: "Изменить", icon: "create-outline", onPress: () => setMode("edit") },
+    ...(node.product_count > 0
+      ? [
+          {
+            label: "Перенести все товары в…",
+            icon: "swap-horizontal" as const,
+            onPress: () => setMode("move"),
+          },
+        ]
+      : []),
+    {
+      label: empty ? "Удалить" : "Удалить (сначала перенесите товары и группы)",
+      icon: "trash-outline",
+      danger: true,
+      onPress: () => {
+        // The question waits for the sheet to close: iOS shows no alert over a closing modal.
+        if (empty) setTimeout(() => void remove(), 400);
+      },
+    },
+  ];
 
   return (
     <View style={{ gap: 6, marginLeft: depth > 1 ? 14 : 0 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+        {depth === 1 && (
+          <Pressable
+            onPress={onToggle}
+            disabled={allChildren.length === 0}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={`${node.name}: ${open ? "свернуть" : "развернуть"} группы`}
+            accessibilityState={{ expanded: open, disabled: allChildren.length === 0 }}
+          >
+            <Ionicons
+              name={open ? "chevron-down" : "chevron-forward"}
+              size={18}
+              color={allChildren.length ? colors.ink : colors.line}
+            />
+          </Pressable>
+        )}
         {depth === 1 && (
           <ProductImage uri={node.image_url} seed={node.id} style={styles.thumb} iconSize={16} />
         )}
@@ -157,56 +284,133 @@ function Node({ node, all, run }: { node: AdminCategory; all: AdminCategory[]; r
             <Muted style={{ fontSize: 12 }}>
               {depth === 1 ? `${KIND_LABELS[node.kind]} · ` : ""}
               {node.product_count} {plural(node.product_count, "товар", "товара", "товаров")}
+              {depth === 1 && !open && allChildren.length > 0
+                ? ` · ${allChildren.length} ${plural(allChildren.length, "группа", "группы", "групп")}`
+                : ""}
             </Muted>
           </Pressable>
         </View>
-      </View>
-      <View style={styles.actions}>
-        <Button
-          small
-          kind="outline"
-          title="↑"
-          accessibilityLabel={`${node.name}: выше`}
-          disabled={index <= 0}
-          onPress={() => void move("up")}
-        />
-        <Button
-          small
-          kind="outline"
-          title="↓"
-          accessibilityLabel={`${node.name}: ниже`}
-          disabled={index === siblings.length - 1}
-          onPress={() => void move("down")}
-        />
-        {depth < MAX_DEPTH && (
-          <Button
-            small
-            kind="outline"
-            title={depth === 1 ? "+ Группа" : "+ Вид"}
-            onPress={() => setMode(mode === "add" ? "view" : "add")}
-          />
-        )}
-        <Button
-          small
-          kind="outline"
-          title="Изменить"
-          onPress={() => setMode(mode === "edit" ? "view" : "edit")}
-        />
-        <Button
-          small
-          kind="danger"
-          title="Удалить"
-          disabled={!empty}
-          onPress={() => void remove()}
+        <IconButton
+          name="ellipsis-horizontal"
+          label={`${node.name}: действия`}
+          onPress={() => setMenu(true)}
         />
       </View>
-      {mode === "add" && <AddChild parent={node} run={run} onDone={() => setMode("view")} />}
+      <Sheet visible={menu} title={node.name} onClose={() => setMenu(false)}>
+        <View style={{ gap: 4 }}>
+          {actions.map((a) => (
+            <Pressable
+              key={a.label}
+              accessibilityRole="button"
+              disabled={a.danger && !empty}
+              onPress={() => {
+                setMenu(false);
+                a.onPress();
+              }}
+              style={({ pressed }) => [
+                styles.menuRow,
+                pressed && { backgroundColor: colors.goldSoft },
+              ]}
+            >
+              <Ionicons
+                name={a.icon}
+                size={20}
+                color={a.danger ? (empty ? colors.danger : colors.line) : colors.ink}
+              />
+              <Txt
+                style={{
+                  flex: 1,
+                  color: a.danger ? (empty ? colors.danger : colors.muted) : colors.ink,
+                }}
+              >
+                {a.label}
+              </Txt>
+            </Pressable>
+          ))}
+        </View>
+      </Sheet>
+      {mode === "add" && (
+        <AddChild
+          parent={node}
+          run={run}
+          onDone={(added) => {
+            setMode("view");
+            // The new group is shown: its section opens.
+            if (added) onOpen();
+          }}
+        />
+      )}
       {mode === "edit" && (
         <EditNode node={node} all={all} run={run} onDone={() => setMode("view")} />
       )}
-      {children.map((c) => (
-        <Node key={c.id} node={c} all={all} run={run} />
-      ))}
+      {mode === "move" && (
+        <MoveProducts node={node} all={all} run={run} onDone={() => setMode("view")} />
+      )}
+      {shown &&
+        children.map((c) => (
+          <Node
+            key={c.id}
+            node={c}
+            all={all}
+            run={run}
+            hideEmpty={hideEmpty}
+            open
+            onToggle={onToggle}
+            onOpen={onOpen}
+          />
+        ))}
+    </View>
+  );
+}
+
+/**
+ * «Перенести все товары в…»: the products of this node and of all its groups go to another node,
+ * so the section can be emptied and deleted. Not into itself or its own groups.
+ */
+function MoveProducts({
+  node,
+  all,
+  run,
+  onDone,
+}: {
+  node: AdminCategory;
+  all: AdminCategory[];
+  run: Run;
+  onDone: () => void;
+}) {
+  const [target, setTarget] = useState<number | null>(null);
+  const inside = subtreeIds(all, node.id);
+  const targets = sectionChoices(all, { showAll: true }).options.filter((c) => !inside.has(c.id));
+  const count = node.product_count;
+  const what = `${count} ${plural(count, "товар", "товара", "товаров")}`;
+  const go = async () => {
+    const to = targets.find((c) => c.id === target);
+    if (!to) return;
+    if (
+      !(await confirm(
+        "Перенести товары?",
+        `${what} из «${node.name}» в «${to.label}»`,
+        "Перенести",
+      ))
+    )
+      return;
+    const ok = await run(() =>
+      api(`/admin/categories/${node.id}/move-products`, { body: { target_id: to.id } }),
+    );
+    if (ok) onDone();
+  };
+  return (
+    <View style={styles.form}>
+      <ChipPicker
+        label={`Перенести ${what}${childrenOf(all, node.id).length ? " (с группами)" : ""} в`}
+        value={target}
+        options={targets.map((c) => ({ value: c.id, label: c.label }))}
+        onChange={setTarget}
+      />
+      <View style={styles.actions}>
+        <Button small title="Перенести" disabled={target === null} onPress={() => void go()} />
+        <Button small kind="outline" title="Отмена" onPress={onDone} />
+      </View>
     </View>
   );
 }
@@ -218,7 +422,7 @@ function AddChild({
 }: {
   parent: AdminCategory;
   run: Run;
-  onDone: () => void;
+  onDone: (added: boolean) => void;
 }) {
   const [name, setName] = useState("");
   return (
@@ -237,10 +441,10 @@ function AddChild({
           onPress={() =>
             void run(() =>
               api("/admin/categories", { body: { name: name.trim(), parent_id: parent.id } }),
-            ).then((ok) => ok && onDone())
+            ).then((ok) => ok && onDone(true))
           }
         />
-        <Button small kind="outline" title="Отмена" onPress={onDone} />
+        <Button small kind="outline" title="Отмена" onPress={() => onDone(false)} />
       </View>
     </View>
   );
@@ -331,6 +535,14 @@ const styles = StyleSheet.create({
   },
   thumb: { width: 44, height: 44, borderRadius: radius.sm, overflow: "hidden" },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  menuRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 8,
+    borderRadius: radius.sm,
+  },
   form: {
     gap: 10,
     borderWidth: 1,

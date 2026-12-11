@@ -21,7 +21,8 @@ import {
   VariantRow,
   confirm,
 } from "@/components/admin/kit";
-import { ScanButton, ScanField, useScanCamera, type ScanResult } from "@/components/admin/scan";
+import { ScanField, useScanCamera, type ScanResult } from "@/components/admin/scan";
+import { useTabBarInset } from "@/components/tab-stack";
 import { ProductImage, QuantityStepper } from "@/components/product";
 import { Button, Chip, Field, Muted, Notice, Txt } from "@/components/ui";
 import type { AdminOrder, AdminUser, StoreQuote, VariantSearchItem } from "@/lib/admin-types";
@@ -65,6 +66,7 @@ export default function PosScreen() {
 }
 
 function Pos() {
+  const tabInset = useTabBarInset();
   const queryClient = useQueryClient();
   const camera = useScanCamera();
   const owner = useAuth().user?.role === "admin";
@@ -519,12 +521,7 @@ function Pos() {
           {!!quote?.discount_total && (
             <KV label="Скидка" value={`−${tenge(quote.discount_total)}`} color={colors.ok} />
           )}
-          <View style={styles.total}>
-            <Txt style={styles.totalText}>К оплате</Txt>
-            <Txt style={styles.totalText} testID="pos-total">
-              {tenge(quote?.total ?? 0)}
-            </Txt>
-          </View>
+          <KV label="К оплате" value={tenge(quote?.total ?? 0)} strong />
           {showCost && costed.length > 0 && (
             <Muted style={{ fontSize: 12, textAlign: "right" }}>
               Себестоимость {tenge(costedCost)} · {marginText(costedTotal, costedCost)}
@@ -534,25 +531,50 @@ function Pos() {
           {quote && quote.errors.length > 0 && lines.length > 0 && (
             <Notice tone="error">{quote.errors.join("\n")}</Notice>
           )}
-          {error && <Notice tone="error">{error}</Notice>}
           {quoteError && <Notice tone="error">Не удалось посчитать чек: {quoteError}</Notice>}
-          <Button
-            testID="pos-submit"
-            title={
-              busy
-                ? "Проводим…"
-                : `Провести продажу${quote?.total ? ` · ${tenge(quote.total)}` : ""}`
-            }
-            loading={busy}
-            disabled={!fresh || !quote?.can_submit || lines.length === 0}
-            onPress={() => void submit()}
-          />
           <Muted style={{ fontSize: 12, textAlign: "center" }}>
             Остатки спишутся сразу. Фискальный чек пробейте на кассе.
           </Muted>
         </Block>
       </ScrollView>
-      <ScanButton camera={camera} />
+      {/* Pinned at the bottom: the sum to pay and «Провести» stay in sight however long the
+          receipt, beside the camera. */}
+      <View style={[styles.dock, { paddingBottom: 10 + tabInset }]}>
+        {error && <Notice tone="error">{error}</Notice>}
+        {lines.length > 0 && !!quote?.errors.length && (
+          <Txt style={{ fontSize: 12, color: colors.danger }}>
+            В чеке есть ошибки, они выше над итогом
+          </Txt>
+        )}
+        <View style={styles.dockTotal}>
+          <Txt style={styles.dockLabel}>К оплате</Txt>
+          <Txt
+            style={[styles.totalText, !fresh && lines.length > 0 && { opacity: 0.5 }]}
+            testID="pos-total"
+          >
+            {tenge(quote?.total ?? 0)}
+          </Txt>
+        </View>
+        <View style={{ flexDirection: "row", gap: 10 }}>
+          <Button
+            testID="scan-camera"
+            kind="outline"
+            icon="scan-outline"
+            title="Скан"
+            accessibilityLabel="Сканировать камерой"
+            onPress={() => camera.setOpen(true)}
+            style={styles.dockButton}
+          />
+          <Button
+            testID="pos-submit"
+            title={busy ? "Проводим…" : "Провести продажу"}
+            loading={busy}
+            disabled={!fresh || !quote?.can_submit || lines.length === 0}
+            onPress={() => void submit()}
+            style={[styles.dockButton, { flex: 1 }]}
+          />
+        </View>
+      </View>
     </KeyboardAvoidingView>
   );
 }
@@ -642,14 +664,18 @@ const styles = StyleSheet.create({
   },
   label: { fontFamily: fonts.sansSemi, fontSize: 12, color: colors.muted },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  total: {
-    flexDirection: "row",
-    justifyContent: "space-between",
+  totalText: { fontFamily: fonts.sansBold, fontSize: 20 },
+  dock: {
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    gap: 8,
+    backgroundColor: colors.white,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.line,
-    paddingTop: 10,
   },
-  totalText: { fontFamily: fonts.sansBold, fontSize: 20 },
+  dockTotal: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between" },
+  dockLabel: { fontFamily: fonts.sansSemi, fontSize: 14, color: colors.muted },
+  dockButton: { minHeight: 56 },
   userRow: {
     borderWidth: 1,
     borderColor: colors.line,

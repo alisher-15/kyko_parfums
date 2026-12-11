@@ -57,6 +57,30 @@ export interface AdminSection {
   hint: string;
   icon: IconName;
   area: Area | null;
+  group: AdminGroup;
+}
+
+/** The admin home's groups, in this order (a group with nothing the role may open is not shown). */
+export type AdminGroup = "sales" | "stock" | "catalog" | "marketing" | "reports" | "shop";
+
+export const ADMIN_GROUPS: { key: AdminGroup; title: string }[] = [
+  { key: "sales", title: "Продажи" },
+  { key: "stock", title: "Склад" },
+  { key: "catalog", title: "Каталог" },
+  { key: "marketing", title: "Маркетинг" },
+  { key: "reports", title: "Отчёты" },
+  { key: "shop", title: "Магазин" },
+];
+
+/** The sections a role sees, grouped as on the admin home. */
+export function groupedSections(
+  role: UserRole | null | undefined,
+): { key: AdminGroup; title: string; sections: AdminSection[] }[] {
+  const mine = ADMIN_SECTIONS.filter((s) => may(role, s.area));
+  return ADMIN_GROUPS.map((g) => ({
+    ...g,
+    sections: mine.filter((s) => s.group === g.key),
+  })).filter((g) => g.sections.length > 0);
 }
 
 export const ADMIN_SECTIONS: AdminSection[] = [
@@ -66,6 +90,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     hint: "Выручка, заказы, склад",
     icon: "stats-chart-outline",
     area: null,
+    group: "reports",
   },
   {
     href: "/admin/analytics",
@@ -73,6 +98,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     hint: "Что смотрят, ищут и не находят",
     icon: "analytics-outline",
     area: null,
+    group: "reports",
   },
   {
     href: "/admin/pos",
@@ -80,6 +106,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     hint: "Касса со сканером",
     icon: "cart-outline",
     area: "till",
+    group: "sales",
   },
   {
     href: "/admin/orders",
@@ -87,6 +114,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     hint: "Статусы, сборка, возвраты",
     icon: "receipt-outline",
     area: "orders",
+    group: "sales",
   },
   {
     href: "/admin/receipts",
@@ -94,6 +122,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     hint: "Товар от поставщика",
     icon: "download-outline",
     area: "stock",
+    group: "stock",
   },
   {
     href: "/admin/counts",
@@ -101,6 +130,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     hint: "Пересчёт остатков",
     icon: "clipboard-outline",
     area: "stock",
+    group: "stock",
   },
   {
     href: "/admin/products",
@@ -108,6 +138,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     hint: "Цены, объёмы, фото",
     icon: "pricetag-outline",
     area: null,
+    group: "catalog",
   },
   {
     href: "/admin/categories",
@@ -115,6 +146,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     hint: "Разделы и плитки на главной",
     icon: "grid-outline",
     area: null,
+    group: "catalog",
   },
   {
     href: "/admin/promotions",
@@ -122,6 +154,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     hint: "Баннеры и скидки",
     icon: "megaphone-outline",
     area: null,
+    group: "marketing",
   },
   {
     href: "/admin/creatives",
@@ -129,6 +162,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     hint: "Картинки по шаблону",
     icon: "image-outline",
     area: null,
+    group: "marketing",
   },
   {
     href: "/admin/brands",
@@ -136,6 +170,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     hint: "Названия и логотипы",
     icon: "ribbon-outline",
     area: null,
+    group: "catalog",
   },
   {
     href: "/admin/users",
@@ -143,6 +178,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     hint: "Роли, заявки на опт",
     icon: "people-outline",
     area: null,
+    group: "shop",
   },
   {
     href: "/admin/import",
@@ -150,6 +186,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     hint: "Каталог из файла",
     icon: "document-text-outline",
     area: null,
+    group: "catalog",
   },
   {
     href: "/admin/suppliers",
@@ -157,6 +194,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     hint: "Прайсы и себестоимость",
     icon: "business-outline",
     area: null,
+    group: "stock",
   },
   {
     href: "/admin/settings",
@@ -164,5 +202,6 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     hint: "Пороги, курс, Telegram",
     icon: "settings-outline",
     area: null,
+    group: "shop",
   },
 ];

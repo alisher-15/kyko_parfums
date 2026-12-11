@@ -1,8 +1,16 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
-import { useEffect, useRef, useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from "react-native";
+import { useEffect, useRef, useState, type ComponentRef } from "react";
+import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  View,
+  type LayoutChangeEvent,
+} from "react-native";
 import { Consent, QuoteHints, TengeNote } from "@/components/shop";
+import { useTabBarInset } from "@/components/tab-stack";
 import {
   Button,
   Card,
@@ -26,6 +34,16 @@ import { rememberGuestOrder } from "@/lib/guest-orders";
 import type { Order } from "@/lib/types";
 import { colors, fonts } from "@/theme";
 
+// The fields that must be filled, in the order they stand on the screen.
+const REQUIRED = ["contact_name", "contact_phone", "delivery_city", "delivery_address"] as const;
+type Required = (typeof REQUIRED)[number];
+const REQUIRED_HINTS: Record<Required, string> = {
+  contact_name: "Укажите имя",
+  contact_phone: "Нужен номер полностью: +7 и 10 цифр",
+  delivery_city: "Укажите город",
+  delivery_address: "Укажите адрес",
+};
+
 type Form = {
   contact_name: string;
   contact_phone: string;
@@ -38,6 +56,9 @@ type Form = {
 // What was typed outlives the screen while the app runs: a session that ends sends the customer
 // to log in, and the form comes back as it was. Cleared once the order is placed.
 let draft: Partial<Form> = {};
+function clearDraft() {
+  draft = {};
+}
 // The server ended the session (a password change, expiry), not a logout: the login prompt says
 // that nothing was sent.
 let sessionEnded = false;
@@ -46,6 +67,7 @@ onSignedOut(() => {
 });
 
 export default function CheckoutScreen() {
+  const tabInset = useTabBarInset();
   const { user } = useAuth();
   const { items, clear, ready } = useCart();
   const quote = useQuote(items);
@@ -66,6 +88,11 @@ export default function CheckoutScreen() {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [consent, setConsent] = useState(false);
+  // A field's hint shows once the person has left it, or pressed «Подтвердить» with it empty.
+  const [left, setLeft] = useState<Set<Required>>(() => new Set());
+  const [tried, setTried] = useState(false);
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const fieldY = useRef<Partial<Record<Required | "contact_email" | "consent", number>>>({});
   // This checkout's key: pressing again after a lost answer returns the order already placed.
   const nonce = useRef<string | null>(null);
   useEffect(() => {
@@ -89,19 +116,49 @@ export default function CheckoutScreen() {
       draft = next;
       return next;
     });
-  const missing =
-    !form.contact_name.trim() ||
+  const empty: Record<Required, boolean> = {
+    contact_name: !form.contact_name.trim(),
     // The manager calls back on this number: the whole of it (+7 and ten digits), or the one
     // saved in the profile as it is.
-    !phoneOk(form.contact_phone, user?.phone) ||
-    !form.delivery_city.trim() ||
-    !form.delivery_address.trim();
+    contact_phone: !phoneOk(form.contact_phone, user?.phone),
+    delivery_city: !form.delivery_city.trim(),
+    delivery_address: !form.delivery_address.trim(),
+  };
+  const missing = REQUIRED.some((k) => empty[k]);
+  const flagged = (key: Required) => empty[key] && (tried || left.has(key));
+  /** The props that mark a required field: its hint once it needs one, and where it stands. */
+  const required = (key: Required) => ({
+    invalid: flagged(key),
+    hint: flagged(key) ? REQUIRED_HINTS[key] : undefined,
+    onBlur: () => setLeft((s) => (s.has(key) ? s : new Set(s).add(key))),
+  });
+  // Where each field stands in the form, to scroll to the first one that needs fixing.
+  const place = (key: Required | "contact_email" | "consent", e: LayoutChangeEvent) => {
+    fieldY.current[key] = e.nativeEvent.layout.y;
+  };
   // Checked here, so the person reads a Russian hint instead of the server's English one.
   const badEmail = !!form.contact_email.trim() && !isEmail(form.contact_email);
   const q = quote.data;
   // The sum couldn't be worked out (no connection, the shop restarting): say so and offer a retry,
   // or the button just stays grey with no reason given.
   const quoteFailed = !!quote.error && !q;
+
+  // The button stays live while the form is incomplete: a press marks what is missing and scrolls
+  // to the first such field, instead of a grey button with the reason far below.
+  const confirmOrder = () => {
+    if (missing || badEmail || !consent) {
+      setTried(true);
+      const first = missing
+        ? REQUIRED.find((k) => empty[k])
+        : badEmail
+          ? ("contact_email" as const)
+          : ("consent" as const);
+      const y = first ? fieldY.current[first] : undefined;
+      if (y !== undefined) scroll.current?.scrollTo({ y: Math.max(0, y - 12), animated: true });
+      return;
+    }
+    void submit();
+  };
 
   const submit = async () => {
     setError(null);
@@ -125,7 +182,7 @@ export default function CheckoutScreen() {
         },
       });
       clear();
-      draft = {};
+      clearDraft();
       void queryClient.invalidateQueries({ queryKey: ["/orders"] });
       router.dismissAll();
       if (order.guest_key) {
@@ -158,66 +215,91 @@ export default function CheckoutScreen() {
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
       <ScrollView
+        ref={scroll}
         contentContainerStyle={{ padding: 16, gap: 16 }}
         keyboardShouldPersistTaps="handled"
       >
         {!user && (
           <Notice tone={sessionEnded ? "warn" : undefined}>
-            {sessionEnded
-              ? "Вход истёк, заказ не отправлен. Можно оформить его без регистрации по розничным ценам или войти снова — данные формы сохранены."
-              : "Можно без регистрации — по розничным ценам. Войдите, чтобы заказ сохранился в кабинете, применились ваши цены и приходили уведомления о статусе."}
+            <View style={{ gap: 10 }}>
+              <Txt
+                style={{
+                  fontSize: 14,
+                  lineHeight: 20,
+                  // The colours of a plain Notice of this tone.
+                  color: sessionEnded ? "#78350f" : colors.muted,
+                }}
+              >
+                {sessionEnded
+                  ? "Вход истёк, заказ не отправлен. Можно оформить его без регистрации по розничным ценам или войти снова — данные формы сохранены."
+                  : "Можно без регистрации — по розничным ценам. Войдите, чтобы заказ сохранился в кабинете, применились ваши цены и приходили уведомления о статусе."}
+              </Txt>
+              <Button
+                kind="outline"
+                small
+                title="Войти"
+                onPress={() => router.push({ pathname: "/login", params: { next: "/checkout" } })}
+                style={{ alignSelf: "flex-start" }}
+              />
+            </View>
           </Notice>
         )}
-        {!user && (
-          <Button
-            kind="outline"
-            small
-            title="Войти"
-            onPress={() => router.push({ pathname: "/login", params: { next: "/checkout" } })}
-            style={{ alignSelf: "flex-start" }}
-          />
-        )}
         <Title style={styles.h2}>Контакты</Title>
-        <Field
-          label="Имя и фамилия"
-          value={form.contact_name}
-          onChangeText={set("contact_name")}
-          autoComplete="name"
-          textContentType="name"
-        />
-        <Field
-          label="Телефон"
-          value={form.contact_phone}
-          onChangeText={(t) => set("contact_phone")(formatPhone(t))}
-          keyboardType="phone-pad"
-          autoComplete="tel"
-          textContentType="telephoneNumber"
-          placeholder="+7 ___ ___ __ __"
-        />
-        <Field
-          label="Email (необязательно)"
-          value={form.contact_email}
-          onChangeText={set("contact_email")}
-          keyboardType="email-address"
-          autoCapitalize="none"
-          autoComplete="email"
-          hint={badEmail ? "Проверьте email: адрес написан с ошибкой" : undefined}
-        />
+        <View onLayout={(e) => place("contact_name", e)}>
+          <Field
+            label="Имя и фамилия"
+            value={form.contact_name}
+            onChangeText={set("contact_name")}
+            autoComplete="name"
+            textContentType="name"
+            {...required("contact_name")}
+          />
+        </View>
+        <View onLayout={(e) => place("contact_phone", e)}>
+          <Field
+            label="Телефон"
+            value={form.contact_phone}
+            onChangeText={(t) => set("contact_phone")(formatPhone(t))}
+            keyboardType="phone-pad"
+            autoComplete="tel"
+            textContentType="telephoneNumber"
+            placeholder="+7 ___ ___ __ __"
+            {...required("contact_phone")}
+          />
+        </View>
+        <View onLayout={(e) => place("contact_email", e)}>
+          <Field
+            label="Email (необязательно)"
+            value={form.contact_email}
+            onChangeText={set("contact_email")}
+            keyboardType="email-address"
+            autoCapitalize="none"
+            autoComplete="email"
+            invalid={badEmail}
+            hint={badEmail ? "Проверьте email: адрес написан с ошибкой" : undefined}
+          />
+        </View>
 
         <Title style={[styles.h2, { marginTop: 8 }]}>Доставка</Title>
-        <Field
-          label="Город"
-          value={form.delivery_city}
-          onChangeText={set("delivery_city")}
-          placeholder="Например, Алматы"
-        />
-        <Field
-          label="Адрес"
-          value={form.delivery_address}
-          onChangeText={set("delivery_address")}
-          placeholder="Улица, дом, квартира / офис"
-          autoComplete="street-address"
-        />
+        <View onLayout={(e) => place("delivery_city", e)}>
+          <Field
+            label="Город"
+            value={form.delivery_city}
+            onChangeText={set("delivery_city")}
+            placeholder="Например, Алматы"
+            {...required("delivery_city")}
+          />
+        </View>
+        <View onLayout={(e) => place("delivery_address", e)}>
+          <Field
+            label="Адрес"
+            value={form.delivery_address}
+            onChangeText={set("delivery_address")}
+            placeholder="Улица, дом, квартира / офис"
+            autoComplete="street-address"
+            {...required("delivery_address")}
+          />
+        </View>
         <Field
           label="Комментарий к заказу"
           value={form.comment}
@@ -260,8 +342,12 @@ export default function CheckoutScreen() {
           <TengeNote total={q?.total} />
         </Card>
 
-        <Consent offer checked={consent} onChange={setConsent} />
-        {error && <Notice tone="error">{error}</Notice>}
+        <View onLayout={(e) => place("consent", e)} style={{ gap: 6 }}>
+          <Consent offer checked={consent} onChange={setConsent} />
+          {tried && !consent && (
+            <Txt style={{ fontSize: 12, color: colors.danger }}>Отметьте согласие</Txt>
+          )}
+        </View>
         {quoteFailed && (
           <Notice tone="error">Не удалось посчитать сумму заказа: {errorText(quote.error)}</Notice>
         )}
@@ -279,23 +365,30 @@ export default function CheckoutScreen() {
         {q && !q.can_checkout && (
           <Notice tone="error">В корзине есть недоступные позиции — исправьте корзину.</Notice>
         )}
+      </ScrollView>
+
+      {/* Pinned under the form, so the order can be confirmed without scrolling to the end. */}
+      <View style={[styles.bar, { marginBottom: tabInset }]}>
+        {error && <Notice tone="error">{error}</Notice>}
         <Button
           testID="place-order"
           title={submitting ? "Оформляем…" : `Подтвердить заказ${q ? ` на ${money(q.total)}` : ""}`}
           loading={submitting}
-          disabled={missing || badEmail || !consent || quote.isFetching || !q?.can_checkout}
-          onPress={submit}
+          disabled={quote.isFetching || !q?.can_checkout}
+          onPress={confirmOrder}
         />
-        {(missing || badEmail || !consent) && (
+        {(quoteFailed || missing || badEmail || !consent) && (
           <Muted style={{ textAlign: "center", fontSize: 13 }}>
-            {missing
-              ? "Заполните имя, телефон полностью (+7 и 10 цифр), город и адрес"
-              : badEmail
-                ? "Проверьте email или оставьте его пустым"
-                : "Отметьте согласие выше"}
+            {quoteFailed
+              ? "Сумма не посчиталась: нажмите «Попробовать ещё раз» выше"
+              : missing
+                ? "Заполните имя, телефон полностью (+7 и 10 цифр), город и адрес"
+                : badEmail
+                  ? "Проверьте email или оставьте его пустым"
+                  : "Отметьте согласие выше"}
           </Muted>
         )}
-      </ScrollView>
+      </View>
     </KeyboardAvoidingView>
   );
 }
@@ -310,4 +403,12 @@ const styles = StyleSheet.create({
     paddingTop: 10,
   },
   totalText: { fontFamily: fonts.sansBold, fontSize: 18 },
+  bar: {
+    padding: 16,
+    paddingTop: 10,
+    gap: 8,
+    backgroundColor: colors.cream,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.line,
+  },
 });

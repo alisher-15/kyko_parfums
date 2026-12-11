@@ -213,9 +213,6 @@ export default function CartScreen() {
             </Txt>
           </View>
           <TengeNote total={q?.total} />
-          <Muted style={{ fontSize: 12 }}>
-            Оплата по факту или переводом после подтверждения менеджером.
-          </Muted>
         </Card>
       </ScrollView>
 
@@ -223,7 +220,8 @@ export default function CartScreen() {
         {/* Guests order too (retail prices), as on the website; the checkout offers to log in. */}
         <Button
           testID="checkout"
-          title="Оформить заказ"
+          // The sum on the button, as on «В корзину» and the till's «Провести продажу».
+          title={q ? `Оформить · ${money(q.total)}` : "Оформить заказ"}
           disabled={!q?.can_checkout || busy}
           onPress={() => router.push("/checkout")}
         />

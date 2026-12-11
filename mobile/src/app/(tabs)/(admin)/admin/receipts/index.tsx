@@ -3,10 +3,11 @@ import { useState } from "react";
 import { FlatList, Pressable, RefreshControl, StyleSheet, View } from "react-native";
 import { AdminScreen, Pill } from "@/components/admin/kit";
 import { Button, EmptyState, ErrorState, Loader, Muted, Notice, Txt } from "@/components/ui";
+import { DocListBar, useDocList, type DocFilter } from "@/components/admin/doc-list";
 import type { Receipt, ReceiptBrief } from "@/lib/admin-types";
 import { api, errorText } from "@/lib/api";
 import { dateTime, tenge } from "@/lib/format";
-import { useApi } from "@/lib/queries";
+import { useAuth } from "@/lib/auth";
 import { colors, fonts, radius } from "@/theme";
 
 export default function ReceiptsScreen() {
@@ -18,7 +19,10 @@ export default function ReceiptsScreen() {
 }
 
 function Receipts() {
-  const list = useApi<ReceiptBrief[]>("/admin/receipts");
+  const { user } = useAuth();
+  const [status, setStatus] = useState<DocFilter>("all");
+  const [q, setQ] = useState("");
+  const list = useDocList<ReceiptBrief>("/admin/receipts", status, q);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const create = async () => {
@@ -26,7 +30,7 @@ function Receipts() {
     setError(null);
     try {
       const r = await api<Receipt>("/admin/receipts", { body: {} });
-      void list.refetch();
+      list.refetch();
       router.push({ pathname: "/admin/receipts/[id]", params: { id: r.id } });
     } catch (e) {
       setError(errorText(e));
@@ -34,18 +38,19 @@ function Receipts() {
       setBusy(false);
     }
   };
-  if (list.error && !list.data)
-    return <ErrorState message={list.error.message} onRetry={() => void list.refetch()} />;
-  if (!list.data) return <Loader />;
+  if (list.error && !list.items)
+    return <ErrorState message={list.error.message} onRetry={list.refetch} />;
+  if (!list.items) return <Loader />;
   return (
     <FlatList
-      data={list.data}
+      data={list.items}
+      keyboardShouldPersistTaps="handled"
       keyExtractor={(r) => String(r.id)}
       contentContainerStyle={{ padding: 16, gap: 10, flexGrow: 1 }}
       refreshControl={
         <RefreshControl
-          refreshing={list.isRefetching}
-          onRefresh={() => void list.refetch()}
+          refreshing={list.refreshing}
+          onRefresh={list.refetch}
           tintColor={colors.gold}
         />
       }
@@ -63,14 +68,45 @@ function Receipts() {
             проведите документ. Товар добавится на склад, себестоимость пересчитается.
           </Muted>
           {error && <Notice tone="error">{error}</Notice>}
+          {user?.role === "admin" && (
+            <Button
+              kind="outline"
+              icon="cart-outline"
+              title="Заказ поставщику"
+              onPress={() => router.push("/admin/receipts/order")}
+              testID="supplier-order"
+            />
+          )}
+          <DocListBar
+            status={status}
+            onStatus={setStatus}
+            q={q}
+            onQ={setQ}
+            placeholder="Поставщик или № накладной"
+          />
         </View>
       }
+      ListFooterComponent={
+        list.more ? (
+          <Button
+            small
+            kind="ghost"
+            title="Показать ещё"
+            loading={list.loadingMore}
+            onPress={list.loadMore}
+          />
+        ) : undefined
+      }
       ListEmptyComponent={
-        <EmptyState
-          icon="download-outline"
-          title="Приёмок пока нет"
-          text="Создайте первую, когда придёт товар."
-        />
+        list.filtered ? (
+          <EmptyState icon="search-outline" title="Ничего не найдено" />
+        ) : (
+          <EmptyState
+            icon="download-outline"
+            title="Приёмок пока нет"
+            text="Создайте первую, когда придёт товар."
+          />
+        )
       }
       renderItem={({ item: r }) => (
         <Pressable

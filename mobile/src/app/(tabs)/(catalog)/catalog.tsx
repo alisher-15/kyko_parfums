@@ -1,12 +1,16 @@
-import { router, useLocalSearchParams, useNavigation } from "expo-router";
-import { useEffect } from "react";
+import { useLocalSearchParams, useNavigation } from "expo-router";
+import { useCallback, useEffect } from "react";
 import { CatalogView } from "@/components/catalog";
 import { CatalogTree } from "@/components/catalog-tree";
 
 type Listen = (event: "tabPress", fn: (e: { defaultPrevented?: boolean }) => void) => () => void;
-type Nav = { isFocused(): boolean; getParent(): Nav | undefined; addListener: Listen };
-
-const allSections = () => router.setParams({ q: undefined, at: undefined, focus: undefined });
+type Params = { q?: string; at?: string; focus?: string };
+type Nav = {
+  isFocused(): boolean;
+  getParent(): Nav | undefined;
+  addListener: Listen;
+  setParams(params: Params): void;
+};
 
 /**
  * The catalog tab. On its own it shows the catalog's sections (components/catalog-tree.tsx).
@@ -19,9 +23,14 @@ const allSections = () => router.setParams({ q: undefined, at: undefined, focus:
  * from another one keeps the search.
  */
 export default function CatalogScreen() {
-  const { q, at, focus } = useLocalSearchParams<{ q?: string; at?: string; focus?: string }>();
+  const { q, at, focus } = useLocalSearchParams<Params>();
   const grid = Boolean(q || at || focus);
   const navigation = useNavigation() as unknown as Nav;
+  // This screen's own params, whichever screen is on top.
+  const allSections = useCallback(
+    () => navigation.setParams({ q: undefined, at: undefined, focus: undefined }),
+    [navigation],
+  );
 
   useEffect(() => {
     if (!grid) return;
@@ -37,7 +46,7 @@ export default function CatalogScreen() {
     for (let nav: Nav | undefined = navigation; nav; nav = nav.getParent())
       stop.push(nav.addListener("tabPress", onTabPress));
     return () => stop.forEach((off) => off());
-  }, [grid, navigation]);
+  }, [grid, navigation, allSections]);
 
   if (!grid) return <CatalogTree />;
   return (

@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import { Spinner } from "@/components/ui";
 import { CatalogView } from "./catalog-view";
 
-export const metadata: Metadata = { title: "Каталог" };
+export const metadata: Metadata = { title: "Все товары" };
 
 export default function CatalogPage() {
   return (

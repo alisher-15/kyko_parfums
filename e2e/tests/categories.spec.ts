@@ -75,7 +75,7 @@ test.describe("Разделы каталога", () => {
     }
   });
 
-  test("корень «Категорий»: «Для кого», парфюмерия раскрыта, бренды и все товары", async ({ page }) => {
+  test("корень каталога: «Для кого», парфюмерия раскрыта, бренды и все товары", async ({ page }) => {
     await page.goto("/categories");
     await expect(page.getByRole("heading", { level: 1, name: "Каталог" })).toBeVisible();
     // Gender is the perfume catalog's filter, with its count: not a copy of the tree.

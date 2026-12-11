@@ -61,7 +61,7 @@ export default function TabStack({ segment }: { segment: string }) {
       {/* The search: opens from the home screen's field with the keyboard up. */}
       <Stack.Screen name="search" options={{ headerShown: false, animation: "fade" }} />
       <Stack.Screen name="collection" options={{ title: "Каталог" }} />
-      <Stack.Screen name="categories" options={{ title: "Категории" }} />
+      <Stack.Screen name="categories" options={{ title: "Каталог" }} />
       <Stack.Screen name="brands" options={{ title: "Бренды" }} />
       <Stack.Screen name="wholesale" options={{ title: "Оптовые цены" }} />
       <Stack.Screen name="orders/index" options={{ title: "Мои заказы" }} />

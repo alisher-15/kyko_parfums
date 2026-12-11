@@ -45,6 +45,10 @@ test.describe("Админка", () => {
     await page.goto("/admin/products/new");
     await page.getByLabel("Название").fill(name);
     await page.getByLabel("Бренд").selectOption({ label: brand });
+    // A new product starts hidden: it has no priced volume yet.
+    const shown = page.locator("form").getByLabel("Показывать на сайте");
+    await expect(shown).not.toBeChecked();
+    await expect(page.getByText(/Новый товар пока скрыт с сайта/)).toBeVisible();
     await page.getByRole("button", { name: "Создать товар" }).click();
     await page.waitForURL(/\/admin\/products\/\d+$/);
     const productId = Number(page.url().split("/").pop());
@@ -71,6 +75,11 @@ test.describe("Админка", () => {
     const moves = await api("GET", `/admin/products/${productId}/stock-movements`, admin);
     expect(moves).toHaveLength(1);
     expect(moves[0].delta).toBe(7);
+    expect((await api("GET", `/admin/products/${productId}`, admin)).is_active).toBe(false);
+    // Priced now: the owner shows it.
+    await shown.check();
+    await page.getByRole("button", { name: "Сохранить изменения" }).click();
+    await expect(page.getByText("Сохранено", { exact: true })).toBeVisible();
     expect((await api("GET", `/products?q=${encodeURIComponent(name)}`)).total).toBe(1);
 
     // No photo was added: the filter «Без фото» finds it, and loses it once a photo is set.

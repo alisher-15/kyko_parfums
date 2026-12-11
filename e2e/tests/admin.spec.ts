@@ -241,11 +241,14 @@ test.describe("Админка", () => {
     await page.getByPlaceholder("Email, имя, телефон, компания").fill(customer.email);
     await page.getByRole("button", { name: "Найти" }).click();
     const row = page.locator("tr", { hasText: customer.email });
+    // Retail to wholesale changes the customer's prices: the page asks first.
+    page.once("dialog", (d) => void d.accept());
     await row.locator("select").selectOption("wholesale");
     await expect.poll(async () => (await api("GET", `/admin/users/${customer.id}`, admin)).role).toBe("wholesale");
 
-    // A customer's row offers customer roles only: no admin panel by a slip.
-    await expect(row.locator("select option")).toHaveText(["Розница", "Опт", "Крупный опт"]);
+    // A customer's row offers the customer roles and cashier or warehouse (to take them on as
+    // staff, after a confirm), never the owner's role.
+    await expect(row.locator("select option")).toHaveText(["Розница", "Опт", "Крупный опт", "Кассир", "Склад"]);
 
     // Blocking asks first; «Отмена» leaves the account as it is.
     page.once("dialog", (d) => void d.dismiss());

@@ -260,6 +260,8 @@ sequenceDiagram
 | Нужно поменять… | Смотрите |
 |---|---|
 | Правило цены, уровня, акции | `backend/app/pricing.py`, `services/promotions.py` (SQL `price_expr` держать в шаге с `deal_price`) |
+| Фильтры списка заказов, «день магазина», календарь дат | `frontend/src/lib/orders-list.ts`, `mobile/src/lib/admin-periods.ts`, `mobile/src/components/admin/date-picker.tsx` |
+| Отчёты админки (обзор, «Продажи», итоги смены) | `routers/admin/system.py` (`/admin/stats?days=`), `services/analytics.sales_report`, `routers/admin/store.py` (`/admin/store/summary`) |
 | Схему БД | `backend/app/models.py` + новая миграция `backend/alembic/versions/YYYYMMDD_NNNN_*.py` |
 | Публичный API | `backend/app/routers/{auth,catalog,orders}.py`, схемы `backend/app/schemas/`; затем типы `frontend/src/lib/types.ts` и `mobile/src/lib/types.ts` |
 | Админский API | `backend/app/routers/admin/*.py`; типы `frontend/src/lib/types.ts`, `mobile/src/lib/admin-types.ts` |
@@ -322,6 +324,16 @@ flowchart LR
   `EXPO_PUBLIC_SITE_URL=https://kyko.kz npx eas-cli@latest update --channel preview --environment preview --platform android --message "…"`
   (сначала сверить `npx expo-updates fingerprint:generate --platform android` с runtime version
   установленной сборки). Нативные изменения → новая сборка `eas build`.
+  OTA публикуется **после** выката API: новые экраны админки зовут новые адреса
+  (`/admin/orders/counts`, `/admin/store/summary`, `PATCH /admin/promotions/{id}`,
+  `/admin/analytics/sales`, `dry_run` правки заказа), на старом API они только покажут ошибку.
+- **Старые сборки приложения до OTA** (админка заказов и отчётов): «Продажи в магазине сегодня»
+  читают `store_revenue_today` в прежнем смысле (продажи дня минус все возвраты дня; новые
+  клиенты показывают `store_sales_net_today` и отдельно `store_refunds_today_older`). Акцию,
+  у которой охват — только разделы, старое приложение показывает как «0 товаров» и разделов в
+  форме не видит; если там сменить охват на бренды или товары, сервер разделы сохранит
+  (`category_ids` не прислан), и новая форма на сайте и в приложении покажет их блоком «Акция
+  также действует на разделы».
 
 ## 9. Подводные камни
 

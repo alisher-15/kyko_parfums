@@ -20,6 +20,7 @@ import { useAuth } from "@/lib/auth";
 import { useCart } from "@/lib/cart";
 import { useCurrency } from "@/lib/currency";
 import { formatPhone, itemLabel } from "@/lib/format";
+import { isEmail, isKzPhone, phoneOk } from "@/lib/messages";
 import { useQuote } from "@/lib/queries";
 import { rememberGuestOrder } from "@/lib/guest-orders";
 import type { Order } from "@/lib/types";
@@ -52,7 +53,9 @@ export default function CheckoutScreen() {
   const queryClient = useQueryClient();
   const [form, setForm] = useState<Form>(() => ({
     contact_name: user?.full_name ?? "",
-    contact_phone: user?.phone ?? "",
+    // A Kazakhstan number shown as the form formats it; any other saved number as it is.
+    contact_phone:
+      user?.phone && isKzPhone(user.phone) ? formatPhone(user.phone) : (user?.phone ?? ""),
     // A login like "admin" is not a deliverable address: don't prefill it into the email field.
     contact_email: user?.email.includes("@") ? user.email : "",
     delivery_city: "",
@@ -88,11 +91,17 @@ export default function CheckoutScreen() {
     });
   const missing =
     !form.contact_name.trim() ||
-    // A guest is reached only by phone: the whole number (+7 and ten digits).
-    form.contact_phone.replace(/\D/g, "").length < (user ? 3 : 11) ||
+    // The manager calls back on this number: the whole of it (+7 and ten digits), or the one
+    // saved in the profile as it is.
+    !phoneOk(form.contact_phone, user?.phone) ||
     !form.delivery_city.trim() ||
     !form.delivery_address.trim();
+  // Checked here, so the person reads a Russian hint instead of the server's English one.
+  const badEmail = !!form.contact_email.trim() && !isEmail(form.contact_email);
   const q = quote.data;
+  // The sum couldn't be worked out (no connection, the shop restarting): say so and offer a retry,
+  // or the button just stays grey with no reason given.
+  const quoteFailed = !!quote.error && !q;
 
   const submit = async () => {
     setError(null);
@@ -192,6 +201,7 @@ export default function CheckoutScreen() {
           keyboardType="email-address"
           autoCapitalize="none"
           autoComplete="email"
+          hint={badEmail ? "Проверьте email: адрес написан с ошибкой" : undefined}
         />
 
         <Title style={[styles.h2, { marginTop: 8 }]}>Доставка</Title>
@@ -252,6 +262,20 @@ export default function CheckoutScreen() {
 
         <Consent offer checked={consent} onChange={setConsent} />
         {error && <Notice tone="error">{error}</Notice>}
+        {quoteFailed && (
+          <Notice tone="error">Не удалось посчитать сумму заказа: {errorText(quote.error)}</Notice>
+        )}
+        {quoteFailed && (
+          <Button
+            kind="outline"
+            small
+            title="Попробовать ещё раз"
+            testID="quote-retry"
+            loading={quote.isFetching}
+            onPress={() => void quote.refetch()}
+            style={{ alignSelf: "center" }}
+          />
+        )}
         {q && !q.can_checkout && (
           <Notice tone="error">В корзине есть недоступные позиции — исправьте корзину.</Notice>
         )}
@@ -259,16 +283,16 @@ export default function CheckoutScreen() {
           testID="place-order"
           title={submitting ? "Оформляем…" : `Подтвердить заказ${q ? ` на ${money(q.total)}` : ""}`}
           loading={submitting}
-          disabled={missing || !consent || quote.isFetching || !q?.can_checkout}
+          disabled={missing || badEmail || !consent || quote.isFetching || !q?.can_checkout}
           onPress={submit}
         />
-        {(missing || !consent) && (
+        {(missing || badEmail || !consent) && (
           <Muted style={{ textAlign: "center", fontSize: 13 }}>
             {missing
-              ? user
-                ? "Заполните имя, телефон, город и адрес"
-                : "Заполните имя, телефон полностью (+7 и 10 цифр), город и адрес"
-              : "Отметьте согласие выше"}
+              ? "Заполните имя, телефон полностью (+7 и 10 цифр), город и адрес"
+              : badEmail
+                ? "Проверьте email или оставьте его пустым"
+                : "Отметьте согласие выше"}
           </Muted>
         )}
       </ScrollView>

@@ -13,6 +13,7 @@ import {
 import {
   AdminScreen,
   ChipPicker,
+  confirm,
   Pill,
   SearchBox,
   Segmented,
@@ -24,11 +25,16 @@ import { api, errorText } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { dateTime, formatPhone, ROLE_LABELS } from "@/lib/format";
 import { usePages } from "@/lib/queries";
+import { isStaff, roleChoices } from "@/lib/staff";
 import type { UserRole } from "@/lib/types";
 import { colors, fonts, radius } from "@/theme";
 
 const ROLES = Object.keys(ROLE_LABELS) as UserRole[];
 const ROLE_OPTIONS = ROLES.map((r) => ({ value: r, label: ROLE_LABELS[r] }));
+// A customer's card offers only the customer roles: a slip of a finger can't hand them the admin
+// panel. Staff roles are given when a staff member is created, or on a staff member's card.
+const roleOptions = (current: UserRole) =>
+  roleChoices(current, ROLES).map((r) => ({ value: r, label: ROLE_LABELS[r] }));
 
 export default function UsersAdminScreen() {
   return (
@@ -238,14 +244,44 @@ function UserCard({
               <ChipPicker
                 label="Роль"
                 value={u.role}
-                options={ROLE_OPTIONS}
-                onChange={(r) => r && r !== u.role && void patch({ role: r })}
+                options={roleOptions(u.role)}
+                onChange={(r) => {
+                  if (!r || r === u.role || busy) return;
+                  void (async () => {
+                    if (
+                      isStaff(r) &&
+                      !(await confirm(
+                        `Дать роль «${ROLE_LABELS[r]}»?`,
+                        r === "admin"
+                          ? `${u.email} получит полный доступ к админке: цены, себестоимость, поставщики, пользователи.`
+                          : `${u.email} получит доступ к админке.`,
+                        "Дать роль",
+                      ))
+                    )
+                      return;
+                    await patch({ role: r });
+                  })();
+                }}
               />
               <Toggle
                 label="Доступ"
                 hint={u.is_active ? "Активен" : "Заблокирован: не может войти"}
                 value={u.is_active}
-                onChange={(v) => void patch({ is_active: v })}
+                onChange={(v) => {
+                  if (busy) return;
+                  void (async () => {
+                    if (
+                      !v &&
+                      !(await confirm(
+                        `Заблокировать ${u.email}?`,
+                        "Пользователь не сможет войти, открытые сессии завершатся.",
+                        "Заблокировать",
+                      ))
+                    )
+                      return;
+                    await patch({ is_active: v });
+                  })();
+                }}
               />
             </>
           )}

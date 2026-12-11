@@ -8,6 +8,7 @@ import { useAuth } from "@/lib/auth";
 import { afterAuth } from "@/lib/navigation";
 import { colors, fonts } from "@/theme";
 import { formatPhone } from "@/lib/format";
+import { isEmail } from "@/lib/messages";
 
 export default function RegisterScreen() {
   const { next } = useLocalSearchParams<{ next?: string }>();
@@ -18,6 +19,8 @@ export default function RegisterScreen() {
   const [consent, setConsent] = useState(false);
   const set = (key: keyof typeof form) => (value: string) =>
     setForm((f) => ({ ...f, [key]: value }));
+  // Checked here, so the hint is in Russian (the server's own answer is in English).
+  const badEmail = !!form.email.trim() && !isEmail(form.email);
 
   const submit = async () => {
     setBusy(true);
@@ -60,6 +63,7 @@ export default function RegisterScreen() {
           autoCapitalize="none"
           autoComplete="email"
           textContentType="emailAddress"
+          hint={badEmail ? "Проверьте email: адрес написан с ошибкой" : undefined}
         />
         <Field
           testID="register-password"
@@ -91,7 +95,7 @@ export default function RegisterScreen() {
           testID="register-submit"
           title="Зарегистрироваться"
           loading={busy}
-          disabled={!form.email.trim() || form.password.length < 8 || !consent}
+          disabled={!form.email.trim() || badEmail || form.password.length < 8 || !consent}
           onPress={submit}
         />
         <View style={{ flexDirection: "row", justifyContent: "center", gap: 6 }}>

@@ -23,7 +23,8 @@ import { PromotionRail } from "@/components/shop";
 import { useTabBarInset } from "@/components/tab-stack";
 import { useApi } from "@/lib/queries";
 import { splashContentReady } from "@/lib/splash";
-import type { Brand, PromotionPublic } from "@/lib/types";
+import { Button, Notice } from "@/components/ui";
+import type { Brand, Page, ProductListItem, PromotionPublic } from "@/lib/types";
 import { colors } from "@/theme";
 
 // The home screen, as the website's (frontend/src/app/page.tsx), set in a jewel box: the compact
@@ -36,6 +37,10 @@ export default function HomeScreen() {
   const tabInset = useTabBarInset();
   const promotions = useApi<PromotionPublic[]>("/promotions");
   const brands = useApi<Brand[]>("/brands");
+  // The same request as «Хиты продаж» (one cached answer). When neither it nor the brands came,
+  // the shop is out of reach (no connection, a restart): say so, or the screen just looks empty.
+  const hits = useApi<Page<ProductListItem>>("/products", { sort: "popular", page_size: 12 });
+  const offline = !hits.data && hits.isError && !brands.data && brands.isError;
   const queryClient = useQueryClient();
   const [refreshing, setRefreshing] = useState(false);
   const focused = useIsFocused();
@@ -98,6 +103,19 @@ export default function HomeScreen() {
           </View>
         )}
 
+        {offline && (
+          <View style={styles.offline} testID="home-offline">
+            <Notice tone="error">{hits.error?.message ?? "Нет связи с магазином."}</Notice>
+            <Button
+              title="Обновить"
+              icon="refresh"
+              kind="outline"
+              loading={refreshing}
+              onPress={() => void refresh()}
+            />
+          </View>
+        )}
+
         <TrustRow />
         <StartGrid />
         <Hits />
@@ -121,4 +139,5 @@ const styles = StyleSheet.create({
     paddingBottom: 4,
   },
   side: { width: 88 },
+  offline: { marginHorizontal: 16, marginTop: 24, gap: 10 },
 });

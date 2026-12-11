@@ -5,6 +5,7 @@ import {
   useQuery,
   type UseQueryOptions,
 } from "@tanstack/react-query";
+import { useState } from "react";
 import { api, type Query } from "./api";
 import { useAuth } from "./auth";
 import type { CartItem } from "./cart";
@@ -119,4 +120,16 @@ export function usePages<T>(path: string, query: Query = {}, pageSize = 30) {
     enabled: ready,
     placeholderData: keepPreviousData,
   });
+}
+
+/** Pull to refresh: the spinner shows until `reload` has finished. */
+export function usePullToRefresh(reload: () => Promise<unknown>) {
+  const [refreshing, setRefreshing] = useState(false);
+  const onRefresh = () => {
+    setRefreshing(true);
+    void reload()
+      .catch(() => undefined)
+      .finally(() => setRefreshing(false));
+  };
+  return { refreshing, onRefresh };
 }

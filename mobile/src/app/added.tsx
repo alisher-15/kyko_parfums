@@ -23,7 +23,7 @@ export default function AddedSheet() {
   const insets = useSafeAreaInsets();
   // The same cached answer as the product screen: the price is already this customer's.
   const product = useApi<ProductDetail>(productId > 0 ? `/products/${productId}` : null);
-  const { items, setQuantity } = useCart();
+  const { items, setQuantity, ready } = useCart();
   const { money } = useCurrency();
   const item = items.find((i) => i.variantId === variantId);
   const variant = product.data?.variants.find((v) => v.id === variantId);
@@ -66,7 +66,12 @@ export default function AddedSheet() {
               {item.productName}
             </Text>
             <Muted style={{ fontSize: 13 }}>
-              {volumeLabel(item.volumeMl, item.isTester, item.option)}
+              {volumeLabel(
+                item.volumeMl,
+                item.isTester,
+                item.option,
+                item.isDecant ?? variant?.is_decant,
+              )}
             </Muted>
             <View style={{ marginTop: 6, alignSelf: "flex-start" }}>
               <QuantityStepper value={item.quantity} onChange={(n) => setQuantity(variantId, n)} />
@@ -75,27 +80,41 @@ export default function AddedSheet() {
         </View>
       )}
 
+      {ready && !item && (
+        // The line was taken out meanwhile (the cart emptied elsewhere): never an empty sheet that
+        // still offers the checkout.
+        <Muted style={{ fontSize: 14 }}>
+          {items.length ? "Этого товара уже нет в корзине." : "Корзина пуста."}
+        </Muted>
+      )}
+
       <View style={{ gap: 10 }}>
-        <Button
-          testID="added-checkout"
-          title="Оформить заказ"
-          onPress={() => {
-            // The checkout lives in the cart tab: close the sheet, then open it there, so back returns to
-            // the cart (the anchor puts the cart under it) and not to the product in the tab we came from.
-            router.dismiss();
-            router.navigate("/(tabs)/(cart)/checkout");
-          }}
-        />
-        <Button
-          testID="added-cart"
-          kind="outline"
-          title="Перейти в корзину"
-          onPress={() => {
-            // Same as the checkout: close the sheet, then open the cart tab, never a second copy of the tabs.
-            router.dismiss();
-            router.navigate("/(tabs)/(cart)/cart");
-          }}
-        />
+        {ready && items.length === 0 ? (
+          <Button testID="added-back" title="Продолжить покупки" onPress={() => router.back()} />
+        ) : (
+          <>
+            <Button
+              testID="added-checkout"
+              title="Оформить заказ"
+              onPress={() => {
+                // The checkout lives in the cart tab: close the sheet, then open it there, so back returns to
+                // the cart (the anchor puts the cart under it) and not to the product in the tab we came from.
+                router.dismiss();
+                router.navigate("/(tabs)/(cart)/checkout");
+              }}
+            />
+            <Button
+              testID="added-cart"
+              kind="outline"
+              title="Перейти в корзину"
+              onPress={() => {
+                // Same as the checkout: close the sheet, then open the cart tab, never a second copy of the tabs.
+                router.dismiss();
+                router.navigate("/(tabs)/(cart)/cart");
+              }}
+            />
+          </>
+        )}
       </View>
     </View>
   );

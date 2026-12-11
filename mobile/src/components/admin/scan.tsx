@@ -2,7 +2,17 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { CameraView, useCameraPermissions, type BarcodeType } from "expo-camera";
 import * as Haptics from "expo-haptics";
 import { useEffect, useRef, useState } from "react";
-import { Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import {
+  AppState,
+  Linking,
+  Modal,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTabBarInset } from "@/components/tab-stack";
 import { Button, Muted, Txt } from "@/components/ui";
@@ -49,6 +59,9 @@ export function normalizeScan(raw: string): string {
 const BARCODES: BarcodeType[] = ["ean13", "ean8", "upc_a", "upc_e", "code128", "code39", "itf14"];
 // The camera sees the same code many times a second: one read per code per this long.
 const SAME_CODE_MS = 2500;
+// The same code still seen this long after its read: the camera says that it will count again
+// once SAME_CODE_MS has passed (a second bottle held up, or the same one left in the frame).
+const REPEAT_HINT_MS = 800;
 
 function feedback(ok: boolean) {
   if (Platform.OS === "web") return;
@@ -333,19 +346,42 @@ export function CameraScanner({
   onAction: (action: NonNullable<ScanResult["action"]>) => void;
 }) {
   const insets = useSafeAreaInsets();
-  const [permission, request] = useCameraPermissions();
+  const [permission, request, getPermission] = useCameraPermissions();
   const busy = useRef(false);
   const last = useRef<{ code: string; at: number } | null>(null);
+  const [repeat, setRepeat] = useState(false);
 
   useEffect(() => {
     if (visible && permission && !permission.granted && permission.canAskAgain) void request();
   }, [visible, permission, request]);
 
+  // Each opening of the camera starts afresh: the same code read again is a new read.
+  useEffect(() => {
+    if (visible) last.current = null;
+  }, [visible]);
+  // Back from the phone's settings (camera turned on there): read the permission again.
+  useEffect(() => {
+    if (!visible) return;
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") void getPermission();
+    });
+    return () => sub.remove();
+  }, [visible, getPermission]);
+  const [shownFor, setShownFor] = useState(visible);
+  if (shownFor !== visible) {
+    setShownFor(visible);
+    if (visible) setRepeat(false);
+  }
+
   const onScanned = ({ data }: { data: string }) => {
     const now = Date.now();
     if (busy.current) return;
-    if (last.current && last.current.code === data && now - last.current.at < SAME_CODE_MS) return;
+    if (last.current && last.current.code === data && now - last.current.at < SAME_CODE_MS) {
+      if (now - last.current.at > REPEAT_HINT_MS) setRepeat(true);
+      return;
+    }
     last.current = { code: data, at: now };
+    setRepeat(false);
     busy.current = true;
     void onCode(data).finally(() => {
       busy.current = false;
@@ -369,8 +405,17 @@ export function CameraScanner({
                 ? "Доступ к камере выключен. Включите его в настройках телефона."
                 : "Нужен доступ к камере, чтобы сканировать штрихкоды."}
             </Txt>
-            {permission?.canAskAgain !== false && (
+            {permission?.canAskAgain !== false ? (
               <Button kind="gold" title="Разрешить камеру" onPress={() => void request()} />
+            ) : (
+              Platform.OS !== "web" && (
+                <Button
+                  kind="gold"
+                  title="Открыть настройки"
+                  testID="scan-settings"
+                  onPress={() => void Linking.openSettings()}
+                />
+              )
             )}
           </View>
         )}
@@ -395,6 +440,12 @@ export function CameraScanner({
           ) : (
             <Muted style={{ color: "#d6d3d1", textAlign: "center" }}>
               Наведите камеру на штрихкод
+            </Muted>
+          )}
+          {repeat && result?.ok && (
+            <Muted style={{ color: "#d6d3d1", textAlign: "center" }} testID="scan-repeat">
+              Тот же штрихкод: через пару секунд он засчитается ещё раз. Если это та же штука,
+              уберите камеру.
             </Muted>
           )}
           {result?.finished && <Button kind="gold" title="Готово" onPress={onClose} />}

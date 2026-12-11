@@ -85,6 +85,7 @@ jobs:
           cache-dependency-path: mobile/package-lock.json
       - run: npm ci
       - run: npm run typecheck
+      - run: npm test
       - run: npm run lint
       - run: npm run format:check
       - run: node scripts/check-routes.js

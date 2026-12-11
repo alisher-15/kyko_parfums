@@ -1,4 +1,5 @@
 import { API_URL } from "./config";
+import { serverMessage } from "./messages";
 import { secure } from "./storage";
 import type { TokenPair } from "./types";
 
@@ -122,22 +123,6 @@ export function buildQuery(query?: Query): string {
   return parts.length ? `?${parts.join("&")}` : "";
 }
 
-function errorMessage(detail: unknown, fallback: string): string {
-  if (typeof detail === "string") return detail;
-  if (Array.isArray(detail)) {
-    // FastAPI validation errors
-    const text = detail
-      .map((d: { msg?: string }) => (d.msg ?? "").replace(/^Value error, /, ""))
-      .filter(Boolean)
-      .join("; ");
-    return text || fallback;
-  }
-  if (detail && typeof detail === "object" && "message" in detail) {
-    return String((detail as { message: unknown }).message);
-  }
-  return fallback;
-}
-
 async function fetchWithTimeout(
   url: string,
   init: RequestInit,
@@ -204,7 +189,7 @@ export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T
   const data = await res.json().catch(() => null);
   if (!res.ok) {
     const detail = data?.detail ?? data;
-    throw new ApiError(res.status, errorMessage(detail, `Ошибка ${res.status}`), detail);
+    throw new ApiError(res.status, serverMessage(res.status, detail), detail);
   }
   return data as T;
 }
@@ -220,7 +205,7 @@ export async function apiFile(path: string, query?: Query): Promise<ArrayBuffer>
   const res = await request(path, { query, file: true });
   if (!res.ok) {
     const data = await res.json().catch(() => null);
-    throw new ApiError(res.status, errorMessage(data?.detail, `Ошибка ${res.status}`), data);
+    throw new ApiError(res.status, serverMessage(res.status, data?.detail), data);
   }
   return res.arrayBuffer();
 }

@@ -29,7 +29,7 @@ import { useCart, type CartItem } from "@/lib/cart";
 import { useCurrency } from "@/lib/currency";
 import { useFavorites } from "@/lib/favorites";
 import { TIER_LABELS, volumeLabel } from "@/lib/format";
-import { useQuote } from "@/lib/queries";
+import { usePullToRefresh, useQuote } from "@/lib/queries";
 import { colors, fonts, radius } from "@/theme";
 
 export default function CartScreen() {
@@ -38,6 +38,7 @@ export default function CartScreen() {
   const quote = useQuote(items);
   const { money } = useCurrency();
   const favorites = useFavorites();
+  const pull = usePullToRefresh(() => quote.refetch());
 
   /**
    * «Удалить товар?» in the phone's own dialog, offering to keep it in the favorites instead (a
@@ -92,8 +93,8 @@ export default function CartScreen() {
         contentContainerStyle={{ padding: 16, gap: 12 }}
         refreshControl={
           <RefreshControl
-            refreshing={false}
-            onRefresh={() => void quote.refetch()}
+            refreshing={pull.refreshing}
+            onRefresh={pull.onRefresh}
             tintColor={colors.gold}
           />
         }
@@ -124,6 +125,7 @@ export default function CartScreen() {
                     item.volumeMl,
                     line?.is_tester ?? item.isTester,
                     line?.option ?? item.option,
+                    line?.is_decant ?? item.isDecant,
                   )}
                 </Muted>
                 {gone && (

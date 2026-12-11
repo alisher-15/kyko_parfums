@@ -17,7 +17,8 @@ import {
 import { childrenOf, openCategory, useCategories } from "@/lib/categories";
 import { assetUrl } from "@/lib/config";
 import { CONTACTS, WHATSAPP, YOUTUBE, whatsappAbout } from "@/lib/contacts";
-import { plural } from "@/lib/format";
+import { useCurrency } from "@/lib/currency";
+import { plural, tenge } from "@/lib/format";
 import { useApi, useApiAll, type ProductFilters } from "@/lib/queries";
 import { useRecentlyViewed } from "@/lib/recent";
 import { prefs } from "@/lib/storage";
@@ -442,14 +443,21 @@ export function Choice() {
   );
 }
 
-const BUDGETS: { label: string; value: string; params: Params; dark?: boolean }[] = [
-  { label: "до", value: "30 000 ₸", params: { max_price: 30000 } },
-  { label: "до", value: "60 000 ₸", params: { max_price: 60000 } },
-  { label: "до", value: "100 000 ₸", params: { max_price: 100000 } },
-  { label: "от", value: "100 000 ₸", params: { min_price: 100000 }, dark: true },
+// The amounts are tenge (the filter's); with ₸ / $ on dollars the tile shows them in dollars.
+const BUDGETS: { label: string; amount: number; params: Params; dark?: boolean }[] = [
+  { label: "до", amount: 30000, params: { max_price: 30000 } },
+  { label: "до", amount: 60000, params: { max_price: 60000 } },
+  { label: "до", amount: 100000, params: { max_price: 100000 } },
+  { label: "от", amount: 100000, params: { min_price: 100000 }, dark: true },
 ];
 
-function BudgetTile({ label, value, params, dark }: (typeof BUDGETS)[number]) {
+function BudgetTile({ label, amount, params, dark }: (typeof BUDGETS)[number]) {
+  const { currency, rate } = useCurrency();
+  // Whole dollars on a tile: «до $60», not «до $60.24».
+  const value =
+    currency === "USD" && rate
+      ? `$${Math.round(amount / rate).toLocaleString("en-US")}`
+      : tenge(amount);
   const { data } = useApi<Page<ProductListItem>>("/products", {
     ...params,
     sort: "popular",
@@ -485,7 +493,7 @@ export function Budget() {
     <Section title="Подарок по бюджету">
       <View style={styles.grid2}>
         {BUDGETS.map((b) => (
-          <BudgetTile key={b.label + b.value} {...b} />
+          <BudgetTile key={b.label + b.amount} {...b} />
         ))}
       </View>
     </Section>

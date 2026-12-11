@@ -39,7 +39,7 @@ Mobile app (run from `mobile/`; see [mobile/README.md](mobile/README.md)):
 ```bash
 npx expo start                                  # Expo Go on a phone; the live shop by default
 EXPO_PUBLIC_SITE_URL=http://localhost:3000 npx expo start --web   # against a local site
-npm run typecheck && npm run lint && npm run format:check
+npm run typecheck && npm test && npm run lint && npm run format:check   # npm test: node --test, tests/*.test.mjs (plain logic of src/lib, no React Native imports)
 npx expo export --platform ios --platform android                # the native bundles build
 ```
 

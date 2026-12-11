@@ -4,7 +4,7 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-n
 import { AdminScreen, Block, KV, Pill } from "@/components/admin/kit";
 import { CameraScanner, normalizeScan, type ScanResult } from "@/components/admin/scan";
 import { ProductImage } from "@/components/product";
-import { Button, ErrorState, Loader, Muted, Notice, Title, Txt } from "@/components/ui";
+import { Button, EmptyState, ErrorState, Loader, Muted, Notice, Title, Txt } from "@/components/ui";
 import type { AdminProduct, AdminVariant, VariantSupplierPrice } from "@/lib/admin-types";
 import { errorText } from "@/lib/api";
 import { tenge, volumeLabel } from "@/lib/format";
@@ -22,7 +22,16 @@ export default function ScanSummaryScreen() {
   const params = useLocalSearchParams<{ product: string; variant: string }>();
   return (
     <AdminScreen title="Сводка по товару" area={null}>
-      <Summary productId={Number(params.product)} variantId={Number(params.variant)} />
+      {Number(params.product) > 0 ? (
+        <Summary productId={Number(params.product)} variantId={Number(params.variant)} />
+      ) : (
+        // Opened without a product (a bad link): never a request for /admin/products/NaN.
+        <EmptyState
+          icon="cube-outline"
+          title="Товар не найден"
+          action={<Button title="К товарам" onPress={() => router.navigate("/admin/products")} />}
+        />
+      )}
     </AdminScreen>
   );
 }
@@ -45,7 +54,11 @@ function Summary({ productId, variantId }: { productId: number; variantId: numbe
         return {
           ok: false,
           title: `Штрихкод есть у нескольких товаров: ${hit.total}`,
-          detail: "Найдите их поиском в «Товарах»",
+          detail: "Они найдутся в «Товарах» по этому коду",
+          action: {
+            label: "Показать их",
+            run: () => router.navigate({ pathname: "/admin/products", params: { q: code } }),
+          },
         };
       }
       setScanning(false);

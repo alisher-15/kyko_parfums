@@ -27,7 +27,7 @@ import { useCurrency } from "@/lib/currency";
 import { ROLE_LABELS, longDate, tenge } from "@/lib/format";
 import { useGuestOrders } from "@/lib/guest-orders";
 import { usePushStatus } from "@/lib/notifications";
-import { useApi } from "@/lib/queries";
+import { useApi, usePullToRefresh } from "@/lib/queries";
 import type { PricingRules, User } from "@/lib/types";
 import { colors, fonts, radius } from "@/theme";
 
@@ -36,6 +36,7 @@ export default function AccountScreen() {
   const { user, logout, reload } = useAuth();
   const guestOrders = useGuestOrders();
   const { rate } = useCurrency();
+  const pull = usePullToRefresh(reload);
 
   const confirmLogout = () => {
     if (Platform.OS === "web") {
@@ -54,7 +55,11 @@ export default function AccountScreen() {
       scrollIndicatorInsets={{ bottom: tabInset }}
       refreshControl={
         user ? (
-          <RefreshControl refreshing={false} onRefresh={reload} tintColor={colors.gold} />
+          <RefreshControl
+            refreshing={pull.refreshing}
+            onRefresh={pull.onRefresh}
+            tintColor={colors.gold}
+          />
         ) : undefined
       }
     >

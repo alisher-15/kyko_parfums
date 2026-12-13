@@ -237,8 +237,17 @@ sequenceDiagram
   `services/storage.py` → R2 или том `media` → сайт отдаёт через оптимизатор Next.
 - **Курс**: `GET /api/currency` → устаревший курс обновляется с mig.kz; цены хранятся и
   оплачиваются только в тенге.
-- **Вход**: JWT access + refresh (`ver` = `token_version`); на сайте в localStorage, в приложении
-  в Keychain/Keystore; Face ID — `POST /auth/device-login`.
+- **Вход**: JWT access + refresh (`ver` = `token_version`, `sid` = сеанс входа, проходит через
+  обновления); на сайте в localStorage, в приложении в Keychain/Keystore; Face ID —
+  `POST /auth/device-login`. «Выйти» вызывает `POST /auth/logout`: сеанс попадает в
+  `revoked_sessions` (миграция 0035), его refresh- и access-токены больше не работают.
+- **Лимиты** (`services/throttle.py`, в памяти процесса, числа — `LIMIT_*` в `config.py`):
+  неверные пароли по паре (адрес, email) и по адресу, регистрации по адресу, гостевые заказы по
+  телефону и адресу (и общий потолок), заказы аккаунта, события статистики по адресу. Адрес
+  клиента: Caddy (VPS) или балансировщик Render ставит `X-Forwarded-For`, Next передаёт его
+  FastAPI без изменений, uvicorn `--proxy-headers` доверяет только 127.0.0.1
+  (`FORWARDED_ALLOW_IPS`) и кладёт адрес в `request.client`. Браузерные тесты поднимают лимиты
+  по адресу (`e2e/scripts/start-backend.sh`).
 
 ## 6. Роли
 
@@ -248,8 +257,8 @@ sequenceDiagram
 | `retail` | розничные цены | — |
 | `wholesale` | оптовые + тизер крупного опта | — |
 | `bulk_wholesale` | цены крупного опта | — |
-| `cashier` | розница на витрине | касса + заказы |
-| `warehouse` | розница на витрине | склад + заказы |
+| `cashier` | розница на витрине | касса + заказы; покупателя ищет (от 3 символов, до 10), списка нет |
+| `warehouse` | розница на витрине | склад + заказы; без закупочных цен, себестоимости и цен поставщиков |
 | `admin` (владелец) | всё | всё |
 
 Роли и зоны продублированы в `backend/app/permissions.py`, `frontend/src/lib/staff.ts`,
@@ -271,6 +280,7 @@ sequenceDiagram
 | Тексты юр. страниц | `frontend/src/app/{offer,privacy,contacts}`, `frontend/src/lib/legal.ts` |
 | CSP, прокси, хосты картинок | `frontend/next.config.ts` |
 | Переменные окружения | `backend/app/config.py`, `backend/.env.example`, `deploy/vps/compose.yml`, `render.yaml` |
+| Лимиты запросов, адрес клиента | `backend/app/services/throttle.py`, `LIMIT_*` в `backend/app/config.py`, `e2e/scripts/start-backend.sh` |
 
 **Правило зеркала**: сайт и приложение не должны расходиться. Изменили экран, текст, поток или
 поле API на сайте — то же в `mobile/` в том же PR.

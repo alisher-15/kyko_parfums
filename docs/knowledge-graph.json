@@ -1,15 +1,28 @@
 {
  "name": "Kyko knowledge graph",
  "description": "Components, external systems and data flows of kyko.kz. Human-readable version: docs/ARCHITECTURE.md. No secrets: env var names only.",
- "updated": "2026-12-11",
+ "updated": "2026-12-13",
  "nodes": [
   {
    "id": "backend",
    "type": "component",
    "label": "FastAPI backend",
-   "description": "All data and business rules; /api/*, Swagger at /docs",
+   "description": "All data and business rules; /api/*, Swagger at /docs. Rate limits in process memory (services/throttle.py) keyed by the client address uvicorn --proxy-headers takes from X-Forwarded-For set by Caddy or Render (trusts 127.0.0.1 only); the LIMIT_* settings tune them (the e2e backend raises the per-address ones)",
    "paths": [
-    "backend/app/"
+    "backend/app/",
+    "backend/app/services/throttle.py"
+   ],
+   "env": [
+    "LIMIT_LOGIN_FAILURES",
+    "LIMIT_LOGIN_FAILURES_PER_IP",
+    "LIMIT_REGISTRATIONS_PER_IP",
+    "LIMIT_GUEST_ORDERS_PER_PHONE",
+    "LIMIT_GUEST_ORDERS_PER_IP",
+    "LIMIT_GUEST_ORDERS_TOTAL",
+    "LIMIT_ORDERS_PER_USER",
+    "LIMIT_EVENTS_PER_IP",
+    "CORS_ORIGINS",
+    "FORWARDED_ALLOW_IPS"
    ],
    "stack": "Python 3.11, FastAPI, SQLAlchemy 2, Alembic, Pydantic 2"
   },

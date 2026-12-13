@@ -78,6 +78,15 @@ class PaymentMethod(enum.StrEnum):
     other = "other"
 
 
+class TakenVia(enum.StrEnum):
+    """Where the staff took an order they entered for a customer (orders.taken_via)."""
+
+    whatsapp = "whatsapp"
+    instagram = "instagram"
+    phone = "phone"
+    other = "other"
+
+
 class EventKind(enum.StrEnum):
     # The shop's own statistics (services/analytics.py): a product page opened, a search with
     # its number of results, a volume put in the cart, a visit beginning (`session_start`: the
@@ -600,9 +609,23 @@ class Order(TimestampMixin, Base):
     source: Mapped[str | None] = mapped_column(String(100))
     medium: Mapped[str | None] = mapped_column(String(100))
     campaign: Mapped[str | None] = mapped_column(String(100))
+    # An order the staff entered for a customer who ordered in WhatsApp, Instagram, by phone…
+    # (POST /admin/orders; channel online, priced and stocked like a checkout). None: placed by
+    # the customer, or a till sale.
+    taken_via: Mapped[TakenVia | None] = mapped_column(_enum(TakenVia, "order_taken_via"))
+    # The payment of an order not sold at the till, marked by the owner or a cashier
+    # (POST /admin/orders/{id}/payment; method in payment_method, the amount as it was then):
+    # counted in «Итоги смены» on the day of paid_at. A till sale is paid when it is recorded
+    # and keeps these empty.
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    paid_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    paid_amount: Mapped[Decimal | None] = mapped_column(MONEY)
+    # The number of the fiscal check the cash register printed (a note: no register link).
+    fiscal_receipt: Mapped[str | None] = mapped_column(String(64))
 
     user: Mapped[User | None] = relationship(back_populates="orders", foreign_keys=[user_id])
     created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
+    paid_by: Mapped[User | None] = relationship(foreign_keys=[paid_by_id])
     items: Mapped[list[OrderItem]] = relationship(
         back_populates="order", cascade="all, delete-orphan", order_by="OrderItem.id"
     )
@@ -633,6 +656,10 @@ class Order(TimestampMixin, Base):
     @property
     def created_by_email(self) -> str | None:
         return self.created_by.email if self.created_by else None
+
+    @property
+    def paid_by_email(self) -> str | None:
+        return self.paid_by.email if self.paid_by else None
 
     @property
     def discount_total(self) -> Decimal:
@@ -891,7 +918,12 @@ class StockCountItem(Base):
     )
     label: Mapped[str] = mapped_column(String(512))
     counted: Mapped[int] = mapped_column(Integer)
-    # Stock in the system when the count was posted (before it was replaced).
+    # What the shop expected on the shelf (stock + units in orders not shipped yet) when the
+    # line was last counted: posting applies counted − baseline to the stock as it is then, so
+    # a sale, a receipt or a shipped order between the scan and the posting is kept. None: a line
+    # from before migration 0037 (posted the old way, from the stock at posting).
+    baseline: Mapped[int | None] = mapped_column(Integer)
+    # What the posting compared the count with (the baseline, or the stock and orders then).
     expected: Mapped[int | None] = mapped_column(Integer)
 
     count: Mapped[StockCount] = relationship(back_populates="items")
@@ -902,6 +934,7 @@ class OrderReturn(Base):
     """Goods brought back after a sale. An order can have several partial returns."""
 
     __tablename__ = "order_returns"
+    __table_args__ = (UniqueConstraint("request_key", name="uq_order_returns_request_key"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     order_id: Mapped[int] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), index=True)
@@ -914,6 +947,9 @@ class OrderReturn(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+    # Made by the site or app for one press of «Оформить возврат»: a retry with it returns the
+    # return already recorded instead of giving the money back twice.
+    request_key: Mapped[str | None] = mapped_column(String(64))
 
     order: Mapped[Order] = relationship(back_populates="returns")
     created_by: Mapped[User | None] = relationship()

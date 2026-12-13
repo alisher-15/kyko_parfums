@@ -2,7 +2,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
 
-from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, EmailStr, Field, field_validator, model_validator
 
 from app.models import (
     CategoryKind,
@@ -14,6 +14,7 @@ from app.models import (
     PriceTier,
     PricingMode,
     StockReason,
+    TakenVia,
     UserRole,
 )
 from app.schemas.auth import NewPassword, OptionalNewPassword, UserOut
@@ -380,6 +381,14 @@ class AdminOrderOut(OrderOut):
     user_email: str | None
     created_by_email: str | None
     admin_note: str | None
+    # An order the staff entered for a customer: where it was taken (None: placed by them).
+    taken_via: TakenVia | None = None
+    # The payment of an order not sold at the till, as marked (method in payment_method).
+    paid_at: datetime | None = None
+    paid_amount: Money | None = None
+    paid_by_email: str | None = None
+    # The number of the cash register's fiscal check, as typed.
+    fiscal_receipt: str | None = None
     # Current stock of the order's volumes: below zero, backordered units have not arrived yet.
     variant_stock: dict[int, int] = {}
 
@@ -401,6 +410,9 @@ class AdminOrderBrief(ORMModel):
     created_at: datetime
     # The buyer's account (None: a guest or a walk-in customer).
     user_id: int | None = None
+    taken_via: TakenVia | None = None
+    # When the payment of an order not sold at the till was marked (None: not marked).
+    paid_at: datetime | None = None
 
 
 class OrderCountsOut(BaseModel):
@@ -417,9 +429,16 @@ class OrderStatusUpdate(BaseModel):
     contact_phone: str | None = Field(default=None, max_length=64)
     delivery_city: str | None = Field(default=None, max_length=128)
     delivery_address: str | None = Field(default=None, max_length=2000)
+    # The fiscal check's number, typed after the cash register printed it (owner and cashier).
+    fiscal_receipt: str | None = Field(default=None, max_length=64)
 
     _blank = field_validator(
-        "contact_name", "contact_phone", "delivery_city", "delivery_address", mode="before"
+        "contact_name",
+        "contact_phone",
+        "delivery_city",
+        "delivery_address",
+        "fiscal_receipt",
+        mode="before",
     )(_blank_to_none)
 
 
@@ -465,8 +484,13 @@ class ReturnItemIn(BaseModel):
 
 class ReturnIn(BaseModel):
     items: list[ReturnItemIn] = Field(min_length=1, max_length=200)
-    refund_method: PaymentMethod | None = None
+    # How the money was given back: the drawer's «Итоги смены» count it by this (every client
+    # has always sent it).
+    refund_method: PaymentMethod
     reason: str | None = Field(default=None, max_length=1000)
+    # Made by the site or app for one «Оформить возврат»: a retry with it returns the order with
+    # the return already recorded. Optional: older apps send none.
+    request_key: str | None = Field(default=None, min_length=8, max_length=64)
 
     _blank = field_validator("reason", mode="before")(_blank_to_none)
 
@@ -477,6 +501,71 @@ class ReturnIn(BaseModel):
         if len(ids) != len(set(ids)):
             raise ValueError("Позиция указана несколько раз")
         return v
+
+
+class OrderPaymentIn(BaseModel):
+    """«Отметить оплату» of an order not sold at the till."""
+
+    method: PaymentMethod
+    # When the money came (a transfer seen later); none = now. Not in the future, at most
+    # services/orders.PAYMENT_DAYS_BACK days ago.
+    paid_at: AwareDatetime | None = None
+    fiscal_receipt: str | None = Field(default=None, max_length=64)
+
+    _blank = field_validator("fiscal_receipt", mode="before")(_blank_to_none)
+
+
+class NewOrderItemIn(BaseModel):
+    variant_id: int
+    quantity: int = Field(ge=1, le=10_000)
+
+
+def _unique_lines(v: list[NewOrderItemIn]) -> list[NewOrderItemIn]:
+    ids = [i.variant_id for i in v]
+    if len(ids) != len(set(ids)):
+        raise ValueError("Один и тот же вариант товара указан несколько раз")
+    return v
+
+
+class NewOrderQuoteIn(BaseModel):
+    """The prices of an order the staff are entering, for the chosen customer (none = retail)."""
+
+    customer_id: int | None = None
+    items: list[NewOrderItemIn] = Field(default_factory=list, max_length=200)
+
+    _unique = field_validator("items")(_unique_lines)
+
+
+class NewOrderIn(BaseModel):
+    """«Новый заказ»: an order a customer made in WhatsApp, Instagram or by phone, entered by the
+    owner or a cashier. Priced and stocked like a checkout by the customer (their role; none =
+    retail), status «Новый»."""
+
+    customer_id: int | None = None
+    # A guest's name and phone (required without a customer; with one, they replace the
+    # account's for this order).
+    contact_name: str | None = Field(default=None, max_length=255)
+    contact_phone: str | None = Field(default=None, max_length=64)
+    delivery_city: str | None = Field(default=None, max_length=128)
+    delivery_address: str | None = Field(default=None, max_length=2000)
+    items: list[NewOrderItemIn] = Field(min_length=1, max_length=200)
+    taken_via: TakenVia
+    # The manager's note (admin_note: the customer doesn't see it).
+    admin_note: str | None = Field(default=None, max_length=5000)
+    # The total the form showed: an order that came to another total is refused (409).
+    expected_total: Decimal | None = None
+    # Made by the form for this order: a retry with it returns the order already placed.
+    request_key: str | None = Field(default=None, min_length=8, max_length=64)
+
+    _blank = field_validator(
+        "contact_name",
+        "contact_phone",
+        "delivery_city",
+        "delivery_address",
+        "admin_note",
+        mode="before",
+    )(_blank_to_none)
+    _unique = field_validator("items")(_unique_lines)
 
 
 # ---------- Store sales ----------
@@ -503,6 +592,10 @@ class ShiftSummary(BaseModel):
     # brought back to the shop), counted in the totals above as well.
     online_refunds: int = 0
     online_refunds_total: Money = 0
+    # Of the sales: payments of orders not sold at the till (a site order or one taken in
+    # WhatsApp, paid in the shop or by transfer), on the day they were marked as paid.
+    online_payments: int = 0
+    online_payments_total: Money = 0
 
 
 class StoreSummaryOut(BaseModel):
@@ -530,15 +623,17 @@ class StoreSaleIn(BaseModel):
     customer_phone: str | None = Field(default=None, max_length=64)
     payment_method: PaymentMethod = PaymentMethod.cash
     comment: str | None = Field(default=None, max_length=2000)
+    # The number of the fiscal check the cash register printed for this sale (a note).
+    fiscal_receipt: str | None = Field(default=None, max_length=64)
     # The total the till showed on its button: a sale whose total came out different is refused
     # (409) instead of being recorded at a sum the customer didn't pay.
     expected_total: Decimal | None = None
     # Made by the till for this sale: a retry with it returns the sale already recorded.
     request_key: str | None = Field(default=None, min_length=8, max_length=64)
 
-    _blank = field_validator("customer_name", "customer_phone", "comment", mode="before")(
-        _blank_to_none
-    )
+    _blank = field_validator(
+        "customer_name", "customer_phone", "comment", "fiscal_receipt", mode="before"
+    )(_blank_to_none)
 
     @field_validator("items")
     @classmethod

@@ -49,6 +49,7 @@ from app.schemas.warehouse import (
 )
 from app.services.barcodes import attach, find_variant, normalize
 from app.services.warehouse import (
+    count_baseline,
     missing_from_count,
     missing_scopes,
     post_count,
@@ -529,9 +530,15 @@ def _reserved(db: Session, c: StockCount) -> dict[int, int]:
 
 
 def _expected(c: StockCount, item: StockCountItem, held: dict[int, int]) -> int | None:
+    """What the line is compared with: at posting, else what the shop expected when the line was
+    counted (a sale after the scan is not a shortage); a line from before the baselines, now."""
     if c.status == DocumentStatus.posted:
         return item.expected
-    return item.variant.stock + held.get(item.variant.id, 0) if item.variant else None
+    if item.variant is None:
+        return None
+    if item.baseline is not None:
+        return item.baseline
+    return item.variant.stock + held.get(item.variant.id, 0)
 
 
 def _count_brief(db: Session, c: StockCount, held: dict[int, int] | None = None) -> dict:
@@ -570,12 +577,16 @@ def _count_out(db: Session, c: StockCount, touched: int | None = None) -> CountO
     )
 
 
-def _add_count_line(count: StockCount, variant: ProductVariant, quantity: int) -> StockCountItem:
+def _add_count_line(
+    db: Session, count: StockCount, variant: ProductVariant, quantity: int
+) -> StockCountItem:
     line = next((i for i in count.items if i.variant_id == variant.id), None)
     if line is None:
         line = StockCountItem(variant=variant, label=variant.label, counted=0)
         count.items.append(line)
     line.counted += quantity
+    # Counted now: the posting applies the difference from what the shop expects now.
+    line.baseline = count_baseline(db, variant)
     return line
 
 
@@ -644,7 +655,7 @@ def delete_count(count_id: int, db: Session = Depends(get_db)):
 @router.post("/counts/{count_id}/scan", response_model=CountOut)
 def scan_into_count(count_id: int, data: ScanIn, db: Session = Depends(get_db)):
     count = _draft_count(db, count_id)
-    line = _add_count_line(count, _scanned(db, data.code), data.quantity)
+    line = _add_count_line(db, count, _scanned(db, data.code), data.quantity)
     db.commit()
     return _count_out(db, _count(db, count_id), touched=line.id)
 
@@ -652,7 +663,7 @@ def scan_into_count(count_id: int, data: ScanIn, db: Session = Depends(get_db)):
 @router.post("/counts/{count_id}/lines", response_model=CountOut)
 def add_count_line(count_id: int, data: CountLineIn, db: Session = Depends(get_db)):
     count = _draft_count(db, count_id)
-    line = _add_count_line(count, _variant(db, data.variant_id), data.quantity)
+    line = _add_count_line(db, count, _variant(db, data.variant_id), data.quantity)
     db.commit()
     return _count_out(db, _count(db, count_id), touched=line.id)
 
@@ -664,6 +675,8 @@ def update_count_line(
     count = _draft_count(db, count_id)
     line = _count_line(count, line_id)
     line.counted = data.counted
+    if line.variant is not None:
+        line.baseline = count_baseline(db, line.variant)
     db.commit()
     return _count_out(db, _count(db, count_id), touched=line.id)
 
@@ -743,7 +756,7 @@ def add_zero_lines(count_id: int, data: ZeroLinesIn, db: Session = Depends(get_d
             continue
         if variant_id not in had:
             added += 1
-        _add_count_line(count, variants[variant_id], 0)
+        _add_count_line(db, count, variants[variant_id], 0)
     db.commit()
     out = _count_out(db, _count(db, count_id))
     out.zero_added, out.zero_skipped = added, skipped

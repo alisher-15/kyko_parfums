@@ -100,7 +100,7 @@ flowchart LR
 | Компонент | Где | Стек | Что делает |
 |---|---|---|---|
 | Backend API | `backend/app/` | Python 3.11, FastAPI, SQLAlchemy 2, Alembic, Pydantic 2, PyJWT, Pillow, openpyxl, boto3 | Все данные и правила: каталог, цены, заказы, склад, поставщики, аналитика. Swagger на `/docs`. |
-| База | PostgreSQL 16 | `pg_trgm`, своя plpgsql `search_fold` | 37 таблиц (`backend/app/models.py`) и `schema_compat`, миграции `backend/alembic/versions/` (0001–0036); `test_the_models_match_the_migrations` (`alembic check`) держит модели и миграции вместе. |
+| База | PostgreSQL 16 | `pg_trgm`, своя plpgsql `search_fold` | 37 таблиц (`backend/app/models.py`) и `schema_compat`, миграции `backend/alembic/versions/` (0001–0037); `test_the_models_match_the_migrations` (`alembic check`) держит модели и миграции вместе. |
 | Сайт | `frontend/` | Next.js 16 (App Router), React 19, Tailwind 4 | Витрина и админка `/admin` в одном приложении; цены рисует браузер, потому что они зависят от роли; то, что от роли не зависит (карточка товара без цен, заголовки разделов, JSON-LD, sitemap), сервер берёт из публичного API как гость. |
 | Мобильное приложение | `mobile/` | Expo SDK 58, Expo Router, React Native 0.88, React Query | Витрина и вся админка для сотрудников; своего бэкенда нет. |
 | Браузерные тесты | `e2e/` | Playwright | 99 сценариев на сайте и API с чистой базой `kyko_e2e`. |
@@ -209,6 +209,15 @@ sequenceDiagram
 - **Касса (POS)**: `/admin/pos` на сайте или «Касса» в приложении → `routers/admin/store.py` →
   заказ канала `store` сразу «доставлен», скидка кассира ≤ `max_store_discount_percent`,
   проверка `expected_total`; чек на сайте хранится в `sessionStorage` до проведения.
+  Скидка округляется до целого тенге (`pricing.promo_price`); № фискального чека — простой текст.
+- **Заказ из WhatsApp / Instagram / по телефону**: `/admin/orders/new` (только сайт, владелец и
+  кассир) → `POST /admin/orders/quote` и `POST /admin/orders` → те же `orders.quote_items` и
+  `take_lines`, что и оформление на сайте; канал `online` + `taken_via`, без уведомлений.
+- **Оплата заказа с сайта**: `POST /admin/orders/{id}/payment` (владелец и кассир; снять —
+  `DELETE`, только владелец) → `paid_at`, способ, сумма, № фискального чека → «Итоги смены» по дню
+  оплаты (`store._shift`). Оплаченный заказ не отменяется, пока отметку не снимут.
+- **Возврат**: только владелец и кассир, способ возврата обязателен, `request_key` против
+  двойного проведения, сайт и приложение переспрашивают перед проведением.
 - **Склад**: сканер (камера `expo-camera` / клавиатурный сканер) → штрихкод (`services/barcodes.py`,
   UPC-A = EAN-13) → приёмка (`warehouse.py`, средняя себестоимость) или инвентаризация.
 - **Прайсы поставщиков** (Канат — главный, формат 1С; Эрик — по штрихкоду): Excel →
@@ -225,7 +234,9 @@ sequenceDiagram
 - **Заказ поставщику** (владелец): `GET /admin/supplier-orders/{id}` (`services/supplier_orders.py`:
   минус и остаток ниже «Пополнять до», поставщик — по правилу себестоимости) → Excel
   (`…/export`) или черновик приёмки (`POST …/receipt`); сам заказ не хранится.
-- **Пересчёт**: «Что не отсканировано» — `GET /admin/counts/{id}/missing` по бренду или
+- **Пересчёт**: строка помнит остаток + отложенное на момент скана (`baseline`), проведение
+  прибавляет «посчитано − baseline», так продажа между сканом и проведением не теряется.
+  «Что не отсканировано» — `GET /admin/counts/{id}/missing` по бренду или
   разделу (`warehouse.missing_from_count`), «Добавить их с 0» — `POST …/zero-lines`.
 - **Каталог из Excel**: «Импорт Excel» или `python -m app.cli import-catalog` → `services/importer.py`;
   экспорт `GET /admin/products/export` импортируется обратно без изменений. В админке импорт —
@@ -260,8 +271,8 @@ sequenceDiagram
 | `retail` | розничные цены | — |
 | `wholesale` | оптовые + тизер крупного опта | — |
 | `bulk_wholesale` | цены крупного опта | — |
-| `cashier` | розница на витрине | касса + заказы; покупателя ищет (от 3 символов, до 10), списка нет |
-| `warehouse` | розница на витрине | склад + заказы; без закупочных цен, себестоимости и цен поставщиков |
+| `cashier` | розница на витрине | касса + заказы (деньги по заказам: новый заказ, оплата, возврат); покупателя ищет (от 3 символов, до 10), списка нет |
+| `warehouse` | розница на витрине | склад + заказы (без денег: ни оплаты, ни возвратов); без закупочных цен, себестоимости и цен поставщиков |
 | `admin` (владелец) | всё | всё |
 
 Роли и зоны продублированы в `backend/app/permissions.py`, `frontend/src/lib/staff.ts`,

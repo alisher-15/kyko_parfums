@@ -31,7 +31,7 @@
    "id": "postgres",
    "type": "datastore",
    "label": "PostgreSQL 16",
-   "description": "Main database; 29 tables; pg_trgm; search_fold function",
+   "description": "Main database; 36 tables (+ schema_compat); pg_trgm; search_fold function; tests run `alembic check` so models and migrations agree",
    "paths": [
     "backend/app/models.py",
     "backend/alembic/versions/"

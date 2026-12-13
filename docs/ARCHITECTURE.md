@@ -99,7 +99,7 @@ flowchart LR
 | Компонент | Где | Стек | Что делает |
 |---|---|---|---|
 | Backend API | `backend/app/` | Python 3.11, FastAPI, SQLAlchemy 2, Alembic, Pydantic 2, PyJWT, Pillow, openpyxl, boto3 | Все данные и правила: каталог, цены, заказы, склад, поставщики, аналитика. Swagger на `/docs`. |
-| База | PostgreSQL 16 | `pg_trgm`, своя plpgsql `search_fold` | 29 таблиц (`backend/app/models.py`), миграции `backend/alembic/versions/` (0001–0026). |
+| База | PostgreSQL 16 | `pg_trgm`, своя plpgsql `search_fold` | 37 таблиц (`backend/app/models.py`) и `schema_compat`, миграции `backend/alembic/versions/` (0001–0036); `test_the_models_match_the_migrations` (`alembic check`) держит модели и миграции вместе. |
 | Сайт | `frontend/` | Next.js 16 (App Router), React 19, Tailwind 4 | Витрина и админка `/admin` в одном приложении; цены рисует браузер, потому что они зависят от роли; то, что от роли не зависит (карточка товара без цен, заголовки разделов, JSON-LD, sitemap), сервер берёт из публичного API как гость. |
 | Мобильное приложение | `mobile/` | Expo SDK 58, Expo Router, React Native 0.88, React Query | Витрина и вся админка для сотрудников; своего бэкенда нет. |
 | Браузерные тесты | `e2e/` | Playwright | ~67 сценариев на сайте и API с чистой базой `kyko_e2e`. |

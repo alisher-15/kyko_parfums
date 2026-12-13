@@ -111,3 +111,9 @@ def test_new_event_kinds_go_with_a_downgrade():
             )
         )
         conn.execute(text("DELETE FROM analytics_events"))
+
+
+def test_the_models_match_the_migrations():
+    # `alembic check`: autogenerate finds nothing to add, drop or change between the models and
+    # the migrated database (a column or index written in one and forgotten in the other).
+    command.check(alembic_config())

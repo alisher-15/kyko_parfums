@@ -8,7 +8,7 @@ import { PickingPanel } from "@/components/admin/PickingPanel";
 import { OrderHistory } from "@/components/OrderHistory";
 import { OrderItemsTable } from "@/components/OrderItemsTable";
 import { ErrorBox, Spinner, StatusBadge, SuccessBox } from "@/components/ui";
-import { api, downloadFile } from "@/lib/api";
+import { ApiError, api, downloadFile } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import {
   CHANNEL_LABELS,
@@ -92,6 +92,9 @@ export function OrderAdmin({ id }: { id: number }) {
 
   const canEdit = order.status === "new" || order.status === "processing";
   const canPick = !isStore && canEdit;
+  // A paid order's lines stay as paid (the payment and «Итоги смены» hold its sum then): the
+  // server refuses the edit until the owner takes the mark back.
+  const paidLocked = canEdit && !!order.paid_at;
   const canReturn = till && order.status === "delivered" && !order.fully_returned;
   const panelDone = (text: string) => () => {
     setPanel(null);
@@ -163,10 +166,15 @@ export function OrderAdmin({ id }: { id: number }) {
             Собрать заказ
           </button>
         )}
-        {canEdit && (
+        {canEdit && !paidLocked && (
           <button className="btn btn-gold btn-sm" onClick={() => setPanel("edit")}>
             Изменить состав
           </button>
+        )}
+        {paidLocked && (
+          <span className="text-xs text-muted">
+            Заказ оплачен — состав не меняется, пока владелец не снимет отметку об оплате
+          </span>
         )}
         {canReturn && (
           <button className="btn btn-danger btn-sm" onClick={() => setPanel("return")}>
@@ -186,7 +194,7 @@ export function OrderAdmin({ id }: { id: number }) {
           onClose={() => setPanel(null)}
         />
       )}
-      {panel === "edit" && (
+      {panel === "edit" && !paidLocked && (
         <EditItemsPanel
           order={order}
           onDone={panelDone("Состав заказа изменён")}
@@ -262,6 +270,11 @@ export function OrderAdmin({ id }: { id: number }) {
         <PaymentCard order={order} till={till} owner={role === "admin"} onChanged={(text) => {
           setMsg({ ok: true, text });
           reload();
+        }} onStale={(text) => {
+          // The order changed meanwhile (marked by a lost answer's request, or by someone else):
+          // what it is now is shown, not an error.
+          setMsg({ ok: true, text: `Заказ обновлён: ${text}` });
+          reload();
         }} />
       )}
       <OrderItemsTable order={order} admin variantStock={order.variant_stock} />
@@ -316,7 +329,14 @@ export function OrderAdmin({ id }: { id: number }) {
               {order.created_by_email && (
                 <div className="text-muted">Провёл: {order.created_by_email}</div>
               )}
-              <FiscalReceipt order={order} editable={till} onSaved={() => reload()} />
+              <FiscalReceipt
+                order={order}
+                editable={till}
+                onSaved={(text) => {
+                  setMsg({ ok: true, text });
+                  reload();
+                }}
+              />
             </>
           ) : (
             <>
@@ -370,11 +390,14 @@ function PaymentCard({
   till,
   owner,
   onChanged,
+  onStale,
 }: {
   order: AdminOrder;
   till: boolean;
   owner: boolean;
   onChanged: (text: string) => void;
+  /** A 409: the order is no longer as this card shows it (already marked, unmarked, cancelled). */
+  onStale: (text: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [confirmUndo, setConfirmUndo] = useState(false);
@@ -393,7 +416,14 @@ function PaymentCard({
       setConfirmUndo(false);
       onChanged(text);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      if (err instanceof ApiError && err.status === 409) {
+        // E.g. «Оплата этого заказа уже отмечена» after a retry whose first answer was lost.
+        setOpen(false);
+        setConfirmUndo(false);
+        onStale(err.message);
+      } else {
+        setError(err instanceof Error ? err.message : String(err));
+      }
     } finally {
       setBusy(false);
     }
@@ -416,7 +446,7 @@ function PaymentCard({
             </button>
           )}
         </div>
-        <FiscalReceipt order={order} editable={till} onSaved={() => onChanged("Номер чека сохранён")} />
+        <FiscalReceipt order={order} editable={till} onSaved={onChanged} />
         {changed && (
           <p className="text-amber-800">
             Сумма заказа изменилась после оплаты: теперь {money(order.total_amount)}. Разницу
@@ -538,8 +568,8 @@ function PaymentCard({
   );
 }
 
-/** The number of the cash register's fiscal check (a note, no register link): shown, and typed
- * or fixed by the owner or a cashier (PATCH fiscal_receipt). */
+/** The number of the cash register's fiscal check (a note, no register link): shown, and typed,
+ * fixed or cleared (an empty field saved) by the owner or a cashier (PATCH fiscal_receipt). */
 function FiscalReceipt({
   order,
   editable,
@@ -547,7 +577,7 @@ function FiscalReceipt({
 }: {
   order: AdminOrder;
   editable: boolean;
-  onSaved: () => void;
+  onSaved: (text: string) => void;
 }) {
   const [value, setValue] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -556,13 +586,16 @@ function FiscalReceipt({
     return order.fiscal_receipt ? <div>Фискальный чек № {order.fiscal_receipt}</div> : null;
   }
   const text = value ?? order.fiscal_receipt ?? "";
+  const unchanged = text.trim() === (order.fiscal_receipt ?? "");
   const save = async () => {
     setBusy(true);
     setError(null);
     try {
+      // An empty number clears the one saved (typed on the wrong order, say).
+      const cleared = !text.trim();
       await api(`/admin/orders/${order.id}`, { method: "PATCH", body: { fiscal_receipt: text.trim() } });
       setValue(null);
-      onSaved();
+      onSaved(cleared ? "Номер чека убран" : "Номер чека сохранён");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -583,7 +616,7 @@ function FiscalReceipt({
           <button
             type="button"
             className="btn btn-outline btn-sm"
-            disabled={busy || value === null || !text.trim() || text.trim() === order.fiscal_receipt}
+            disabled={busy || value === null || unchanged}
             onClick={save}
           >
             Сохранить

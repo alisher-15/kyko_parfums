@@ -41,6 +41,9 @@ export default function NewOrderPage() {
   const [lines, setLines] = useState<Line[]>([]);
   const [quoted, setQuoted] = useState<{ key: string; quote: Quote } | null>(null);
   const [quoteError, setQuoteError] = useState<string | null>(null);
+  // Bumped to ask for the prices again with the form unchanged: after the server refused the order
+  // (the sum or the range changed meanwhile) and by «Повторить» when the quote failed.
+  const [requote, setRequote] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // This form's order: a retry after a lost answer sends the same key, and the server places the
@@ -48,7 +51,7 @@ export default function NewOrderPage() {
   const nonce = useRef<string | null>(null);
 
   const items = lines.map((l) => ({ variant_id: l.item.variant_id, quantity: l.quantity }));
-  const quoteKey = JSON.stringify([customer?.id ?? null, items]);
+  const quoteKey = JSON.stringify([customer?.id ?? null, items, requote]);
   const quote = quoted?.quote ?? null;
   const fresh = quoted?.key === quoteKey;
 
@@ -57,6 +60,7 @@ export default function NewOrderPage() {
     let cancelled = false;
     const timer = setTimeout(() => {
       const [customer_id, its] = JSON.parse(quoteKey);
+      setQuoteError(null);
       api<Quote>("/admin/orders/quote", { body: { customer_id, items: its } })
         .then((q) => {
           if (cancelled) return;
@@ -116,6 +120,9 @@ export default function NewOrderPage() {
     } catch (e) {
       setError(e instanceof ApiError ? e.message : String(e));
       setBusy(false);
+      // The sum changed or a volume left the range while the form was open: the shown prices are
+      // old. Ask again, so the button waits for the new ones and the next press can go through.
+      if (e instanceof ApiError && e.status === 409) setRequote((n) => n + 1);
     }
   };
 
@@ -155,6 +162,7 @@ export default function NewOrderPage() {
           <CustomerPicker
             customer={customer}
             onChange={setCustomer}
+            customersOnly
             hint="Найдите покупателя с аккаунтом: заказ попадёт в его кабинет, оптовику — его цены. Без аккаунта впишите имя и телефон ниже."
           />
           <div className="card grid gap-3 p-4 sm:grid-cols-2">
@@ -284,7 +292,14 @@ export default function NewOrderPage() {
               {busy ? "Оформляем…" : "Оформить заказ"}
             </button>
           </div>
-          {quoteError && <ErrorBox>{quoteError}</ErrorBox>}
+          {quoteError && (
+            <ErrorBox>
+              Цены не посчитались: {quoteError}{" "}
+              <button type="button" className="font-semibold underline" onClick={() => setRequote((n) => n + 1)}>
+                Повторить
+              </button>
+            </ErrorBox>
+          )}
           {error && <ErrorBox>{error}</ErrorBox>}
         </div>
       </div>

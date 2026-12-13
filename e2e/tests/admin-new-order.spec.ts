@@ -45,6 +45,9 @@ test("кассир оформляет заказ из Instagram и отмеча�
     await expect(page.getByText(/Оплачено/).first()).toBeVisible();
     // Only the owner takes a payment mark back.
     await expect(page.getByRole("button", { name: "Снять отметку" })).toHaveCount(0);
+    // A paid order's lines stay as paid until the owner takes the mark back.
+    await expect(page.getByRole("button", { name: "Изменить состав" })).toHaveCount(0);
+    await expect(page.getByText(/Заказ оплачен — состав не меняется/)).toBeVisible();
 
     const order = await api("GET", `/admin/orders/${orderId}`, admin);
     expect(order.payment_method).toBe("transfer");

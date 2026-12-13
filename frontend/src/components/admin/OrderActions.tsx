@@ -350,7 +350,7 @@ export function ReturnPanel({
   onClose: () => void;
 }) {
   const returnable = order.items.filter((i) => i.quantity - i.returned_quantity > 0);
-  const [qty, setQty] = useState<Record<number, number>>(
+  const [qty, setQtyState] = useState<Record<number, number>>(
     Object.fromEntries(returnable.map((i) => [i.id, 0])),
   );
   const [restock, setRestock] = useState<Record<number, boolean>>(
@@ -364,6 +364,12 @@ export function ReturnPanel({
   // This panel's attempt: a retry of the same return (a lost answer, a double press) sends the
   // same key and the server records it once (`request_key`).
   const nonce = useRef(newNonce());
+  // Other quantities, another sum: the question asked about the old one is closed (and with
+  // nothing left to return it would wait, hidden, to come back with the next unit).
+  const setQty = (next: Record<number, number>) => {
+    setQtyState(next);
+    setConfirming(false);
+  };
 
   const chosen = returnable.filter((i) => qty[i.id] > 0);
   const refund = chosen.reduce((s, i) => s + i.price_applied * qty[i.id], 0);

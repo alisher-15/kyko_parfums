@@ -11,9 +11,9 @@ import { commitSearch, useCommitOnPause, useSuggestions } from "@/lib/search";
  * top brands show before typing, the brands and products it finds while typing, and «Найти»
  * opens the whole list in the catalog.
  */
-export function SearchScreen() {
+export function SearchScreen({ initialQuery = "" }: { initialQuery?: string }) {
   const router = useRouter();
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialQuery.slice(0, 100));
   const suggestions = useSuggestions(text);
   useCommitOnPause(suggestions);
   const submit = (e: FormEvent) => {

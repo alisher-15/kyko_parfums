@@ -81,6 +81,7 @@ flowchart LR
   app --> wa
   uptime --> caddy
   backup --> pg
+  backup -->|"раз в неделю, если есть файлы"| media
   backup -->|"gpg + rclone, каждую ночь"| gdrive
   backup -->|"вторая шифр. копия"| r2
   backup -->|"копия не удалась"| tg

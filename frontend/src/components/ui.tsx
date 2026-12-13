@@ -132,8 +132,14 @@ export function Pagination({
       );
     }
     if (disabled) {
+      // A link with nowhere to go (← on the first page): read as a disabled link, not as text.
       return (
-        <span className={`${className} pointer-events-none opacity-50`} aria-disabled="true" aria-label={extra["aria-label"]}>
+        <span
+          role="link"
+          aria-disabled="true"
+          className={`${className} pointer-events-none opacity-50`}
+          aria-label={extra["aria-label"]}
+        >
           {label}
         </span>
       );

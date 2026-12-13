@@ -30,19 +30,22 @@ function single(params: URLSearchParams, key: string): string | undefined {
 }
 
 /**
- * What names the list, first match wins: a search, a promotion, a section, a brand, a collection,
+ * What names the list, first match wins: a search, a promotion, a section, a collection, a brand,
  * «Для кого». `keys` are the parameters that make that list, the rest are filters on top of it.
  */
 export function catalogSubject(params: URLSearchParams): { kind: string; keys: [string, string][] } {
   const q = params.get("q")?.trim();
   if (q) return { kind: "search", keys: [["q", q]] };
-  for (const key of ["promotion_id", "category_id", "brand_id"]) {
+  for (const key of ["promotion_id", "category_id"]) {
     const value = single(params, key);
     if (value) return { kind: key, keys: [[key, value]] };
   }
+  // A collection before a brand: «Распивы» with a brand ticked is still «Распивы».
   for (const [key] of COLLECTIONS) {
     if (params.get(key) === "true") return { kind: key, keys: [[key, "true"]] };
   }
+  const brand = single(params, "brand_id");
+  if (brand) return { kind: "brand_id", keys: [["brand_id", brand]] };
   const gender = single(params, "gender");
   if (gender && GENDERS[gender]) return { kind: "gender", keys: [["gender", gender]] };
   return { kind: "all", keys: [] };

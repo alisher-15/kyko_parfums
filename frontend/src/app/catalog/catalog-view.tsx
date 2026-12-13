@@ -18,7 +18,7 @@ import { Empty, ErrorBox, Pagination, Spinner } from "@/components/ui";
 import { trackSearch } from "@/lib/analytics";
 import { childrenOf, pathOf, useCategories } from "@/lib/categories";
 import { CURRENCY, GENDER_LABELS, dayMonth, money, percentOff, plural } from "@/lib/format";
-import { promotionTitle } from "@/lib/promotion-title";
+import { catalogHeading, type CatalogNames } from "@/lib/catalog-heading";
 import type { Filters, ProductPage, PromotionPublic } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 
@@ -35,7 +35,9 @@ const SORTS = [
   { value: "popular", label: "Популярные" },
 ];
 
-export function CatalogView() {
+/** `names`: the list's name the server read (a section's, a brand's, a promotion's), for the
+ *  heading until the browser has its own lists. */
+export function CatalogView({ names = {} }: { names?: CatalogNames }) {
   const committed = useSearchParams().toString();
   // A ticked filter shows at once (and its products start loading); the URL catches up when the
   // navigation completes, so a box doesn't untick itself in between.
@@ -90,14 +92,16 @@ export function CatalogView() {
     ? tree?.find((c) => String(c.id) === query.category_id)
     : undefined;
   const path = node && tree ? pathOf(tree, node.id) : [];
-  // Chips under the title: a section's groups; on a group, its own groups or its siblings.
+  // Chips under the title: a node's groups; on a group without groups of its own, its siblings
+  // (the other groups of its section). A section without groups has none: its siblings are
+  // other sections («Наборы», «Аксессуары»), not its subsections.
   const chipParent = node
     ? childrenOf(tree ?? [], node.id).length
       ? node.id
       : node.parent_id
     : null;
   const chips =
-    tree && !query.q && !query.promotion_id ? childrenOf(tree, chipParent) : [];
+    tree && node && chipParent !== null && !query.q && !query.promotion_id ? childrenOf(tree, chipParent) : [];
   const promotion = useApi<PromotionPublic>(
     query.promotion_id ? `/promotions/${encodeURIComponent(query.promotion_id)}` : null,
   );
@@ -166,23 +170,11 @@ export function CatalogView() {
             </nav>
           )}
           <h1 className="font-serif text-4xl font-bold">
-            {query.q
-              ? `«${query.q}»`
-              : query.promotion_id
-                ? promotionTitle(promotion.data?.title)
-                : node
-                  ? node.name
-                  : query.on_sale
-                    ? "Акции"
-                    : query.is_new
-                      ? "Выбор Kyko"
-                      : query.tester
-                        ? "Тестеры"
-                        : query.decant
-                          ? "Распивы"
-                        : query.top
-                          ? "Ниша и люкс"
-                      : "Каталог"}
+            {catalogHeading(params, {
+              section: node?.name ?? names.section,
+              brand: filters.data?.brands.find((b) => String(b.id) === query.brand_id[0])?.name ?? names.brand,
+              promotion: promotion.data?.title ?? names.promotion,
+            })}
           </h1>
           {promotion.data && (
             <p className="mt-1 max-w-2xl text-sm">
@@ -290,6 +282,14 @@ export function CatalogView() {
               page={query.page}
               total={products.data.total}
               pageSize={PAGE_SIZE}
+              // Real links, so search engines follow the pages; a click still stays in the list.
+              href={(page) => {
+                const next = new URLSearchParams(search);
+                if (page > 1) next.set("page", String(page));
+                else next.delete("page");
+                const qs = next.toString();
+                return qs ? `${pathname}?${qs}` : pathname;
+              }}
               onChange={(page) => {
                 update((p) => p.set("page", String(page)), false);
                 window.scrollTo({ top: 0, behavior: "smooth" });

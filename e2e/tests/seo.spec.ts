@@ -91,4 +91,55 @@ test.describe("Поисковики и превью ссылок", () => {
     expect(robots).toContain("Disallow: /api/");
     expect(robots).not.toMatch(/Allow: \/api\/(admin|auth|orders|cart|me)/);
   });
+
+  test("разделы, бренды и подборки: свой заголовок и канонический адрес", async ({ page }) => {
+    const sections: { id: number; parent_id: number | null; name: string }[] = await api("GET", "/categories");
+    const section = sections.find((c) => c.parent_id === null)!;
+    const canonical = () => page.locator("link[rel=canonical]").getAttribute("href");
+
+    // A section's tab says its name, not «Все товары»; a brand ticked on top of it points to it.
+    await page.goto(`/catalog?category_id=${section.id}`);
+    await expect(page).toHaveTitle(`${section.name} — Kyko`);
+    await expect(page.getByRole("heading", { level: 1, name: section.name })).toBeVisible();
+    expect(await canonical()).toBe(`http://localhost:3000/catalog?category_id=${section.id}`);
+    await page.goto(`/catalog?category_id=${section.id}&sort=price_asc&gender=female`);
+    expect(await canonical()).toBe(`http://localhost:3000/catalog?category_id=${section.id}`);
+
+    const brands: { id: number; name: string; product_count: number }[] = await api("GET", "/brands");
+    const brand = brands.find((b) => b.product_count > 0)!;
+    await page.goto(`/catalog?brand_id=${brand.id}`);
+    await expect(page).toHaveTitle(`${brand.name} — Kyko`);
+    await expect(page.getByRole("heading", { level: 1, name: brand.name })).toBeVisible();
+    expect(await canonical()).toBe(`http://localhost:3000/catalog?brand_id=${brand.id}`);
+
+    await page.goto("/catalog?tester=true");
+    await expect(page).toHaveTitle("Тестеры — Kyko");
+    await page.goto("/catalog");
+    await expect(page).toHaveTitle("Все товары — Kyko");
+    expect(await canonical()).toBe("http://localhost:3000/catalog");
+
+    // A section without groups shows no «Подразделы»: its siblings are other sections.
+    const leaf = sections.find((c) => c.parent_id === null && !sections.some((g) => g.parent_id === c.id));
+    if (leaf) {
+      await page.goto(`/catalog?category_id=${leaf.id}`);
+      await expect(page.getByRole("heading", { level: 1, name: leaf.name })).toBeVisible();
+      await expect(page.getByLabel("Подразделы")).toHaveCount(0);
+    }
+  });
+
+  test("страницы каталога — настоящие ссылки", async ({ page }) => {
+    const all = await api("GET", "/products?page_size=1");
+    test.skip(all.total <= 24, "one page of products");
+    await page.goto("/catalog");
+    const pages = page.getByRole("navigation", { name: "Страницы" });
+    const second = pages.getByRole("link", { name: "2", exact: true });
+    await expect(second).toHaveAttribute("href", "/catalog?page=2");
+    await expect(pages.getByRole("link", { name: "Следующая страница" })).toHaveAttribute("href", "/catalog?page=2");
+    await second.click();
+    await expect(page).toHaveURL(/\/catalog\?page=2$/);
+    await expect(pages.getByRole("link", { name: "2", exact: true })).toHaveAttribute("aria-current", "page");
+    await expect
+      .poll(() => page.locator("link[rel=canonical]").getAttribute("href"))
+      .toBe("http://localhost:3000/catalog?page=2");
+  });
 });

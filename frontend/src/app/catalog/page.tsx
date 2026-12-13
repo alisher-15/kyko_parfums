@@ -16,26 +16,36 @@ function toParams(sp: SearchParams): URLSearchParams {
 }
 
 /** The names the address only gives ids of, read as a guest (kept a few minutes), with the
- *  list's size where the API says it. */
-async function names(params: URLSearchParams): Promise<CatalogNames & { count?: number }> {
+ *  list's size where the API says it. `missing`: the API answered and has no such list to show (an
+ *  unknown section or brand, one with nothing on sale, a promotion that is over); an API that is
+ *  down leaves it unset. */
+async function names(params: URLSearchParams): Promise<CatalogNames & { count?: number; missing?: boolean }> {
   const { kind, keys } = catalogSubject(params);
   const id = Number(keys[0]?.[1]);
   if (kind === "category_id") {
-    const node = (await publicCategories())?.find((c) => c.id === id);
-    return node ? { section: node.name, count: node.product_count } : {};
+    // The tree lists only the nodes with products on sale.
+    const tree = await publicCategories();
+    const node = tree?.find((c) => c.id === id);
+    if (node) return { section: node.name, count: node.product_count };
+    return tree ? { missing: true } : {};
   }
   if (kind === "brand_id") {
-    const brand = await publicBrand(id);
-    return brand ? { brand: brand.name, count: brand.product_count } : {};
+    const { brand, missing } = await publicBrand(id);
+    if (!brand) return { missing };
+    return { brand: brand.name, count: brand.product_count, missing: brand.product_count === 0 };
   }
-  if (kind === "promotion_id") return { promotion: (await publicPromotion(id))?.title ?? null };
+  if (kind === "promotion_id") {
+    const { promotion, missing } = await publicPromotion(id);
+    return { promotion: promotion?.title ?? null, missing };
+  }
   return {};
 }
 
 /**
  * Each list has its own title, description and canonical address: a section, a brand, a
  * collection or a promotion, not «Все товары» everywhere; filters on top of a list point to the
- * list itself (lib/catalog-heading.ts). Searches are not indexed.
+ * list itself (lib/catalog-heading.ts). Searches are not indexed, and neither is a list the API
+ * says it doesn't have (`missing`).
  */
 export async function generateMetadata(props: PageProps<"/catalog">): Promise<Metadata> {
   const params = toParams(await props.searchParams);
@@ -46,11 +56,14 @@ export async function generateMetadata(props: PageProps<"/catalog">): Promise<Me
     return { title: `Поиск: ${heading}`, robots: { index: false, follow: true } };
   }
   const title = subject.kind === "all" ? "Все товары" : heading;
-  const url = `${SITE_URL}${catalogCanonical(params)}`;
+  // A list the shop doesn't have (an old link to an ended promotion, a hidden brand): not indexed,
+  // and pointing to the whole catalog rather than to itself.
+  const url = `${SITE_URL}${known.missing ? "/catalog" : catalogCanonical(params)}`;
   return {
     title,
     description: catalogDescription(title, known.count),
     alternates: { canonical: url },
+    ...(known.missing ? { robots: { index: false, follow: true } } : {}),
     openGraph: { ...SITE_OPEN_GRAPH, url, title, description: catalogDescription(title, known.count) },
   };
 }

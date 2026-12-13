@@ -67,14 +67,21 @@ export const publicProduct = cache(
 /** The catalog tree as a guest sees it (nodes with active products), kept a few minutes. */
 export const publicCategories = cache(() => publicApi<Category[]>("/categories", 300));
 
-/** A brand by id (null when there is none), kept a few minutes. */
-export const publicBrand = cache((id: number) =>
-  Number.isInteger(id) && id > 0 ? publicApi<Brand>(`/brands/${id}`, 300) : Promise.resolve(null),
-);
+/** A brand by id, kept a few minutes; `missing` only when the API said there is none (an API that
+ *  is down is not a missing brand). */
+export const publicBrand = cache(async (id: number): Promise<{ brand: Brand | null; missing: boolean }> => {
+  if (!Number.isInteger(id) || id <= 0) return { brand: null, missing: true };
+  const { data, status } = await fetchPublic<Brand>(`/brands/${id}`, 300);
+  return { brand: data, missing: status === 404 };
+});
 
-/** A promotion running today (null when it is over or never was), kept a minute. */
-export const publicPromotion = cache((id: number) =>
-  Number.isInteger(id) && id > 0 ? publicApi<PromotionPublic>(`/promotions/${id}`, 60) : Promise.resolve(null),
+/** A promotion running today, kept a minute; `missing` when the API said it is over or never was. */
+export const publicPromotion = cache(
+  async (id: number): Promise<{ promotion: PromotionPublic | null; missing: boolean }> => {
+    if (!Number.isInteger(id) || id <= 0) return { promotion: null, missing: true };
+    const { data, status } = await fetchPublic<PromotionPublic>(`/promotions/${id}`, 60);
+    return { promotion: data, missing: status === 404 };
+  },
 );
 
 /** A JSON-LD block for a <script type="application/ld+json">, with "<" escaped so a text from the

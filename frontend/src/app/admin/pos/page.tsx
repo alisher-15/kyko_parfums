@@ -948,7 +948,8 @@ function CustomerPicker({
     const term = q.trim();
     let cancelled = false;
     const timer = setTimeout(() => {
-      if (term.length < 2) {
+      // The server finds a customer from 3 characters on (a cashier gets no list of everyone).
+      if (term.length < 3) {
         setResults([]);
         return;
       }

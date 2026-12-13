@@ -774,7 +774,8 @@ function CustomerPicker({
   onChange: (u: AdminUser | null) => void;
 }) {
   const [q, setQ] = useState("");
-  const { data } = useApi<Page<AdminUser>>(q.length >= 2 ? "/admin/users" : null, {
+  // The server finds a customer from 3 characters on (a cashier gets no list of everyone).
+  const { data } = useApi<Page<AdminUser>>(q.trim().length >= 3 ? "/admin/users" : null, {
     q,
     page_size: 6,
   });
@@ -799,7 +800,7 @@ function CustomerPicker({
       <Muted style={{ fontSize: 12 }}>
         Необязательно. Для оптового клиента подставится его цена, продажа попадёт в его историю.
       </Muted>
-      {q.length >= 2 &&
+      {q.trim().length >= 3 &&
         data?.items.map((u) => (
           <Pressable
             key={u.id}

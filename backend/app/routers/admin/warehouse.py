@@ -172,17 +172,24 @@ def _draft_receipt(db: Session, receipt_id: int) -> StockReceipt:
     return receipt
 
 
-def _receipt_brief(r: StockReceipt) -> dict:
+def _owner(user: User) -> bool:
+    """Purchase prices, costs and the suppliers' prices are the owner's alone: the warehouse
+    receives and counts goods without them (README, «Сотрудники: кассир и склад»)."""
+    return user.role == UserRole.admin
+
+
+def _receipt_brief(r: StockReceipt, owner: bool) -> dict:
     return {
         "id": r.id,
         "status": r.status,
         "supplier": r.supplier,
         "number": r.number,
         "total_quantity": r.total_quantity,
-        "total_cost": r.total_cost,
+        "total_cost": r.total_cost if owner else None,
         "lines": len(r.items),
         "created_at": r.created_at,
         "posted_at": r.posted_at,
+        "costs_hidden": not owner,
     }
 
 
@@ -201,15 +208,16 @@ def _supplier_prices(db: Session, variant_ids: list[int]) -> dict[int, list[Line
     }
 
 
-def _receipt_out(r: StockReceipt, touched: int | None = None) -> ReceiptOut:
+def _receipt_out(r: StockReceipt, user: User, touched: int | None = None) -> ReceiptOut:
     draft = r.status == DocumentStatus.draft
+    owner = _owner(user)
     prices = (
         _supplier_prices(object_session(r), [i.variant_id for i in r.items if i.variant_id])
-        if draft
+        if draft and owner
         else {}
     )
     return ReceiptOut(
-        **_receipt_brief(r),
+        **_receipt_brief(r, owner),
         note=r.note,
         created_by_email=_email(r.created_by),
         posted_by_email=_email(r.posted_by),
@@ -220,9 +228,9 @@ def _receipt_out(r: StockReceipt, touched: int | None = None) -> ReceiptOut:
                 label=i.label,
                 sku=i.variant.sku if i.variant else None,
                 quantity=i.quantity,
-                cost_price=i.cost_price,
+                cost_price=i.cost_price if owner else None,
                 stock=i.variant.stock if draft and i.variant else None,
-                current_cost=i.variant.cost_price if draft and i.variant else None,
+                current_cost=i.variant.cost_price if draft and owner and i.variant else None,
                 supplier_prices=prices.get(i.variant_id, []),
             )
             for i in r.items
@@ -315,6 +323,7 @@ def list_receipts(
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
+    user: User = Depends(require_staff),
 ):
     """Newest first. ``q``: the supplier, the invoice number or the receipt's own number.
     Paging: ask for one more than a page (``limit``) from ``offset``; a full answer means more."""
@@ -332,7 +341,7 @@ def list_receipts(
             found.append(StockReceipt.id == number)
         stmt = stmt.where(or_(*found))
     stmt = stmt.order_by(StockReceipt.id.desc()).offset(offset).limit(limit)
-    return [ReceiptBrief(**_receipt_brief(r)) for r in db.scalars(stmt)]
+    return [ReceiptBrief(**_receipt_brief(r, _owner(user))) for r in db.scalars(stmt)]
 
 
 @router.get("/receipts/suppliers", response_model=list[str])
@@ -364,21 +373,28 @@ def create_receipt(
     receipt = StockReceipt(**data.model_dump(), created_by=admin)
     db.add(receipt)
     db.commit()
-    return _receipt_out(_receipt(db, receipt.id))
+    return _receipt_out(_receipt(db, receipt.id), admin)
 
 
 @router.get("/receipts/{receipt_id}", response_model=ReceiptOut)
-def get_receipt(receipt_id: int, db: Session = Depends(get_db)):
-    return _receipt_out(_receipt(db, receipt_id))
+def get_receipt(
+    receipt_id: int, db: Session = Depends(get_db), user: User = Depends(require_staff)
+):
+    return _receipt_out(_receipt(db, receipt_id), user)
 
 
 @router.patch("/receipts/{receipt_id}", response_model=ReceiptOut)
-def update_receipt(receipt_id: int, data: ReceiptIn, db: Session = Depends(get_db)):
+def update_receipt(
+    receipt_id: int,
+    data: ReceiptIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_staff),
+):
     receipt = _draft_receipt(db, receipt_id)
     for field, value in data.model_dump(exclude_unset=True).items():
         setattr(receipt, field, value)
     db.commit()
-    return _receipt_out(_receipt(db, receipt_id))
+    return _receipt_out(_receipt(db, receipt_id), user)
 
 
 @router.delete("/receipts/{receipt_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -388,43 +404,75 @@ def delete_receipt(receipt_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/receipts/{receipt_id}/scan", response_model=ReceiptOut)
-def scan_into_receipt(receipt_id: int, data: ScanIn, db: Session = Depends(get_db)):
+def scan_into_receipt(
+    receipt_id: int,
+    data: ScanIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_staff),
+):
     receipt = _draft_receipt(db, receipt_id)
     line = _add_receipt_line(db, receipt, _scanned(db, data.code), data.quantity)
     db.commit()
-    return _receipt_out(_receipt(db, receipt_id), touched=line.id)
+    return _receipt_out(_receipt(db, receipt_id), user, touched=line.id)
+
+
+def _only_owner_prices(user: User) -> None:
+    # A new line still gets its purchase price from the supplier's list or the last receipt
+    # (_purchase_price); typing one in is the owner's.
+    if not _owner(user):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "Закупочную цену в приёмке указывает только владелец"
+        )
 
 
 @router.post("/receipts/{receipt_id}/lines", response_model=ReceiptOut)
-def add_receipt_line(receipt_id: int, data: ReceiptLineIn, db: Session = Depends(get_db)):
+def add_receipt_line(
+    receipt_id: int,
+    data: ReceiptLineIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_staff),
+):
+    if data.cost_price is not None:
+        _only_owner_prices(user)
     receipt = _draft_receipt(db, receipt_id)
     variant = _variant(db, data.variant_id)
     line = _add_receipt_line(db, receipt, variant, data.quantity, data.cost_price)
     db.commit()
-    return _receipt_out(_receipt(db, receipt_id), touched=line.id)
+    return _receipt_out(_receipt(db, receipt_id), user, touched=line.id)
 
 
 @router.patch("/receipts/{receipt_id}/lines/{line_id}", response_model=ReceiptOut)
 def update_receipt_line(
-    receipt_id: int, line_id: int, data: ReceiptLineUpdate, db: Session = Depends(get_db)
+    receipt_id: int,
+    line_id: int,
+    data: ReceiptLineUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_staff),
 ):
+    changes = data.model_dump(exclude_unset=True)
+    if "cost_price" in changes:
+        _only_owner_prices(user)
     receipt = _draft_receipt(db, receipt_id)
     line = _receipt_line(receipt, line_id)
-    changes = data.model_dump(exclude_unset=True)
     if changes.get("quantity") is not None:
         line.quantity = changes["quantity"]
     if "cost_price" in changes:
         line.cost_price = changes["cost_price"]
     db.commit()
-    return _receipt_out(_receipt(db, receipt_id), touched=line.id)
+    return _receipt_out(_receipt(db, receipt_id), user, touched=line.id)
 
 
 @router.delete("/receipts/{receipt_id}/lines/{line_id}", response_model=ReceiptOut)
-def delete_receipt_line(receipt_id: int, line_id: int, db: Session = Depends(get_db)):
+def delete_receipt_line(
+    receipt_id: int,
+    line_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_staff),
+):
     receipt = _draft_receipt(db, receipt_id)
     receipt.items.remove(_receipt_line(receipt, line_id))
     db.commit()
-    return _receipt_out(_receipt(db, receipt_id))
+    return _receipt_out(_receipt(db, receipt_id), user)
 
 
 @router.post("/receipts/{receipt_id}/post", response_model=ReceiptOut)
@@ -442,7 +490,7 @@ def post_receipt_route(
         )
     post_receipt(db, receipt, admin)
     db.commit()
-    return _receipt_out(_receipt(db, receipt_id))
+    return _receipt_out(_receipt(db, receipt_id), admin)
 
 
 # ---------- Stock counts ----------

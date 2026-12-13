@@ -133,9 +133,12 @@ function ReceiptView({ id }: { id: number }) {
       ok: true,
       title: line.label,
       detail: [
-        line.cost_price !== null
-          ? `Закупочная цена ${tenge(line.cost_price)}`
-          : "Закупочная цена не указана",
+        // The warehouse receives goods without purchase prices: the server leaves them out.
+        r.costs_hidden
+          ? null
+          : line.cost_price !== null
+            ? `Закупочная цена ${tenge(line.cost_price)}`
+            : "Закупочная цена не указана",
         supplierPrices(line),
       ]
         .filter(Boolean)
@@ -188,6 +191,8 @@ function ReceiptView({ id }: { id: number }) {
   };
 
   const withoutCost = receipt.items.filter((i) => i.cost_price === null).length;
+  // The warehouse receives goods without purchase prices: the server leaves them out.
+  const hideCosts = receipt.costs_hidden === true;
 
   return (
     <KeyboardAvoidingView
@@ -243,10 +248,15 @@ function ReceiptView({ id }: { id: number }) {
         <View onLayout={(e) => (linesTop.current = e.nativeEvent.layout.y)}>
           <Block title="Товары">
             <Muted style={{ fontSize: 13 }}>
-              {receipt.items.length} поз. · {receipt.total_quantity} шт. · на сумму{" "}
-              <Txt style={{ fontFamily: fonts.sansBold, fontSize: 13 }}>
-                {tenge(receipt.total_cost)}
-              </Txt>
+              {receipt.items.length} поз. · {receipt.total_quantity} шт.
+              {!hideCosts && (
+                <>
+                  {" · на сумму "}
+                  <Txt style={{ fontFamily: fonts.sansBold, fontSize: 13 }}>
+                    {tenge(receipt.total_cost)}
+                  </Txt>
+                </>
+              )}
             </Muted>
             {receipt.items.length === 0 ? (
               <Muted style={{ textAlign: "center", paddingVertical: 8 }}>
@@ -258,6 +268,7 @@ function ReceiptView({ id }: { id: number }) {
                   key={`${line.id}-${line.quantity}-${line.cost_price}`}
                   line={line}
                   draft={draft}
+                  hideCosts={hideCosts}
                   highlight={line.id === receipt.touched_line_id}
                   onPlaced={(y) => placed(line.id, y)}
                   disabled={busy}
@@ -275,7 +286,7 @@ function ReceiptView({ id }: { id: number }) {
 
         {draft ? (
           <View style={{ gap: 10 }}>
-            {withoutCost > 0 && receipt.items.length > 0 && (
+            {!hideCosts && withoutCost > 0 && receipt.items.length > 0 && (
               <Notice tone="warn">
                 {`У ${withoutCost} поз. не указана закупочная цена: их себестоимость не изменится, а маржа по ним не посчитается.`}
               </Notice>
@@ -431,9 +442,12 @@ function LineRow({
   disabled,
   onChange,
   onDelete,
+  hideCosts,
 }: {
   line: ReceiptLine;
   draft: boolean;
+  /** No purchase price field and no sums (the warehouse role). */
+  hideCosts: boolean;
   highlight: boolean;
   /** Where the row sits in the block «Товары». */
   onPlaced: (y: number) => void;
@@ -548,28 +562,34 @@ function LineRow({
                 onPress={() => step(1)}
               />
             </View>
-            <View style={styles.inline}>
-              <Muted style={{ fontSize: 12 }}>Цена, ₸</Muted>
-              <TextInput
-                value={cost}
-                editable={!disabled}
-                keyboardType="decimal-pad"
-                placeholder="не указана"
-                placeholderTextColor={colors.faint}
-                onChangeText={(t) => setCost(t.replace(/[^\d.,\s]/g, ""))}
-                onBlur={commitCost}
-                onSubmitEditing={commitCost}
-                style={[styles.input, { width: 100 }]}
-                accessibilityLabel="Закупочная цена"
-              />
-            </View>
+            {!hideCosts && (
+              <View style={styles.inline}>
+                <Muted style={{ fontSize: 12 }}>Цена, ₸</Muted>
+                <TextInput
+                  value={cost}
+                  editable={!disabled}
+                  keyboardType="decimal-pad"
+                  placeholder="не указана"
+                  placeholderTextColor={colors.faint}
+                  onChangeText={(t) => setCost(t.replace(/[^\d.,\s]/g, ""))}
+                  onBlur={commitCost}
+                  onSubmitEditing={commitCost}
+                  style={[styles.input, { width: 100 }]}
+                  accessibilityLabel="Закупочная цена"
+                />
+              </View>
+            )}
           </>
         ) : (
           <Txt style={{ fontSize: 14 }}>
-            {line.quantity} шт. × {tenge(line.cost_price)}
+            {hideCosts
+              ? `${line.quantity} шт.`
+              : `${line.quantity} шт. × ${tenge(line.cost_price)}`}
           </Txt>
         )}
-        <Txt style={{ marginLeft: "auto", fontFamily: fonts.sansBold }}>{tenge(sum)}</Txt>
+        {!hideCosts && (
+          <Txt style={{ marginLeft: "auto", fontFamily: fonts.sansBold }}>{tenge(sum)}</Txt>
+        )}
       </View>
     </View>
   );

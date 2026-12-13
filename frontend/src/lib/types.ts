@@ -875,10 +875,13 @@ export interface ReceiptBrief {
   supplier: string | null;
   number: string | null;
   total_quantity: number;
-  total_cost: number;
+  /** null for the warehouse: purchase prices and costs are the owner's alone. */
+  total_cost: number | null;
   lines: number;
   created_at: string;
   posted_at: string | null;
+  /** True when the purchase prices are left out for this viewer (the warehouse role). */
+  costs_hidden?: boolean;
 }
 
 export interface Receipt extends ReceiptBrief {

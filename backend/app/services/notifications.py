@@ -1,19 +1,21 @@
 """Messages about a new online order, kept in the database until they are sent.
 
 Checkout writes one `order_notifications` row per message in the same transaction as the order
-(`plan`): Telegram to each connected chat, one push to the staff's phones, the «order placed»
-email to the customer. After the response a background task sends them (`deliver`): a first
-try, then a few more after growing pauses (`RETRY_DELAYS`). A message that went out gets
-`sent_at` and is never sent again. What is still unsent when the process stops (a restart
-right after an order, Telegram or the mail server down for long) is sent when the app starts
-again (`resend_pending`, a thread started by app.main), if the order is under `RESEND_WITHIN`
-old. After `MAX_ATTEMPTS` tries in all a message is given up (`failed_at`) and logged as an
-error, which reaches Sentry.
+(`plan`): Telegram to each connected chat, a push to each of the staff's phones (`target` = its
+`push_tokens.id`), the «order placed» email to the customer. After the response a background
+task sends them (`deliver`): a first try, then a few more after growing pauses (`RETRY_DELAYS`).
+A message that went out gets `sent_at` and is never sent again. What is still unsent when the
+process stops (a restart right after an order, Telegram or the mail server down for long) is
+sent when the app starts again (`resend_pending`, a thread started by app.main), if the order
+is under `RESEND_WITHIN` old. After `MAX_ATTEMPTS` tries in all a message is given up
+(`failed_at`) and logged as an error, which reaches Sentry.
 
 Each try locks its row (FOR UPDATE SKIP LOCKED) and checks that it is still unsent, so the
 background task and the start-up pass never send the same message twice. Delivery is at least
 once: a process killed between the send and its commit sends that one message again on the
-next start. The text is made from the order when it is sent.
+next start. The text is made from the order when it is sent. A message whose order has been
+cancelled meanwhile is not sent and counts as done (`sent_at`, with `last_error` saying why):
+nobody needs to hear of a new order that is already cancelled.
 
 Status news (processing, shipped...) still goes the old way, once, in the background
 (routers/admin/orders.py).
@@ -27,7 +29,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app.db import SessionLocal
-from app.models import Order, OrderNotification, TelegramRecipient
+from app.models import Order, OrderNotification, OrderStatus, TelegramRecipient
 from app.services import email, push, telegram
 from app.services.orders import order_load_options
 
@@ -45,6 +47,9 @@ MAX_ATTEMPTS = 8
 RESEND_WITHIN = timedelta(days=3)
 # Sent and given-up rows are removed at start after this long.
 KEEP = timedelta(days=30)
+
+# `last_error` of a message not sent because its order was cancelled first.
+CANCELLED = "заказ отменён, не отправлено"
 
 # time.sleep, replaced in the tests.
 sleep = time.sleep
@@ -67,9 +72,13 @@ def plan(db: Session, order: Order) -> list[OrderNotification]:
             OrderNotification(order=order, kind=TELEGRAM, target=str(r.chat_id))
             for r in telegram.recipients(db)
         ]
-    # The staff's phones, not the buyer's own (the owner ordering for themselves).
-    if push.enabled() and push.staff_tokens(db, exclude_user_id=order.user_id):
-        rows.append(OrderNotification(order=order, kind=PUSH))
+    # The staff's phones, not the buyer's own (the owner ordering for themselves); one row per
+    # phone, so a phone Expo didn't take is tried again alone.
+    if push.enabled():
+        rows += [
+            OrderNotification(order=order, kind=PUSH, target=str(p.id))
+            for p in push.staff_phones(db, exclude_user_id=order.user_id)
+        ]
     if email.enabled() and email.recipient(order):
         rows.append(OrderNotification(order=order, kind=EMAIL))
     db.add_all(rows)
@@ -142,6 +151,11 @@ def _try(notification_id: int) -> bool:
             order = db.scalars(
                 select(Order).where(Order.id == row.order_id).options(*order_load_options())
             ).one()
+            if order.status == OrderStatus.cancelled:
+                row.sent_at, row.last_error = _now(), CANCELLED
+                log.info("Order %s notification (%s) not sent: %s", order.id, row.kind, CANCELLED)
+                db.commit()
+                return True
             _send(db, row, order)
         except Skipped as e:
             row.failed_at, row.last_error = _now(), str(e)[:255]
@@ -201,9 +215,11 @@ def _send(db: Session, row: OrderNotification, order: Order) -> None:
     elif row.kind == PUSH:
         if not push.enabled():
             raise Skipped("уведомления выключены")
-        tokens = push.staff_tokens(db, exclude_user_id=order.user_id)
+        phones = push.staff_phones(db, exclude_user_id=order.user_id)
+        # A row with no phone (written before rows were per phone) goes to them all.
+        tokens = [p.token for p in phones if not row.target or str(p.id) == row.target]
         if not tokens:
-            raise Skipped("нет телефонов")
+            raise Skipped("телефон больше не получает уведомления")
         push.deliver(tokens, *push.new_order(order), {"admin_order_id": order.id})
     elif row.kind == EMAIL:
         to = email.recipient(order)

@@ -1126,11 +1126,13 @@ class TelegramRecipient(Base):
 
 class OrderNotification(Base):
     """One message about a new online order that must go out: Telegram to one connected chat
-    (`target` = its chat id), a push to the staff's phones or the email to the customer.
+    (`target` = its chat id), a push to one of the staff's phones (`target` = its
+    `push_tokens.id`) or the email to the customer.
 
     Written with the order, in the same transaction, and sent after the response with a few
     tries; what is still unsent when the app stops is sent again when it starts
-    (services/notifications.py). `sent_at` set = sent, never sent again; `failed_at` = given up.
+    (services/notifications.py). `sent_at` set = done, never sent again (sent, or its order
+    was cancelled first: then `last_error` says so); `failed_at` = given up.
     """
 
     __tablename__ = "order_notifications"

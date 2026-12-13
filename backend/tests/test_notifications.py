@@ -12,7 +12,7 @@ from sqlalchemy import select, text
 from app.config import get_settings
 from app.db import SessionLocal
 from app.main import app
-from app.models import OrderNotification, UserRole
+from app.models import Order, OrderNotification, OrderStatus, PushToken, UserRole
 from app.services import email, notifications, push, telegram
 from tests.conftest import login, make_user
 from tests.test_push import STAFF_PHONE, Sent
@@ -233,6 +233,86 @@ def test_the_staffs_phones_are_tried_again(client, db, catalog, monkeypatch):
     assert messages[0]["data"] == {"admin_order_id": order["id"]}
     (row,) = rows(db)
     assert (row.kind, row.attempts) == ("push", 2) and row.sent_at is not None
+
+
+CASHIER_PHONE = "ExponentPushToken[cccccccccccccccccccccc]"
+
+
+def test_only_the_phones_expo_did_not_take_are_tried_again(client, db, catalog, monkeypatch):
+    fake, refused = Sent(), [STAFF_PHONE]
+
+    def call(messages):
+        # Expo's push service fails on the owner's phone's request, once.
+        if any(m["to"] in refused for m in messages):
+            refused.clear()
+            raise push.PushError("сервис уведомлений Expo не отвечает")
+        return fake(messages)
+
+    monkeypatch.setattr(push, "enabled", lambda: True)
+    monkeypatch.setattr(push, "call", call)
+    make_user(db, "owner@example.com", UserRole.admin)
+    make_user(db, "cashier@example.com", UserRole.cashier)
+    for who, token in (("owner@example.com", STAFF_PHONE), ("cashier@example.com", CASHIER_PHONE)):
+        client.post("/api/me/push-tokens", json={"token": token}, headers=login(client, who))
+    phones = {t.token: t.id for t in db.scalars(select(PushToken))}
+
+    item = {"variant_id": catalog["coco50"].id, "quantity": 1}
+    order = client.post("/api/orders", json={**CHECKOUT, "items": [item]}).json()
+    # Each phone got the news exactly once: the cashier's on the first try, the owner's on the
+    # second; the try again did not reach the cashier's phone a second time.
+    assert sorted(m["to"] for messages in fake for m in messages) == sorted(
+        [STAFF_PHONE, CASHIER_PHONE]
+    )
+    assert all(m["data"] == {"admin_order_id": order["id"]} for messages in fake for m in messages)
+    by_target = {r.target: r for r in rows(db)}
+    assert set(by_target) == {str(phones[STAFF_PHONE]), str(phones[CASHIER_PHONE])}
+    assert by_target[str(phones[STAFF_PHONE])].attempts == 2
+    assert by_target[str(phones[CASHIER_PHONE])].attempts == 1
+    assert all(r.sent_at is not None and r.kind == "push" for r in by_target.values())
+
+    # Nothing is left for the next start.
+    notifications.resend_pending()
+    assert sum(len(messages) for messages in fake) == 2
+
+
+def test_a_phone_signed_out_before_the_send_is_skipped(client, db, catalog, monkeypatch):
+    fake = Sent()
+    monkeypatch.setattr(push, "enabled", lambda: True)
+    monkeypatch.setattr(push, "call", fake)
+    make_user(db, "owner@example.com", UserRole.admin)
+    owner = login(client, "owner@example.com")
+    client.post("/api/me/push-tokens", json={"token": STAFF_PHONE}, headers=owner)
+    monkeypatch.setattr(notifications, "deliver", lambda ids: None)
+    item = {"variant_id": catalog["coco50"].id, "quantity": 1}
+    client.post("/api/orders", json={**CHECKOUT, "items": [item]})
+    client.post("/api/auth/push-tokens/forget", json={"token": STAFF_PHONE})
+
+    monkeypatch.setattr(notifications, "deliver", DELIVER)
+    notifications.resend_pending()
+    assert fake == []
+    (row,) = rows(db)
+    assert row.failed_at is not None and row.last_error == "телефон больше не получает уведомления"
+
+
+def test_a_cancelled_order_is_not_announced(client, auth, catalog, db, tg, monkeypatch, caplog):
+    add_recipient(db, 111, "Айгерим")
+    monkeypatch.setattr(notifications, "deliver", lambda ids: None)
+    order = place_order(client, auth, catalog)
+    # Cancelled before the message went out (the app restarted, Telegram was down...).
+    db.get(Order, order["id"]).status = OrderStatus.cancelled
+    db.commit()
+
+    monkeypatch.setattr(notifications, "deliver", DELIVER)
+    notifications.resend_pending()
+    sends = [p for m, p in tg.calls if m == "sendMessage"]
+    assert tg.sent() == [] and sends == []
+    (row,) = rows(db)
+    # Done, not given up: no error reaches Sentry, and it is never tried again.
+    assert row.sent_at is not None and row.failed_at is None
+    assert row.last_error == notifications.CANCELLED
+    assert "not sent after" not in caplog.text
+    notifications.resend_pending()
+    assert [p for m, p in tg.calls if m == "sendMessage"] == []
 
 
 def test_nothing_is_stored_when_nothing_is_set_up(client, auth, catalog, db):

@@ -55,6 +55,12 @@ class Throttle:
                 return 0
             return int(hits[0] + self.window - now) + 1
 
+    def count(self, key: str) -> int:
+        """How many hits the key has within the window."""
+        with self._lock:
+            hits = self._prune(key, time.monotonic())
+            return len(hits) if hits else 0
+
     def room(self, key: str) -> int:
         """How many more hits the key may have now."""
         with self._lock:
@@ -122,9 +128,13 @@ HOUR = 60 * 60
 
 # Wrong passwords per (address, email): only a guesser's own address is locked, so nobody can
 # keep the owner out of his account from elsewhere. And per address over all emails, so one
-# address can't guess its way through many accounts.
+# address can't guess its way through many accounts. And per email over all addresses, with a
+# high limit: past it, every address that has itself typed a wrong password for that email is
+# locked (a guesser with many addresses), while an address with no failures for it (the owner on
+# his own phone) still signs in (routers/auth.py, ``_check_guessing``).
 login_failures = Throttle(limit=_s.limit_login_failures, window=15 * 60)
 login_failures_per_ip = Throttle(limit=_s.limit_login_failures_per_ip, window=15 * 60)
+login_failures_per_email = Throttle(limit=_s.limit_login_failures_per_email, window=15 * 60)
 # Password-reset emails per address.
 reset_emails = Throttle(limit=3, window=HOUR)
 # New accounts per client address.

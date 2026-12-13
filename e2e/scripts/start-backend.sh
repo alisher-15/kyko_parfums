@@ -17,7 +17,9 @@ export TELEGRAM_BOT_TOKEN=""  # no order messages from test orders, even with a 
 export EXPO_PUSH_URL=""  # no order notifications to Expo from test orders
 # Every test comes from 127.0.0.1: the limits per client address (app/services/throttle.py) would
 # stop a run that signs up dozens of customers and places their orders. The per-email password
-# lockout (10 wrong passwords) stays as on the live site: security.spec checks it.
+# lockout (10 wrong passwords) stays as on the live site: security.spec checks it. So does the
+# count per email over all addresses (LIMIT_LOGIN_FAILURES_PER_EMAIL, 100): from one address an
+# email gets at most 10 wrong passwords in 15 minutes, so a run never reaches it.
 export LIMIT_REGISTRATIONS_PER_IP=100000 LIMIT_GUEST_ORDERS_PER_IP=100000
 export LIMIT_ORDERS_PER_USER=100000 LIMIT_LOGIN_FAILURES_PER_IP=100000 LIMIT_EVENTS_PER_IP=100000
 

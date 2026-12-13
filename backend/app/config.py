@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     # operator puts many customers behind one address. The browser tests raise some of them.
     limit_login_failures: int = 10  # wrong passwords per (address, email) in 15 min
     limit_login_failures_per_ip: int = 50  # wrong passwords per address, any emails, in 15 min
+    # Wrong passwords per email, any addresses, in 15 min; past it only the addresses that have
+    # themselves failed for that email are locked.
+    limit_login_failures_per_email: int = 100
     limit_registrations_per_ip: int = 10  # new accounts per address an hour
     limit_guest_orders_per_phone: int = 3  # orders without an account per phone number an hour
     limit_guest_orders_per_ip: int = 10  # orders without an account per address an hour

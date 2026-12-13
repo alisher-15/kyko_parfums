@@ -58,6 +58,7 @@ from app.services.email import send_password_reset
 from app.services.throttle import (
     client_ip,
     login_failures,
+    login_failures_per_email,
     login_failures_per_ip,
     registrations_per_ip,
     reset_emails,
@@ -83,18 +84,26 @@ def session_revoked(db: Session, session_id: str) -> bool:
 
 
 # ---------- Password guessing (services/throttle.py) ----------
-# Wrong passwords count per (address, email) and per address: the owner, typing from his own
-# address, is never locked out by someone guessing his password from elsewhere.
+# Wrong passwords count per (address, email), per address and per email: the owner, typing from
+# his own address, is never locked out by someone guessing his password from elsewhere. The count
+# per email stops a guesser with many addresses: once that email has had
+# LIMIT_LOGIN_FAILURES_PER_EMAIL wrong passwords, an address that has itself typed a wrong one for
+# it waits, so each address gets one guess, not ten; an address with none still signs in.
+
+
+def _email_key(email: str) -> str:
+    return email.strip().lower()
 
 
 def _password_key(ip: str, email: str) -> str:
-    return f"{ip}|{email.strip().lower()}"
+    return f"{ip}|{_email_key(email)}"
 
 
 def _check_guessing(ip: str, email: str, message: str) -> None:
-    wait = max(
-        login_failures.retry_after(_password_key(ip, email)), login_failures_per_ip.retry_after(ip)
-    )
+    pair = _password_key(ip, email)
+    wait = max(login_failures.retry_after(pair), login_failures_per_ip.retry_after(ip))
+    if not wait and login_failures.count(pair):
+        wait = login_failures_per_email.retry_after(_email_key(email))
     if wait:
         raise too_many(wait, message)
 
@@ -102,11 +111,13 @@ def _check_guessing(ip: str, email: str, message: str) -> None:
 def _wrong_password(ip: str, email: str) -> None:
     login_failures.hit(_password_key(ip, email))
     login_failures_per_ip.hit(ip)
+    login_failures_per_email.hit(_email_key(email))
 
 
 def _right_password(ip: str, email: str) -> None:
     # The address's own count stays: signing in to an account of one's own must not reset a
-    # guesser's count over other accounts.
+    # guesser's count over other accounts. Nor does the email's: the owner signing in must not
+    # give a guesser with many addresses a fresh hundred.
     login_failures.reset(_password_key(ip, email))
 
 

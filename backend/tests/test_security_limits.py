@@ -93,6 +93,51 @@ def test_one_address_guessing_many_accounts_is_stopped(db, monkeypatch):
         assert _login(other, "victim@example.com") == 200
 
 
+def test_a_guesser_with_many_addresses_gets_one_guess_each_past_the_email_limit(db, monkeypatch):
+    monkeypatch.setattr(throttle.login_failures_per_email, "limit", 6)
+    make_user(db, "owner@example.com", UserRole.admin)
+    # Three addresses, two wrong passwords each: the email's limit is reached, no pair's is.
+    for n in range(3):
+        with from_ip(f"203.0.113.{n}") as attacker:
+            for i in range(2):
+                assert _login(attacker, "owner@example.com", f"guess-{n}-{i}") == 401
+    # An address that has failed for this email now waits, even with the right password.
+    with from_ip("203.0.113.0") as attacker:
+        r = attacker.post(
+            "/api/auth/login", json={"email": "owner@example.com", "password": PASSWORD}
+        )
+        assert r.status_code == 429 and int(r.headers["Retry-After"]) > 0
+    # A fresh address gets one guess, then waits too.
+    with from_ip("203.0.113.50") as fresh:
+        assert _login(fresh, "owner@example.com", "guess-fresh") == 401
+        assert _login(fresh, "owner@example.com", "guess-fresh-2") == 429
+    # Other emails are not touched: the lock is per email.
+    make_user(db, "other@example.com")
+    with from_ip("203.0.113.0") as attacker:
+        assert _login(attacker, "other@example.com") == 200
+
+
+def test_the_owner_with_no_failures_signs_in_past_the_email_limit(db, monkeypatch):
+    monkeypatch.setattr(throttle.login_failures_per_email, "limit", 4)
+    make_user(db, "owner@example.com", UserRole.admin)
+    for n in range(4):
+        with from_ip(f"203.0.113.{n}") as attacker:
+            assert _login(attacker, "Owner@Example.com ", "guess-guess") == 401
+    assert throttle.login_failures_per_email.retry_after("owner@example.com") > 0
+    # The owner on his own phone has never failed for this email: he signs in, and can still
+    # sign in again later (a right password leaves no failure behind).
+    with from_ip("198.51.100.7") as owner:
+        assert _login(owner, "owner@example.com") == 200
+        assert _login(owner, "owner@example.com") == 200
+        # A typo of his own counts like anyone's: past the email's limit he then waits too.
+        assert _login(owner, "owner@example.com", "typo-typo") == 401
+        assert _login(owner, "owner@example.com") == 429
+
+
+def test_the_email_limit_defaults_to_a_hundred():
+    assert Settings(_env_file=None).limit_login_failures_per_email == 100
+
+
 def test_change_password_and_delete_count_with_the_login(client, db):
     make_user(db, "me@example.com")
     h = login(client, "me@example.com")

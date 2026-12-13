@@ -21,7 +21,8 @@ import {
   volumeLabel,
 } from "@/lib/format";
 import { rememberViewed } from "@/lib/recent";
-import type { PricingRules, ProductDetail, VariantPublic } from "@/lib/types";
+import { hasTitleText } from "@/lib/promotion-title";
+import type { Deal, PricingRules, ProductDetail, VariantPublic } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 
 export function ProductView({ id }: { id: number }) {
@@ -311,10 +312,8 @@ function Purchase({
           {variant.is_tester && <span className="chip">Тестер</span>}
           {variant.is_decant && <span className="chip">Распив</span>}
         </div>
-        {variant.deal && (
-          <p className="mt-1 text-sm text-muted">
-            «{variant.deal.title}»{variant.deal.ends_on && ` — до ${dayMonth(variant.deal.ends_on)}`}
-          </p>
+        {variant.deal && dealLine(variant.deal) && (
+          <p className="mt-1 text-sm text-muted">{dealLine(variant.deal)}</p>
         )}
 
         {(variant.wholesale_price !== null || variant.bulk_price !== null) && (
@@ -402,6 +401,13 @@ function Purchase({
 
     </div>
   );
+}
+
+/** «Весна» — до 31 декабря; a title with nothing to read («.» of a finished banner) is left out. */
+function dealLine(deal: Deal): string {
+  const ends = deal.ends_on ? `до ${dayMonth(deal.ends_on)}` : "";
+  if (!hasTitleText(deal.title)) return ends && `Действует ${ends}`;
+  return [`«${deal.title.trim()}»`, ends].filter(Boolean).join(" — ");
 }
 
 /** "Товар" or "Тестер". Volumes and their prices are chosen below. */

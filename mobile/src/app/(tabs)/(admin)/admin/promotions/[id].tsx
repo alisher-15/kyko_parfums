@@ -36,6 +36,7 @@ import {
   volumeLabel,
 } from "@/lib/format";
 import { pathOf } from "@/lib/categories";
+import { hasTitleText } from "@/lib/promotion-title";
 import { useApi } from "@/lib/queries";
 import type { Brand, BrandBrief, Page } from "@/lib/types";
 import { colors, fonts, radius } from "@/theme";
@@ -250,6 +251,12 @@ function PromotionForm({ promotion }: { promotion?: Promotion }) {
           value={form.title}
           onChangeText={set("title")}
           testID="promotion-title"
+          // A dot typed for a finished banner: the shop shows «Акция» (lib/promotion-title.ts).
+          hint={
+            form.title.trim() && !hasTitleText(form.title)
+              ? "В названии нет ни буквы, ни цифры: на сайте и в приложении акция будет называться «Акция». Название читают незрячие покупатели и поисковики — лучше написать, что на баннере."
+              : undefined
+          }
         />
         <Field
           label="Текст на баннере"

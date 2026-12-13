@@ -8,6 +8,7 @@ import { useAuth } from "@/lib/auth";
 import { useCart } from "@/lib/cart";
 import { TengeNote, useCurrency } from "@/lib/currency";
 import { TIER_LABELS, volumeLabel } from "@/lib/format";
+import { promotionLabel } from "@/lib/promotion-title";
 import { useQuote } from "@/lib/use-quote";
 
 export default function CartPage() {
@@ -97,7 +98,7 @@ export default function CartPage() {
                       )}
                       <div className="mt-1 text-[11px] text-gold">
                         {line.promotion_title
-                          ? `Акция «${line.promotion_title}»`
+                          ? promotionLabel(line.promotion_title)
                           : TIER_LABELS[line.price_tier]}
                       </div>
                     </>

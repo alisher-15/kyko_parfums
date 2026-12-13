@@ -18,6 +18,7 @@ import { Empty, ErrorBox, Pagination, Spinner } from "@/components/ui";
 import { trackSearch } from "@/lib/analytics";
 import { childrenOf, pathOf, useCategories } from "@/lib/categories";
 import { CURRENCY, GENDER_LABELS, dayMonth, money, percentOff, plural } from "@/lib/format";
+import { promotionTitle } from "@/lib/promotion-title";
 import type { Filters, ProductPage, PromotionPublic } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 
@@ -168,7 +169,7 @@ export function CatalogView() {
             {query.q
               ? `«${query.q}»`
               : query.promotion_id
-                ? (promotion.data?.title ?? "Акция")
+                ? promotionTitle(promotion.data?.title)
                 : node
                   ? node.name
                   : query.on_sale

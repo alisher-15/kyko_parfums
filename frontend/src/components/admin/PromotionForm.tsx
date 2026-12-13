@@ -5,6 +5,7 @@ import { ErrorBox, Field, SuccessBox } from "@/components/ui";
 import { api } from "@/lib/api";
 import { categoryOptions } from "@/lib/categories";
 import { dayMonth, isEmptyDecant, money, percentOff, volumeLabel } from "@/lib/format";
+import { hasTitleText } from "@/lib/promotion-title";
 import type { AdminCategory, AdminProduct, Brand, BrandBrief, Page, Promotion } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 import { CreativeMaker } from "./CreativeMaker";
@@ -150,7 +151,18 @@ export function PromotionForm({
         </p>
       </div>
       <div className="min-w-0 space-y-4">
-        <Field label="Название">
+        <Field
+          label="Название"
+          hint={
+            // A dot typed for a finished banner: the shop shows «Акция» (lib/promotion-title.ts).
+            form.title.trim() && !hasTitleText(form.title) ? (
+              <span className="text-amber-700">
+                В названии нет ни буквы, ни цифры: на сайте и в приложении акция будет называться «Акция».
+                Название читают незрячие покупатели и поисковики — лучше написать, что на баннере.
+              </span>
+            ) : undefined
+          }
+        >
           <input
             className="input"
             required

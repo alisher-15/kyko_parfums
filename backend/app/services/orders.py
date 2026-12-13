@@ -226,6 +226,11 @@ def restock(db: Session, order: Order, user: User | None = None) -> None:
 
 
 EDITABLE = {OrderStatus.new, OrderStatus.processing}
+# Why a paid order's lines don't change (the clients show it as it is).
+PAID_ORDER_LOCKED = (
+    "Заказ оплачен: состав не меняется. Сначала владелец снимает отметку об оплате — "
+    "тогда состав можно изменить"
+)
 
 
 def edit_items(
@@ -249,6 +254,10 @@ def edit_items(
         raise HTTPException(
             status.HTTP_409_CONFLICT, "Состав можно менять только у нового заказа или в обработке"
         )
+    if order.paid_at is not None:
+        # The payment holds the order's sum then (paid_amount, «Итоги смены»): a new total would
+        # leave the shift and the order disagreeing, as a cancel would.
+        raise HTTPException(status.HTTP_409_CONFLICT, PAID_ORDER_LOCKED)
     by_id = {i.id: i for i in order.items}
     unknown = set(quantities) - set(by_id)
     if unknown:

@@ -157,6 +157,28 @@ def test_new_order_checks(client, auth, catalog):
         assert r.status_code == 403
 
 
+def test_new_order_is_never_a_staff_accounts(client, auth, catalog, db):
+    """The customer of a manual order is a customer: a staff account would get the order in its
+    own «Мои заказы» and the buyer none (the till may still sell to an employee)."""
+    owner = auth(UserRole.admin)
+    coco50 = catalog["coco50"]
+    for role in (UserRole.cashier, UserRole.warehouse, UserRole.admin):
+        staff = make_user(db, f"staff-{role.value}@example.com", role)
+        r = new_order(client, owner, [line(coco50)], customer_id=staff.id)
+        assert r.status_code == 422
+        assert "сотрудника" in r.json()["detail"]
+        r = client.post(
+            "/api/admin/orders/quote",
+            json={"customer_id": staff.id, "items": [line(coco50)]},
+            headers=owner,
+        )
+        assert r.status_code == 422
+    db.expire_all()
+    assert db.get(ProductVariant, coco50.id).stock == 10
+    buyer = make_user(db, "buyer@example.com", UserRole.retail)
+    assert new_order(client, owner, [line(coco50)], customer_id=buyer.id).status_code == 201
+
+
 def test_new_order_retried_with_its_key_is_placed_once(client, auth, catalog, db):
     cashier, other = auth(UserRole.cashier), auth(UserRole.admin)
     coco50 = catalog["coco50"]
@@ -289,11 +311,50 @@ def test_till_sale_is_not_marked_and_keeps_its_fiscal_number(client, auth, catal
     r = client.patch(url, json={"fiscal_receipt": "78"}, headers=cashier)
     assert r.json()["fiscal_receipt"] == "78"
     assert r.json()["events"][-1]["message"] == "Фискальный чек № 78"
-    # Blank: no change.
-    assert (
-        client.patch(url, json={"fiscal_receipt": " "}, headers=cashier).json()["fiscal_receipt"]
-        == "78"
+    # Left out of the request: no change.
+    r = client.patch(url, json={"admin_note": "Пакет"}, headers=cashier)
+    assert r.json()["fiscal_receipt"] == "78"
+    # Sent blank (or null): cleared, a number typed on the wrong sale say; the warehouse can't.
+    assert client.patch(url, json={"fiscal_receipt": ""}, headers=warehouse).status_code == 403
+    r = client.patch(url, json={"fiscal_receipt": " "}, headers=cashier).json()
+    assert r["fiscal_receipt"] is None
+    assert r["events"][-1]["message"] == "Номер фискального чека убран"
+    events = len(r["events"])
+    r = client.patch(url, json={"fiscal_receipt": None}, headers=cashier).json()
+    assert (r["fiscal_receipt"], len(r["events"])) == (None, events)  # nothing to clear
+
+
+def test_paid_order_lines_are_not_edited(client, auth, catalog, db):
+    """A payment holds the order's sum then (`paid_amount`, «Итоги смены»): its lines don't
+    change until the owner takes the mark back, as with a cancel."""
+    owner, cashier = auth(UserRole.admin), auth(UserRole.cashier)
+    coco50, coco100 = catalog["coco50"], catalog["coco100"]
+    order = new_order(client, cashier, [line(coco50, 2)]).json()
+    item_id = order["items"][0]["id"]
+    pay(client, cashier, order["id"], method="cash")
+    url = f"/api/admin/orders/{order['id']}/items"
+    edits = (
+        {"items": [{"order_item_id": item_id, "quantity": 1}]},
+        {"items": [{"order_item_id": item_id, "quantity": 3}]},
+        {"items": [], "add": [line(coco100)]},
+        {"items": [{"order_item_id": item_id, "quantity": 1}], "dry_run": True},
     )
+    for body in edits:
+        r = client.patch(url, json=body, headers=cashier)
+        assert r.status_code == 409, body
+        assert "оплачен" in r.json()["detail"] and "снимает отметку" in r.json()["detail"]
+    db.expire_all()
+    assert db.get(ProductVariant, coco50.id).stock == 8
+    o = client.get(f"/api/admin/orders/{order['id']}", headers=cashier).json()
+    assert (o["total_amount"], o["paid_amount"], len(o["items"])) == (200, 200, 1)
+    assert summary(client, cashier)["mine"]["online_payments_total"] == 200
+
+    # The owner takes the mark back: the order is edited, then marked paid at the new sum.
+    client.delete(f"/api/admin/orders/{order['id']}/payment", headers=owner)
+    r = client.patch(url, json=edits[0], headers=cashier)
+    assert r.status_code == 200, r.text
+    assert r.json()["total_amount"] == 100
+    assert pay(client, cashier, order["id"], method="cash").json()["paid_amount"] == 100
 
 
 def test_customer_does_not_cancel_a_paid_order(client, auth, catalog):

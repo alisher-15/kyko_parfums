@@ -585,7 +585,10 @@ def _add_count_line(
         line = StockCountItem(variant=variant, label=variant.label, counted=0)
         count.items.append(line)
     line.counted += quantity
-    # Counted now: the posting applies the difference from what the shop expects now.
+    # A scan (or an added quantity) counts the shelf now: the line's total is what is there at
+    # this moment, so the posting applies the difference from what the shop expects now. A sale
+    # between two scans of the same volume is thus not a shortage (the second scan's baseline
+    # already holds it). A typed correction (update_count_line) and «Добавить их с 0» keep it.
     line.baseline = count_baseline(db, variant)
     return line
 
@@ -674,9 +677,9 @@ def update_count_line(
 ):
     count = _draft_count(db, count_id)
     line = _count_line(count, line_id)
+    # A typed number fixes what was counted then (a miscount), not a new count of the shelf: the
+    # baseline stays the scan's, so a sale since the scan is still applied once at posting.
     line.counted = data.counted
-    if line.variant is not None:
-        line.baseline = count_baseline(db, line.variant)
     db.commit()
     return _count_out(db, _count(db, count_id), touched=line.id)
 
@@ -734,7 +737,8 @@ def count_missing_scopes(count_id: int, db: Session = Depends(get_db)):
 @router.post("/counts/{count_id}/zero-lines", response_model=CountOut)
 def add_zero_lines(count_id: int, data: ZeroLinesIn, db: Session = Depends(get_db)):
     """«Добавить их с 0»: the listed volumes as counted 0 (not found on the shelf). A volume the
-    count already has keeps its line."""
+    count already has keeps its line untouched (its count and baseline: a list on screen may be
+    older than the scan)."""
     count = _draft_count(db, count_id)
     ids = list(dict.fromkeys(data.variant_ids))
     variants = {
@@ -751,11 +755,12 @@ def add_zero_lines(count_id: int, data: ZeroLinesIn, db: Session = Depends(get_d
     had = {i.variant_id for i in count.items}
     added = skipped = 0
     for variant_id in ids:
+        if variant_id in had:
+            continue
         if variants[variant_id].stock + held.get(variant_id, 0) < 0:
             skipped += 1
             continue
-        if variant_id not in had:
-            added += 1
+        added += 1
         _add_count_line(db, count, variants[variant_id], 0)
     db.commit()
     out = _count_out(db, _count(db, count_id))

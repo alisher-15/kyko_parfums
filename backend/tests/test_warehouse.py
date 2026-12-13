@@ -432,6 +432,73 @@ def test_count_keeps_what_happened_between_the_scan_and_the_posting(client, auth
     assert journal(db, coco50.id)[-1] == (-1, 5, "inventory", None, cid)
 
 
+def test_count_baseline_stays_through_zero_lines_and_typed_corrections(client, auth, catalog, db):
+    """«Добавить их с 0» for a volume the count already has, and a typed correction of a line,
+    keep the scan's baseline: a till sale between the scan and either is applied once at posting,
+    never undone."""
+    admin = auth(UserRole.admin)
+    coco50, coco100 = catalog["coco50"], catalog["coco100"]  # 10 and 2 in stock
+    db.add(VariantBarcode(variant_id=coco50.id, code=EAN))
+    db.commit()
+
+    def sell(variant, quantity):
+        r = client.post(
+            "/api/admin/store/sales",
+            json={
+                "items": [{"variant_id": variant.id, "quantity": quantity}],
+                "payment_method": "cash",
+            },
+            headers=admin,
+        )
+        assert r.status_code == 201, r.text
+
+    cid = client.post("/api/admin/counts", json={}, headers=admin).json()["id"]
+    # All ten 50 ml and both 100 ml are on the shelf.
+    client.post(f"/api/admin/counts/{cid}/scan", json={"code": EAN, "quantity": 10}, headers=admin)
+    r = client.post(
+        f"/api/admin/counts/{cid}/lines",
+        json={"variant_id": coco100.id, "quantity": 2},
+        headers=admin,
+    ).json()
+    line100 = next(i["id"] for i in r["items"] if i["variant_id"] == coco100.id)
+
+    # Two 50 ml sold; then «Что не отсканировано» (an old list) adds the scanned volume with 0.
+    sell(coco50, 2)
+    r = client.post(
+        f"/api/admin/counts/{cid}/zero-lines", json={"variant_ids": [coco50.id]}, headers=admin
+    ).json()
+    assert (r["zero_added"], r["zero_skipped"]) == (0, 0)
+    lines = {i["variant_id"]: (i["counted"], i["expected"]) for i in r["items"]}
+    assert lines[coco50.id] == (10, 10)
+
+    # One 100 ml sold; then the counter fixes the 100 ml line: one of the two was a 50 ml box.
+    sell(coco100, 1)
+    r = client.patch(
+        f"/api/admin/counts/{cid}/lines/{line100}", json={"counted": 1}, headers=admin
+    ).json()
+    lines = {i["variant_id"]: (i["counted"], i["expected"]) for i in r["items"]}
+    assert lines[coco100.id] == (1, 2)
+
+    client.post(f"/api/admin/counts/{cid}/post", headers=admin)
+    db.expire_all()
+    # 50 ml: 10 − 2 sold, nothing missing (the old way made it 10 again). 100 ml: 2 − 1 sold −
+    # 1 missing by the count = 0 (the old way made it 1: the sale undone).
+    assert db.get(ProductVariant, coco50.id).stock == 8
+    assert db.get(ProductVariant, coco100.id).stock == 0
+
+    # A second scan of the same volume counts the shelf again, now: its baseline is the new one.
+    cid = client.post("/api/admin/counts", json={}, headers=admin).json()["id"]
+    client.post(f"/api/admin/counts/{cid}/scan", json={"code": EAN, "quantity": 5}, headers=admin)
+    sell(coco50, 1)  # one of the 3 not scanned yet: 7 left, all of them then scanned
+    r = client.post(
+        f"/api/admin/counts/{cid}/scan", json={"code": EAN, "quantity": 2}, headers=admin
+    ).json()
+    assert (r["items"][0]["counted"], r["items"][0]["expected"]) == (7, 7)
+    client.post(f"/api/admin/counts/{cid}/post", headers=admin)
+    db.expire_all()
+    assert db.get(ProductVariant, coco50.id).stock == 7
+
+
 def test_count_line_from_before_the_baselines_posts_the_old_way(client, auth, catalog, db):
     """A draft line written before migration 0037 has no baseline: stock = counted − units in
     open orders at posting, as before."""

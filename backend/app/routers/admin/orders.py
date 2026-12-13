@@ -20,7 +20,7 @@ from app.models import (
     User,
     UserRole,
 )
-from app.permissions import Area, may, require_staff
+from app.permissions import STAFF, Area, may, require_staff
 from app.routers.orders import quote_out
 from app.schemas.admin import (
     AdminOrderBrief,
@@ -250,11 +250,13 @@ def update_order(
         change_status(db, order, changes["status"], admin)
     if "admin_note" in changes:
         order.admin_note = changes["admin_note"]
-    receipt = changes.get("fiscal_receipt")
-    if receipt is not None and receipt != order.fiscal_receipt:
+    # Sent = set (blank = cleared, a number typed by mistake); left out = no change.
+    if "fiscal_receipt" in changes and changes["fiscal_receipt"] != order.fiscal_receipt:
+        receipt = changes["fiscal_receipt"]
         _till_staff(admin, "Номер фискального чека записать")
         order.fiscal_receipt = receipt
-        add_event(order, OrderEventKind.edited, f"Фискальный чек № {receipt}", admin)
+        message = f"Фискальный чек № {receipt}" if receipt else "Номер фискального чека убран"
+        add_event(order, OrderEventKind.edited, message, admin)
     db.commit()
     updated = _load_order(db, order_id)
     # The customer hears about the new status by email, after the response.
@@ -379,6 +381,12 @@ def _new_order_buyer(db: Session, customer_id: int | None) -> User | None:
     customer = db.get(User, customer_id)
     if customer is None or not customer.is_active:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Покупатель не найден")
+    if customer.role in STAFF:
+        # A staff account is not a customer's: the order would be the employee's, in their
+        # «Мои заказы» and their account, and the customer the manager meant would have none.
+        raise HTTPException(
+            422, "Это аккаунт сотрудника — выберите покупателя или оформите заказ на гостя"
+        )
     return customer
 
 

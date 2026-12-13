@@ -430,6 +430,7 @@ class OrderStatusUpdate(BaseModel):
     delivery_city: str | None = Field(default=None, max_length=128)
     delivery_address: str | None = Field(default=None, max_length=2000)
     # The fiscal check's number, typed after the cash register printed it (owner and cashier).
+    # Unlike the contacts, a blank (or null) number sent is a clear; left out = no change.
     fiscal_receipt: str | None = Field(default=None, max_length=64)
 
     _blank = field_validator(

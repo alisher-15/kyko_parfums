@@ -227,6 +227,20 @@ export interface ProductDetail extends ProductListItem {
   variants: VariantPublic[];
 }
 
+/** A volume as the product page's HTML shows it before the viewer's own answer: no price, deal
+ *  or stock (a guest's prices would be the wrong ones for a wholesale buyer). */
+export type VariantShown = Pick<
+  VariantPublic,
+  "id" | "volume_ml" | "option" | "is_tester" | "is_decant" | "sku" | "photo_url"
+>;
+
+/** The product as the server renders it into the page (`shownProduct`): the guest's product
+ *  without prices, deals, stock or sales. The viewer's own ProductDetail fits it too. */
+export interface ProductShown
+  extends Omit<ProductDetail, "min_price" | "deal" | "tester" | "decant" | "sold" | "variants"> {
+  variants: VariantShown[];
+}
+
 export interface Filters {
   brands: (BrandBrief & { product_count: number })[];
   genders: Gender[];

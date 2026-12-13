@@ -22,21 +22,21 @@ import {
 } from "@/lib/format";
 import { rememberViewed } from "@/lib/recent";
 import { hasTitleText } from "@/lib/promotion-title";
-import type { Deal, PricingRules, ProductDetail, VariantPublic } from "@/lib/types";
+import type { Deal, PricingRules, ProductDetail, ProductShown, VariantPublic, VariantShown } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 
 /**
  * The product page. `initial` is the product as a guest sees it, read on the server, so the name,
  * the brand, the photo, the notes and the description are in the page's HTML (search engines,
- * link previews, a slow phone). Prices depend on the viewer's role, so they and «В корзину»
- * appear only with the viewer's own answer from the API.
+ * link previews, a slow phone). It has no prices, deals or stock (`ProductShown`): they depend on
+ * the viewer's role, so they and «В корзину» appear only with the viewer's own answer from the API.
  */
-export function ProductView({ id, initial }: { id: number; initial: ProductDetail | null }) {
+export function ProductView({ id, initial }: { id: number; initial: ProductShown | null }) {
   const valid = Number.isInteger(id) && id > 0;
   const { data, error } = useApi<ProductDetail>(valid ? `/products/${id}` : null);
   // The viewer's answer for this product (an earlier product's stays in `data` while loading).
   const viewer = data?.id === id ? data : undefined;
-  const product = viewer ?? initial ?? undefined;
+  const product: ProductShown | undefined = viewer ?? initial ?? undefined;
   // For «Вы смотрели» on the home page: only a product the shop could show.
   useEffect(() => {
     if (viewer) rememberViewed(viewer.id);
@@ -63,7 +63,11 @@ export function ProductView({ id, initial }: { id: number; initial: ProductDetai
   if (error && !product) return <div className="mx-auto max-w-3xl p-8"><ErrorBox>{error.message}</ErrorBox></div>;
   if (!product) return <Spinner />;
 
-  const variant = product.variants.find((v) => v.id === selectedId) ?? mainVariant(product.variants);
+  const pick = <V extends VariantShown>(variants: V[]) =>
+    variants.find((v) => v.id === selectedId) ?? mainVariant(variants);
+  const variant = pick(product.variants);
+  // The same volume with the viewer's prices (`product` is `viewer` once it has come).
+  const priced = viewer && pick(viewer.variants);
   const gallery = gallerySlides(product, variant);
 
   return (
@@ -123,8 +127,8 @@ export function ProductView({ id, initial }: { id: number; initial: ProductDetai
             <div className="card mt-8 p-6 text-sm text-muted">
               Цена и наличие уточняются. Оставьте заказ через менеджера или загляните позже.
             </div>
-          ) : viewer ? (
-            <Purchase product={viewer} variant={variant} rules={rules} onSelect={setSelectedId} />
+          ) : viewer && priced ? (
+            <Purchase product={viewer} variant={priced} rules={rules} onSelect={setSelectedId} />
           ) : error ? (
             <div className="mt-8">
               <ErrorBox>{error.message}</ErrorBox>
@@ -152,8 +156,9 @@ export function ProductView({ id, initial }: { id: number; initial: ProductDetai
 /** The variant chosen when the page opens: the bottle most people buy, 100 ml when there is one,
  * else the largest bottle, so nobody adds a 10 ml miniature by accident; with no bottle, a tester
  * by the same rule; with only decants, the cheapest decant (ties: the smaller), so the page opens
- * on «Распив» at the price the card's «от …» showed. The app's product screen picks the same. */
-function mainVariant(variants: VariantPublic[]): VariantPublic | undefined {
+ * on «Распив» at the price the card's «от …» showed. The app's product screen picks the same.
+ * Before the viewer's prices (the server's `ProductShown`) every decant ties: the smallest. */
+function mainVariant<V extends VariantShown & { price?: number }>(variants: V[]): V | undefined {
   // Bottles come first, testers after them (the API orders them so).
   const bottles = variants.filter((v) => !v.is_tester && !v.is_decant);
   const testers = variants.filter((v) => v.is_tester);
@@ -167,11 +172,11 @@ function mainVariant(variants: VariantPublic[]): VariantPublic | undefined {
   // the page says what the card's «от …» says.
   return variants
     .filter((v) => v.is_decant)
-    .reduce<VariantPublic | undefined>(
+    .reduce<V | undefined>(
       (best, v) =>
         !best ||
-        v.price < best.price ||
-        (v.price === best.price && (v.volume_ml ?? 0) < (best.volume_ml ?? 0))
+        (v.price ?? 0) < (best.price ?? 0) ||
+        ((v.price ?? 0) === (best.price ?? 0) && (v.volume_ml ?? 0) < (best.volume_ml ?? 0))
           ? v
           : best,
       undefined,
@@ -428,8 +433,8 @@ function dealLine(deal: Deal): string {
 
 /** Before the viewer's prices come: the volumes on sale, without prices (the guest's prices the
  *  server read could be the wrong ones for a wholesale buyer), and the buy box waiting. */
-function PurchaseLoading({ product, variant }: { product: ProductDetail; variant: VariantPublic }) {
-  const kind = (v: VariantPublic) => (v.is_decant ? "decant" : v.is_tester ? "tester" : "bottle");
+function PurchaseLoading({ product, variant }: { product: ProductShown; variant: VariantShown }) {
+  const kind = (v: VariantShown) => (v.is_decant ? "decant" : v.is_tester ? "tester" : "bottle");
   const volumes = product.variants.filter((v) => kind(v) === kind(variant));
   const labels = volumes.map((v) => volumeLabel(v.volume_ml, false, v.option)).filter(Boolean);
   return (
@@ -561,7 +566,7 @@ function ShareButton({ title, path }: { title: string; path: string }) {
   );
 }
 
-function NotesPyramid({ product }: { product: ProductDetail }) {
+function NotesPyramid({ product }: { product: Pick<ProductShown, "top_notes" | "mid_notes" | "base_notes"> }) {
   const levels = [
     { title: "Верхние ноты", when: "первые 15 минут", notes: splitNotes(product.top_notes) },
     { title: "Ноты сердца", when: "следующие 2–4 часа", notes: splitNotes(product.mid_notes) },

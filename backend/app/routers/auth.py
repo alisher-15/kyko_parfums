@@ -1,9 +1,8 @@
 import hashlib
 import secrets
 from datetime import UTC, datetime, timedelta
-from math import ceil
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
@@ -12,10 +11,18 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db import get_db
 from app.deps import get_current_user
-from app.models import DeviceLogin, PasswordResetToken, PushToken, User, UserRole
+from app.models import (
+    DeviceLogin,
+    PasswordResetToken,
+    PushToken,
+    RevokedSession,
+    User,
+    UserRole,
+)
 from app.permissions import STAFF
 from app.pricing import next_role
 from app.schemas.auth import (
+    PASSWORD_TOO_LONG,
     ChangePasswordIn,
     DeleteAccountIn,
     DeviceLoginIn,
@@ -23,6 +30,7 @@ from app.schemas.auth import (
     DeviceSecretIn,
     ForgotPasswordIn,
     LoginIn,
+    LogoutIn,
     ProfileUpdate,
     PushTokenForgetIn,
     PushTokenIn,
@@ -35,51 +43,104 @@ from app.schemas.auth import (
 )
 from app.schemas.common import Message
 from app.security import (
+    MAX_PASSWORD_BYTES,
     create_access_token,
     create_refresh_token,
     decode_token,
     generate_reset_token,
     hash_password,
     hash_reset_token,
+    new_session_id,
     verify_password,
 )
 from app.services import push
 from app.services.email import send_password_reset
-from app.services.throttle import login_failures, reset_emails
+from app.services.throttle import (
+    client_ip,
+    login_failures,
+    login_failures_per_ip,
+    registrations_per_ip,
+    reset_emails,
+    too_many,
+)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 me_router = APIRouter(prefix="/me", tags=["account"])
 
 
-def issue_tokens(user: User) -> TokenPair:
+def issue_tokens(user: User, session_id: str | None = None) -> TokenPair:
+    """A token pair of the session ``session_id``; a new session (a sign-in) without one."""
+    sid = session_id or new_session_id()
     return TokenPair(
-        access_token=create_access_token(user.id, user.token_version),
-        refresh_token=create_refresh_token(user.id, user.token_version),
+        access_token=create_access_token(user.id, user.token_version, sid),
+        refresh_token=create_refresh_token(user.id, user.token_version, sid),
         user=UserOut.model_validate(user),
     )
 
 
-def _authenticate(db: Session, email: str, password: str) -> User:
-    email = email.strip().lower()
-    wait = login_failures.retry_after(email)
+def session_revoked(db: Session, session_id: str) -> bool:
+    return db.get(RevokedSession, session_id) is not None
+
+
+# ---------- Password guessing (services/throttle.py) ----------
+# Wrong passwords count per (address, email) and per address: the owner, typing from his own
+# address, is never locked out by someone guessing his password from elsewhere.
+
+
+def _password_key(ip: str, email: str) -> str:
+    return f"{ip}|{email.strip().lower()}"
+
+
+def _check_guessing(ip: str, email: str, message: str) -> None:
+    wait = max(
+        login_failures.retry_after(_password_key(ip, email)), login_failures_per_ip.retry_after(ip)
+    )
     if wait:
-        raise HTTPException(
-            status.HTTP_429_TOO_MANY_REQUESTS,
-            f"Слишком много неудачных попыток входа. Попробуйте через {ceil(wait / 60)} мин.",
-            headers={"Retry-After": str(wait)},
-        )
+        raise too_many(wait, message)
+
+
+def _wrong_password(ip: str, email: str) -> None:
+    login_failures.hit(_password_key(ip, email))
+    login_failures_per_ip.hit(ip)
+
+
+def _right_password(ip: str, email: str) -> None:
+    # The address's own count stays: signing in to an account of one's own must not reset a
+    # guesser's count over other accounts.
+    login_failures.reset(_password_key(ip, email))
+
+
+def _authenticate(db: Session, email: str, password: str, ip: str) -> User:
+    email = email.strip().lower()
+    _check_guessing(ip, email, "Слишком много неудачных попыток входа.")
     user = db.scalar(select(User).where(User.email == email))
     if user is None or not verify_password(password, user.password_hash):
-        login_failures.hit(email)
+        _wrong_password(ip, email)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Неверный email или пароль")
     if not user.is_active:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Учётная запись заблокирована")
-    login_failures.reset(email)
+    _right_password(ip, email)
     return user
 
 
+def _check_current_password(user: User, password: str, ip: str, message: str) -> None:
+    """A password typed to change the password or delete the account: guessed no faster than
+    at the login, since a stolen session must not be a way to guess it."""
+    _check_guessing(ip, user.email, "Слишком много неверных паролей.")
+    if not verify_password(password, user.password_hash):
+        _wrong_password(ip, user.email)
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, message)
+    _right_password(ip, user.email)
+
+
 @router.post("/register", response_model=TokenPair, status_code=status.HTTP_201_CREATED)
-def register(data: RegisterIn, db: Session = Depends(get_db)):
+def register(data: RegisterIn, request: Request, db: Session = Depends(get_db)):
+    # Every attempt counts, an email taken too: it is also a way to learn who has an account.
+    ip = client_ip(request)
+    wait = registrations_per_ip.retry_after(ip)
+    if wait:
+        raise too_many(wait, "Слишком много регистраций с этого адреса.")
+    registrations_per_ip.hit(ip)
     if db.scalar(select(User.id).where(User.email == data.email)):
         raise HTTPException(status.HTTP_409_CONFLICT, "Пользователь с таким email уже существует")
     user = User(
@@ -95,28 +156,63 @@ def register(data: RegisterIn, db: Session = Depends(get_db)):
 
 
 @router.post("/login", response_model=TokenPair)
-def login(data: LoginIn, db: Session = Depends(get_db)):
-    return issue_tokens(_authenticate(db, data.email, data.password))
+def login(data: LoginIn, request: Request, db: Session = Depends(get_db)):
+    return issue_tokens(_authenticate(db, data.email, data.password, client_ip(request)))
 
 
 @router.post("/token", response_model=TokenPair, include_in_schema=True)
-def login_form(form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
+def login_form(
+    request: Request,
+    form: OAuth2PasswordRequestForm = Depends(),
+    db: Session = Depends(get_db),
+):
     """OAuth2 password flow (used by the Swagger UI "Authorize" button)."""
-    return issue_tokens(_authenticate(db, form.username, form.password))
+    if len(form.password.encode()) > MAX_PASSWORD_BYTES:
+        raise HTTPException(422, PASSWORD_TOO_LONG)
+    return issue_tokens(_authenticate(db, form.username, form.password, client_ip(request)))
 
 
 @router.post("/refresh", response_model=TokenPair)
 def refresh(data: RefreshIn, db: Session = Depends(get_db)):
     payload = decode_token(data.refresh_token, "refresh")
     user = db.get(User, int(payload["sub"])) if payload else None
+    sid = payload.get("sid") if payload else None
     if (
         payload is None
         or user is None
         or not user.is_active
         or payload.get("ver") != user.token_version
+        or (sid is not None and session_revoked(db, sid))
     ):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Сессия истекла, войдите заново")
-    return issue_tokens(user)
+    # The same session on: a logout ends every token it has had. A token from before sessions
+    # starts one now.
+    return issue_tokens(user, sid if isinstance(sid, str) else None)
+
+
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+def logout(data: LogoutIn, db: Session = Depends(get_db)):
+    """«Выйти»: the session of this refresh token ends on the server, its access tokens too.
+
+    No access token needed (it may have expired). Always 204: a token that is bad, expired or
+    from before sessions (no ``sid``) has nothing to end, and installed apps that never call
+    this keep working as before."""
+    payload = decode_token(data.refresh_token, "refresh")
+    sid = payload.get("sid") if payload else None
+    sub = str(payload.get("sub", "")) if payload else ""
+    user = db.get(User, int(sub)) if sub.isdigit() else None
+    if isinstance(sid, str) and len(sid) <= 32 and user is not None:
+        now = datetime.now(UTC)
+        # Any token of the session was issued by now, so none outlives this.
+        until = now + timedelta(days=get_settings().refresh_token_ttl_days)
+        db.execute(delete(RevokedSession).where(RevokedSession.expires_at < now))
+        db.execute(
+            insert(RevokedSession)
+            .values(session_id=sid, user_id=user.id, expires_at=until)
+            .on_conflict_do_nothing(index_elements=[RevokedSession.session_id])
+        )
+        db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/forgot-password", response_model=Message)
@@ -186,20 +282,14 @@ def update_me(
 
 @me_router.post("/change-password", response_model=TokenPair)
 def change_password(
-    data: ChangePasswordIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+    data: ChangePasswordIn,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
-    # The login's throttle: a stolen session must not be a way to guess the password.
-    wait = login_failures.retry_after(user.email)
-    if wait:
-        raise HTTPException(
-            status.HTTP_429_TOO_MANY_REQUESTS,
-            f"Слишком много неверных паролей. Попробуйте через {ceil(wait / 60)} мин.",
-            headers={"Retry-After": str(wait)},
-        )
-    if not verify_password(data.current_password, user.password_hash):
-        login_failures.hit(user.email)
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Текущий пароль указан неверно")
-    login_failures.reset(user.email)
+    _check_current_password(
+        user, data.current_password, client_ip(request), "Текущий пароль указан неверно"
+    )
     user.password_hash = hash_password(data.new_password)
     user.token_version += 1  # log out other sessions
     db.commit()
@@ -235,7 +325,10 @@ def request_upgrade(
 
 @me_router.post("/delete", status_code=status.HTTP_204_NO_CONTENT)
 def delete_me(
-    data: DeleteAccountIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+    data: DeleteAccountIn,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ):
     """Delete the account from the app or the site (App Store rule 5.1.1(v)).
 
@@ -247,18 +340,7 @@ def delete_me(
     # Staff accounts belong to the shop: the owner manages them in the admin panel.
     if user.role in STAFF:
         raise HTTPException(status.HTTP_409_CONFLICT, "Аккаунт сотрудника магазина нельзя удалить")
-    # The same throttle as logging in: a stolen session must not be a way to guess the password.
-    wait = login_failures.retry_after(user.email)
-    if wait:
-        raise HTTPException(
-            status.HTTP_429_TOO_MANY_REQUESTS,
-            f"Слишком много неверных паролей. Попробуйте через {ceil(wait / 60)} мин.",
-            headers={"Retry-After": str(wait)},
-        )
-    if not verify_password(data.password, user.password_hash):
-        login_failures.hit(user.email)
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Пароль указан неверно")
-    login_failures.reset(user.email)
+    _check_current_password(user, data.password, client_ip(request), "Пароль указан неверно")
 
     db.execute(delete(PasswordResetToken).where(PasswordResetToken.user_id == user.id))
     db.execute(delete(PushToken).where(PushToken.user_id == user.id))

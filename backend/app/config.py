@@ -20,8 +20,20 @@ class Settings(BaseSettings):
     refresh_token_ttl_days: int = 30
     password_reset_ttl_minutes: int = 60
 
-    # CORS / frontend
-    cors_origins: list[str] = ["http://localhost:3000"]
+    # Rate limits (app/services/throttle.py). Per client address they are generous: a mobile
+    # operator puts many customers behind one address. The browser tests raise some of them.
+    limit_login_failures: int = 10  # wrong passwords per (address, email) in 15 min
+    limit_login_failures_per_ip: int = 50  # wrong passwords per address, any emails, in 15 min
+    limit_registrations_per_ip: int = 10  # new accounts per address an hour
+    limit_guest_orders_per_phone: int = 3  # orders without an account per phone number an hour
+    limit_guest_orders_per_ip: int = 10  # orders without an account per address an hour
+    limit_guest_orders_total: int = 300  # orders without an account, the whole site, an hour
+    limit_orders_per_user: int = 20  # orders of one account an hour
+    limit_events_per_ip: int = 600  # statistics events per address a minute
+
+    # CORS. The site and the API share one origin (Next.js proxies /api) and the apps send no
+    # Origin, so production needs none; local tools add theirs (an Expo web build, :8081).
+    cors_origins: list[str] = []
     # Used in password-reset links. On Render the public URL is picked up automatically.
     frontend_url: str = Field(
         default="http://localhost:3000",

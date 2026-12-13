@@ -1178,6 +1178,28 @@ class DeviceLogin(Base):
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class RevokedSession(Base):
+    """A session ended by «Выйти» (POST /auth/logout).
+
+    Every token pair of a sign-in carries its session id (``sid``) through refreshes; a row here
+    makes the refresh and the access tokens of that session stop working at once. Tokens issued
+    before sessions existed carry no ``sid`` and are not affected. A row is needed only until the
+    latest refresh token the session could have got expires (``expires_at``), and is deleted
+    after that.
+    """
+
+    __tablename__ = "revoked_sessions"
+
+    session_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
 class PushToken(Base):
     """A phone that gets the customer's order notifications: an Expo push token from the app.
 

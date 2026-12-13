@@ -21,16 +21,9 @@ from alembic import command  # noqa: E402
 from app.db import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Brand, Product, ProductVariant, User, UserRole  # noqa: E402
-from app.routers import analytics as analytics_router  # noqa: E402
-from app.routers.meta import client_errors  # noqa: E402
 from app.security import hash_password  # noqa: E402
 from app.services import categories  # noqa: E402
-from app.services.throttle import (  # noqa: E402
-    guest_orders,
-    guest_orders_per_phone,
-    login_failures,
-    reset_emails,
-)
+from app.services.throttle import clear_all as clear_throttles  # noqa: E402
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 PASSWORD = "password123"
@@ -56,13 +49,7 @@ def _clean_db():
     # Migration 0022 builds the catalog tree; truncating drops it, so each test starts with it.
     with SessionLocal() as db:
         categories.create_default(db)
-    login_failures.clear()
-    reset_emails.clear()
-    client_errors.clear()
-    analytics_router.per_device.clear()
-    analytics_router.everyone.clear()
-    guest_orders.clear()
-    guest_orders_per_phone.clear()
+    clear_throttles()  # every rate limit (services/throttle.py), the routers' own too
     yield
 
 

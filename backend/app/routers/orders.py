@@ -1,7 +1,16 @@
 import re
 from decimal import Decimal
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    status,
+)
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -54,7 +63,13 @@ from app.services.orders import (
 from app.services.promotions import deals_for_variants
 from app.services.settings import get_pricing_settings
 from app.services.stock import move_stock
-from app.services.throttle import guest_orders, guest_orders_per_phone
+from app.services.throttle import (
+    client_ip,
+    guest_orders,
+    guest_orders_per_ip,
+    guest_orders_per_phone,
+    orders_per_user,
+)
 
 router = APIRouter(tags=["cart & orders"])
 
@@ -129,29 +144,48 @@ def quote_cart(
     return out
 
 
-def _guest_checks(phone: str) -> str:
-    """A guest's phone as digits, if it is a whole number and they may order now."""
+def _guest_checks(phone: str, ip: str) -> str:
+    """A guest's phone as digits, if it is a whole number and they may order now: a few orders an
+    hour per phone number and per address, and a high cap for the whole site."""
     digits = re.sub(r"\D", "", phone)
     if not 10 <= len(digits) <= 15:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_ENTITY,
             "Укажите телефон полностью, например +7 700 123 45 67: по нему с вами свяжутся",
         )
-    wait = max(guest_orders.retry_after("all"), guest_orders_per_phone.retry_after(digits))
+    wait = max(
+        guest_orders.retry_after("all"),
+        guest_orders_per_phone.retry_after(digits),
+        guest_orders_per_ip.retry_after(ip),
+    )
     if wait:
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
             "Слишком много заказов без регистрации. Войдите в аккаунт или попробуйте "
-            f"через {max(1, wait // 60)} мин.",
+            f"через {max(1, -(-wait // 60))} мин.",
             headers={"Retry-After": str(wait)},
         )
     return digits
+
+
+def _account_checks(user: User) -> None:
+    """A customer with an account: a limit per account, so that a stolen or made-up account
+    can't empty the shelves either. A real customer never comes near it."""
+    wait = orders_per_user.retry_after(str(user.id))
+    if wait:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "Слишком много заказов подряд. Если нужно оформить ещё, напишите нам в WhatsApp или "
+            f"попробуйте через {max(1, -(-wait // 60))} мин.",
+            headers={"Retry-After": str(wait)},
+        )
 
 
 @router.post("/orders", response_model=PlacedOrderOut, status_code=status.HTTP_201_CREATED)
 def create_order(
     data: CheckoutIn,
     background: BackgroundTasks,
+    request: Request,
     user: User | None = Depends(get_current_user_optional),
     db: Session = Depends(get_db),
 ):
@@ -161,7 +195,10 @@ def create_order(
     if again is not None:
         return _placed_out(db, again, user)
     # Without an account: retail prices, a whole phone number, and a limit on such orders.
-    phone = _guest_checks(data.contact_phone) if user is None else None
+    ip = client_ip(request)
+    phone = _guest_checks(data.contact_phone, ip) if user is None else None
+    if user is not None:
+        _account_checks(user)
     role = user.role if user else UserRole.retail
     settings = get_pricing_settings(db)
     variants = load_sellable_variants(db, (i.variant_id for i in data.items), lock=True)
@@ -253,6 +290,9 @@ def create_order(
     if phone is not None:
         guest_orders.hit("all")
         guest_orders_per_phone.hit(phone)
+        guest_orders_per_ip.hit(ip)
+    elif user is not None:
+        orders_per_user.hit(str(user.id))
     placed = _load_order(db, order.id)
     # The shop learns about it in Telegram, after the customer has the answer.
     if telegram.enabled():

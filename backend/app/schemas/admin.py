@@ -16,7 +16,7 @@ from app.models import (
     StockReason,
     UserRole,
 )
-from app.schemas.auth import Password, UserOut
+from app.schemas.auth import NewPassword, OptionalNewPassword, UserOut
 from app.schemas.common import Money, MoneyIn, ORMModel
 from app.schemas.orders import OrderItemOut, OrderOut
 
@@ -341,7 +341,7 @@ class AdminUserOut(UserOut):
 
 class AdminUserCreate(BaseModel):
     email: EmailStr
-    password: str = Password
+    password: NewPassword
     role: UserRole = UserRole.retail
     full_name: str | None = Field(default=None, max_length=255)
     phone: str | None = Field(default=None, max_length=64)
@@ -360,7 +360,7 @@ class AdminUserUpdate(BaseModel):
     phone: str | None = Field(default=None, max_length=64)
     company_name: str | None = Field(default=None, max_length=255)
     wholesale_requested: bool | None = None
-    password: str | None = Field(default=None, min_length=8, max_length=128)
+    password: OptionalNewPassword = None
 
 
 # ---------- Orders ----------

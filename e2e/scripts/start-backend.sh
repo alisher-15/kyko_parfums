@@ -15,6 +15,11 @@ export RATE_SOURCE_URL=""  # tests type the dollar rate; they never ask the real
 export FRAGRANCE_SOURCE_URL=""  # no card suggestions from Parfumo in tests
 export TELEGRAM_BOT_TOKEN=""  # no order messages from test orders, even with a token in .env
 export EXPO_PUSH_URL=""  # no order notifications to Expo from test orders
+# Every test comes from 127.0.0.1: the limits per client address (app/services/throttle.py) would
+# stop a run that signs up dozens of customers and places their orders. The per-email password
+# lockout (10 wrong passwords) stays as on the live site: security.spec checks it.
+export LIMIT_REGISTRATIONS_PER_IP=100000 LIMIT_GUEST_ORDERS_PER_IP=100000
+export LIMIT_ORDERS_PER_USER=100000 LIMIT_LOGIN_FAILURES_PER_IP=100000 LIMIT_EVENTS_PER_IP=100000
 
 mkdir -p "$E2E_DIR/.logs"
 LOG="$E2E_DIR/.logs/backend.log"

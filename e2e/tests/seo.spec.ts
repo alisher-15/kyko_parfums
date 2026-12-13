@@ -76,10 +76,19 @@ test.describe("Поисковики и превью ссылок", () => {
     expect(xml).toContain(`<loc>http://localhost:3000/products/${shown.product.id}</loc>`);
     expect(xml).toContain(`brand_id=${shown.product.brand.id}</loc>`);
     expect(xml, "hidden products stay out").not.toContain(`/products/${hidden.product.id}<`);
+    // The catalog's sections, each with its products.
+    const sections: { id: number }[] = await api("GET", "/categories");
+    expect(xml).toContain(`<loc>http://localhost:3000/catalog?category_id=${sections[0].id}</loc>`);
 
     const robots = await (await request.get("/robots.txt")).text();
     expect(robots).toContain("Disallow: /admin");
     expect(robots).toContain("Disallow: /checkout");
     expect(robots).toContain("Sitemap: http://localhost:3000/sitemap.xml");
+    // The pages read the public catalog API in the browser, so crawlers may read it too; the
+    // rest of the API stays closed.
+    expect(robots).toContain("Allow: /api/products");
+    expect(robots).toContain("Allow: /api/categories");
+    expect(robots).toContain("Disallow: /api/");
+    expect(robots).not.toMatch(/Allow: \/api\/(admin|auth|orders|cart|me)/);
   });
 });

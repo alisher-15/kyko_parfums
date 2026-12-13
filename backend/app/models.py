@@ -549,7 +549,11 @@ class SupplierLink(Base):
 
 class Order(TimestampMixin, Base):
     __tablename__ = "orders"
-    __table_args__ = (UniqueConstraint("request_key", name="uq_orders_request_key"),)
+    __table_args__ = (
+        UniqueConstraint("request_key", name="uq_orders_request_key"),
+        # «Хиты продаж» and the reports read the orders of the last days (migration 0036).
+        Index("ix_orders_created_at", "created_at"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     # NULL for an anonymous walk-in customer in the shop.
@@ -663,7 +667,8 @@ class OrderItem(Base):
     # Snapshot of what was bought.
     brand_name: Mapped[str] = mapped_column(String(255))
     product_name: Mapped[str] = mapped_column(String(255))
-    product_id: Mapped[int | None] = mapped_column(Integer)
+    # Indexed for «Хиты продаж» (units sold per product, migration 0036).
+    product_id: Mapped[int | None] = mapped_column(Integer, index=True)
     volume_ml: Mapped[int | None] = mapped_column(Integer)
     option: Mapped[str] = mapped_column(String(64), default="", server_default="")
     is_tester: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
@@ -1117,6 +1122,37 @@ class TelegramRecipient(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+
+
+class OrderNotification(Base):
+    """One message about a new online order that must go out: Telegram to one connected chat
+    (`target` = its chat id), a push to the staff's phones or the email to the customer.
+
+    Written with the order, in the same transaction, and sent after the response with a few
+    tries; what is still unsent when the app stops is sent again when it starts
+    (services/notifications.py). `sent_at` set = sent, never sent again; `failed_at` = given up.
+    """
+
+    __tablename__ = "order_notifications"
+    __table_args__ = (
+        UniqueConstraint("order_id", "kind", "target", name="uq_order_notifications_target"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"))
+    # "telegram", "push" or "email" (notifications.TELEGRAM / PUSH / EMAIL).
+    kind: Mapped[str] = mapped_column(String(16))
+    target: Mapped[str] = mapped_column(String(64), default="", server_default="")
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Why the last try failed (no secrets: the services' own error texts).
+    last_error: Mapped[str | None] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    failed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    order: Mapped[Order] = relationship()
 
 
 class AnalyticsEvent(Base):

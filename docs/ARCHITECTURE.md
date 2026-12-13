@@ -192,13 +192,14 @@ sequenceDiagram
   A-->>C: цены (оптовые только оптовикам)
   C->>N: POST /api/orders (request_key)
   N->>A: rewrite
-  A->>DB: lock_variants → заказ, снимок цен, move_stock (можно в минус)
+  A->>DB: lock_variants → заказ, снимок цен, move_stock (можно в минус),<br/>order_notifications (что отправить) — одна транзакция
   A-->>C: заказ (гостю — guest_key)
-  par фоновые задачи после ответа
+  par фоновая задача после ответа (notifications.deliver: 4 попытки, 5 с / 30 с / 2 мин)
     A->>T: сообщение о заказе
     A->>P: пуш сотрудникам
     A->>M: письмо «заказ оформлен»
   end
+  Note over A,DB: не ушло → повтор при следующем старте (resend_pending, до 3 дней, до 8 попыток);<br/>ушедшее помечено sent_at и не повторяется
   Note over C: дальше — WhatsApp: оплата и доставка
 ```
 

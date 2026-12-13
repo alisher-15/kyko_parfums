@@ -1,4 +1,7 @@
 import logging
+import threading
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 import sentry_sdk
 from fastapi import FastAPI
@@ -8,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from app.config import get_settings
 from app.routers import analytics, auth, catalog, home, meta, orders
 from app.routers.admin import router as admin_router
+from app.services import notifications
 
 logging.basicConfig(level=logging.INFO)
 
@@ -28,7 +32,19 @@ if settings.sentry_dsn:
         traces_sample_rate=0,
     )
 
-app = FastAPI(title=settings.app_name, version="0.1.0")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    # New-order messages the previous process left unsent (a restart right after an order):
+    # sent in a thread, so the app answers at once.
+    if settings.resend_notifications_on_start:
+        threading.Thread(
+            target=notifications.resend_pending, name="resend-notifications", daemon=True
+        ).start()
+    yield
+
+
+app = FastAPI(title=settings.app_name, version="0.1.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,

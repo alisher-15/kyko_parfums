@@ -50,7 +50,7 @@ from app.schemas.orders import (
     QuoteOut,
     TierHintOut,
 )
-from app.services import email, push, telegram
+from app.services import notifications
 from app.services.orders import (
     add_event,
     change_status,
@@ -278,6 +278,9 @@ def create_order(
     created = "Заказ оформлен на сайте" if user else "Заказ оформлен на сайте без регистрации"
     add_event(order, OrderEventKind.created, created, user)
     db.add(order)
+    # The shop (Telegram, the staff's phones) and the customer (email) hear about it after the
+    # answer; the messages are stored with the order, so a restart can't lose them.
+    planned = notifications.plan(db, order)
     try:
         db.commit()
     except IntegrityError:
@@ -293,24 +296,9 @@ def create_order(
         guest_orders_per_ip.hit(ip)
     elif user is not None:
         orders_per_user.hit(str(user.id))
-    placed = _load_order(db, order.id)
-    # The shop learns about it in Telegram, after the customer has the answer.
-    if telegram.enabled():
-        chat_ids = [r.chat_id for r in telegram.recipients(db)]
-        if chat_ids:
-            background.add_task(telegram.send_to_all, chat_ids, telegram.order_message(placed))
-    # And the staff's phones, in the app (the owner may well be away from Telegram).
-    if push.enabled():
-        tokens = push.staff_tokens(db, exclude_user_id=placed.user_id)
-        if tokens:
-            background.add_task(
-                push.send, tokens, *push.new_order(placed), {"admin_order_id": placed.id}
-            )
-    # And the customer by email.
-    to = email.recipient(placed)
-    if to and email.enabled():
-        background.add_task(email.send_email, to, *email.order_placed(placed))
-    return _placed_out(db, placed.id, user)
+    if planned:
+        background.add_task(notifications.deliver, [n.id for n in planned])
+    return _placed_out(db, order.id, user)
 
 
 def _placed_out(db: Session, order_id: int, user: User | None) -> PlacedOrderOut:

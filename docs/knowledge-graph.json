@@ -7,7 +7,7 @@
    "id": "backend",
    "type": "component",
    "label": "FastAPI backend",
-   "description": "All data and business rules; /api/*, Swagger at /docs. Rate limits in process memory (services/throttle.py) keyed by the client address uvicorn --proxy-headers takes from X-Forwarded-For set by Caddy or Render (trusts 127.0.0.1 only); the LIMIT_* settings tune them (the e2e backend raises the per-address ones)",
+   "description": "All data and business rules; /api/*, Swagger at /docs. Rate limits in process memory (services/throttle.py) keyed by the client address uvicorn --proxy-headers takes from X-Forwarded-For set by Caddy or Render (trusts 127.0.0.1 only); the LIMIT_* settings tune them (the e2e backend raises the per-address ones); new-order messages are stored in order_notifications with the order and retried until sent (services/notifications.py, resent at start)",
    "paths": [
     "backend/app/",
     "backend/app/services/throttle.py"
@@ -558,12 +558,12 @@
   {
    "source": "backend",
    "target": "telegram",
-   "relation": "new order messages (background task)"
+   "relation": "new order messages (background task; new-order ones stored and retried, services/notifications.py)"
   },
   {
    "source": "backend",
    "target": "expo_push",
-   "relation": "order pushes (background task)"
+   "relation": "order pushes (background task; new-order ones stored and retried, services/notifications.py)"
   },
   {
    "source": "expo_push",
@@ -573,7 +573,7 @@
   {
    "source": "backend",
    "target": "smtp",
-   "relation": "emails (background task)"
+   "relation": "emails (background task; new-order ones stored and retried, services/notifications.py)"
   },
   {
    "source": "backend",

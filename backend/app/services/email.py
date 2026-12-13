@@ -2,7 +2,8 @@
 
 Without SMTP an email is only noted in the log (its text too with ``email_log_body``, for dev
 and the browser tests). Order emails go out as background tasks after the response, so a slow
-or failing mail server never holds up checkout or the admin panel.
+or failing mail server never holds up checkout or the admin panel; the «order placed» one is
+kept in the database until sent (services/notifications.py).
 """
 
 import logging
@@ -23,6 +24,16 @@ def enabled() -> bool:
 
 def send_email(to: str, subject: str, body: str) -> None:
     """Send a plain-text email. Failures are only logged."""
+    try:
+        deliver(to, subject, body)
+    except (OSError, smtplib.SMTPException):
+        # The caller must not leak whether the email exists, so failures are only logged.
+        log.exception("Failed to send email to %s", to)
+
+
+def deliver(to: str, subject: str, body: str) -> None:
+    """Send a plain-text email; a failure of the mail server is raised (OSError or
+    SMTPException), for the callers that try again (services/notifications.py)."""
     s = get_settings()
     if not s.smtp_host:
         if s.email_log_body:
@@ -36,18 +47,14 @@ def send_email(to: str, subject: str, body: str) -> None:
     msg["To"] = to
     msg["Subject"] = subject
     msg.set_content(body)
-    try:
-        with smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=10) as smtp:
-            if s.smtp_tls:
-                # The default context checks the server's certificate and name: without it a
-                # man in the middle reads the SMTP password and the password-reset links.
-                smtp.starttls(context=ssl.create_default_context())
-            if s.smtp_user:
-                smtp.login(s.smtp_user, s.smtp_password)
-            smtp.send_message(msg)
-    except (OSError, smtplib.SMTPException):
-        # The caller must not leak whether the email exists, so failures are only logged.
-        log.exception("Failed to send email to %s", to)
+    with smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=10) as smtp:
+        if s.smtp_tls:
+            # The default context checks the server's certificate and name: without it a
+            # man in the middle reads the SMTP password and the password-reset links.
+            smtp.starttls(context=ssl.create_default_context())
+        if s.smtp_user:
+            smtp.login(s.smtp_user, s.smtp_password)
+        smtp.send_message(msg)
 
 
 def send_password_reset(to: str, raw_token: str) -> None:

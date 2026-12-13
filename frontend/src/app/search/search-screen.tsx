@@ -13,9 +13,23 @@ import { commitSearch, useCommitOnPause, useSuggestions } from "@/lib/search";
  */
 export function SearchScreen({ initialQuery = "" }: { initialQuery?: string }) {
   const router = useRouter();
-  const [text, setText] = useState(initialQuery.slice(0, 100));
+  const fromUrl = initialQuery.slice(0, 100);
+  const [text, setText] = useState(fromUrl);
+  // The query of the address, until the shopper changes it: not sent to the statistics by itself.
+  const [opened, setOpened] = useState<string | null>(fromUrl || null);
+  // Another ?q= on the same screen (a link, the browser's back) types its query in.
+  const [shownUrl, setShownUrl] = useState(fromUrl);
+  if (fromUrl !== shownUrl) {
+    setShownUrl(fromUrl);
+    setText(fromUrl);
+    setOpened(fromUrl || null);
+  }
+  const type = (value: string) => {
+    setText(value);
+    setOpened(null);
+  };
   const suggestions = useSuggestions(text);
-  useCommitOnPause(suggestions);
+  useCommitOnPause(suggestions, opened);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (text.trim()) commitSearch(text, null);
@@ -31,7 +45,7 @@ export function SearchScreen({ initialQuery = "" }: { initialQuery?: string }) {
           <SearchIcon width={18} height={18} className="shrink-0 text-muted" />
           <input
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => type(e.target.value)}
             placeholder="Аромат, бренд или нота"
             aria-label="Поиск по аромату или бренду"
             className="w-full bg-transparent outline-none placeholder:text-stone-400"
@@ -41,7 +55,7 @@ export function SearchScreen({ initialQuery = "" }: { initialQuery?: string }) {
           />
         </label>
       </form>
-      <SearchPanel text={text} suggestions={suggestions} onPickQuery={setText} />
+      <SearchPanel text={text} suggestions={suggestions} onPickQuery={type} />
     </div>
   );
 }

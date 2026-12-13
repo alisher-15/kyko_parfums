@@ -118,13 +118,16 @@ export function useSuggestions(text: string): Suggestions {
   };
 }
 
-/** Commit a search once the shopper has looked at its results for a moment. */
-export function useCommitOnPause(s: Suggestions): void {
+/** Commit a search once the shopper has looked at its results for a moment. `opened` is a query
+ *  the screen was opened with (a /search?q= link) and the shopper hasn't touched: not committed
+ *  by itself, since following a link is not a search typed. */
+export function useCommitOnPause(s: Suggestions, opened?: string | null): void {
+  const skip = !!opened && s.query === opened.trim();
   useEffect(() => {
-    if (!s.query || s.found === null) return;
+    if (!s.query || s.found === null || skip) return;
     const q = s.query;
     const found = s.found;
     const t = setTimeout(() => commitSearch(q, found), 1500);
     return () => clearTimeout(t);
-  }, [s.query, s.found]);
+  }, [s.query, s.found, skip]);
 }

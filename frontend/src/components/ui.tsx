@@ -144,6 +144,8 @@ export function Pagination({
         className={className}
         scroll={false}
         rel={rel}
+        // A click is handled in place; no need to load every page shown in advance.
+        prefetch={false}
         onClick={(e) => {
           // Let the browser open a new tab or window; a plain click stays in the list as before.
           if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;

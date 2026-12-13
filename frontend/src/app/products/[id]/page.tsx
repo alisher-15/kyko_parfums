@@ -23,7 +23,8 @@ function description(p: ProductDetail): string {
 export async function generateMetadata(props: PageProps<"/products/[id]">): Promise<Metadata> {
   const { id } = await props.params;
   const { product: p, missing } = await publicProduct(Number(id));
-  if (!p) return { title: missing ? "Товар не найден" : "Товар" };
+  if (missing) notFound();
+  if (!p) return { title: "Товар" };
   const url = `${SITE_URL}/products/${p.id}`;
   return {
     title: productTitle(p),

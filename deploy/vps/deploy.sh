@@ -133,9 +133,15 @@ healthy() {
 }
 
 echo "== build and start"
-if build && healthy; then
-  echo "== done: $(git -C "$REPO" rev-parse --short "$after") is live on https://$DOMAIN"
-  exit 0
+# Whether the new version was built and started: when the build fails, `up` replaced nothing
+# and the old containers are most likely still serving.
+built=no
+if build; then
+  built=yes
+  if healthy; then
+    echo "== done: $(git -C "$REPO" rev-parse --short "$after") is live on https://$DOMAIN"
+    exit 0
+  fi
 fi
 
 cd "$REPO"
@@ -151,8 +157,15 @@ if ! git diff --quiet "$before" "$after" -- backend/alembic; then
   echo "!! NOT rolled back: migrations changed between $short_before and $short_after:" >&2
   git diff --stat "$before" "$after" -- backend/alembic >&2 || true
   echo "!! The database may already be migrated, so going back is a decision for a person" >&2
-  echo "!! (README «Миграции и откат неудачного деплоя»). $short_after stays checked out;" >&2
-  echo "!! the site is probably DOWN. Look at: docker compose logs --tail 200 app" >&2
+  echo "!! (README «Миграции и откат неудачного деплоя»). $short_after stays checked out." >&2
+  if [ "$built" = yes ]; then
+    echo "!! It was built and started but does not answer: the site is probably DOWN." >&2
+    echo "!! Look at: docker compose logs --tail 200 app" >&2
+  else
+    echo "!! Its build or start failed, so the running containers were most likely not" >&2
+    echo "!! replaced: the old version ($short_before) may still be running." >&2
+    echo "!! Check https://$DOMAIN, and see the output of docker compose above." >&2
+  fi
   echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!" >&2
   exit 1
 fi

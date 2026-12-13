@@ -720,12 +720,16 @@ export function PaymentPanel({
   till,
   owner,
   onDone,
+  onStale,
 }: {
   order: AdminOrder;
   /** The owner or a cashier: marks payments and types the fiscal number. */
   till: boolean;
   owner: boolean;
   onDone: (o: AdminOrder, text: string) => void;
+  /** A 409: the order is no longer as shown (already marked by a retry whose answer was lost,
+   * unmarked or cancelled meanwhile); the screen reloads it instead of showing an error. */
+  onStale: (text: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [method, setMethod] = useState<PaymentMethod>("transfer");
@@ -742,7 +746,13 @@ export function PaymentPanel({
       setFiscal(null);
       onDone(updated, text);
     } catch (e) {
-      setError(errorText(e));
+      if (e instanceof ApiError && e.status === 409) {
+        setOpen(false);
+        setFiscal(null);
+        onStale(errorText(e));
+      } else {
+        setError(errorText(e));
+      }
     } finally {
       setBusy(false);
     }
@@ -785,8 +795,9 @@ export function PaymentPanel({
                 onPress={() =>
                   void send(
                     `/admin/orders/${order.id}`,
+                    // An empty number clears the saved one.
                     { method: "PATCH", body: { fiscal_receipt: fiscal.trim() } },
-                    "Номер чека сохранён",
+                    fiscal.trim() ? "Номер чека сохранён" : "Номер чека убран",
                   )
                 }
               />

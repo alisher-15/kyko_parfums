@@ -25,6 +25,7 @@ import {
   itemLabel,
   percentOff,
   tenge,
+  TAKEN_VIA_LABELS as TAKEN_VIA_TAGS,
 } from "@/lib/format";
 import { customerChat, orderMessages, phoneDigits } from "@/lib/order-messages";
 import { useApi } from "@/lib/queries";
@@ -176,7 +177,7 @@ function OrderAdmin({ id }: { id: number }) {
           <StatusBadge status={o.status} />
           <Pill
             tone={isStore ? "gold" : "muted"}
-            label={`${isStore ? "Магазин" : "Сайт"}${o.payment_method ? ` · ${PAYMENT_LABELS[o.payment_method]}` : ""}`}
+            label={`${isStore ? "Магазин" : o.taken_via ? TAKEN_VIA_TAGS[o.taken_via] : "Сайт"}${o.payment_method ? ` · ${PAYMENT_LABELS[o.payment_method]}` : ""}`}
           />
           {o.fully_returned && <Pill tone="danger" label="Возвращён полностью" />}
           <Muted style={{ fontSize: 12, marginLeft: "auto" }}>{dateTime(o.created_at)}</Muted>
@@ -235,13 +236,18 @@ function OrderAdmin({ id }: { id: number }) {
                   onPress={() => void changeStatus(s)}
                 />
               ))}
-              {open && (
+              {open && !o.paid_at && (
                 <Button
                   small
                   kind="outline"
                   title="Изменить состав"
                   onPress={() => setPanel("edit")}
                 />
+              )}
+              {open && !!o.paid_at && (
+                <Muted style={{ fontSize: 12 }}>
+                  Заказ оплачен — состав не меняется, пока владелец не снимет отметку об оплате.
+                </Muted>
               )}
               <Button
                 small
@@ -274,7 +280,7 @@ function OrderAdmin({ id }: { id: number }) {
             camera={camera}
           />
         )}
-        {panel === "edit" && (
+        {panel === "edit" && !o.paid_at && (
           <EditItemsPanel
             order={o}
             onDone={panelDone("Состав заказа изменён")}
@@ -343,6 +349,10 @@ function OrderAdmin({ id }: { id: number }) {
             onDone={(updated, text) => {
               refresh(updated);
               setMsg({ ok: true, text });
+            }}
+            onStale={(text) => {
+              refresh();
+              setMsg({ ok: true, text: `Заказ обновлён: ${text}` });
             }}
           />
         )}

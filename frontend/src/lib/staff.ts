@@ -114,6 +114,8 @@ const ADMIN_SUBPAGES: { href: string; label: string; of: string }[] = [
   { href: "/admin/creatives", label: "Баннеры и сторис", of: "/admin/promotions" },
   // «Заказ поставщику» is a button on «Приёмка» (the owner's alone: `OWNER_PAGES`).
   { href: "/admin/receipts/order", label: "Заказ поставщику", of: "/admin/receipts" },
+  // «Новый заказ» is a button on «Заказы» (the till's staff only: `TILL_PAGES`).
+  { href: "/admin/orders/new", label: "Новый заказ", of: "/admin/orders" },
 ];
 
 /** The menu's groups this role sees, with only the items it may open. */
@@ -135,10 +137,15 @@ export function navItemOf(pathname: string): AdminNavItem {
 
 /** Pages under a staff section that are the owner's alone (the API refuses them to staff). */
 const OWNER_PAGES = ["/admin/receipts/order"];
+/** Pages under «Заказы» that take money, the till's (owner and cashier; the warehouse gets 403). */
+const TILL_PAGES = ["/admin/orders/new"];
 
-/** Who may open a page: its menu item's area, or the owner alone for `OWNER_PAGES`. */
+/** Who may open a page: its menu item's area, the owner alone for `OWNER_PAGES`, the till's
+ * staff for `TILL_PAGES`. */
 export function areaOf(pathname: string): Area | null {
-  if (OWNER_PAGES.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return null;
+  const under = (p: string) => pathname === p || pathname.startsWith(`${p}/`);
+  if (OWNER_PAGES.some(under)) return null;
+  if (TILL_PAGES.some(under)) return "till";
   return navItemOf(pathname).area;
 }
 

@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { VariantPicker } from "@/components/admin/VariantPicker";
 import { ErrorBox, QuantityInput } from "@/components/ui";
-import { api } from "@/lib/api";
+import { api, newNonce, requestKey } from "@/lib/api";
 import { PAYMENT_LABELS, money, itemLabel } from "@/lib/format";
 import { MAX_LINE_QTY, pickVolume } from "@/lib/order-edit";
 import type { AdminOrder, PaymentMethod, VariantSearchItem } from "@/lib/types";
@@ -358,10 +358,24 @@ export function ReturnPanel({
   );
   const [method, setMethod] = useState<PaymentMethod>(order.payment_method ?? "cash");
   const [reason, setReason] = useState("");
+  // Money leaves the drawer and the return can't be undone: asked once more before it goes.
+  const [confirming, setConfirming] = useState(false);
   const { busy, error, run } = useSubmit(onDone);
+  // This panel's attempt: a retry of the same return (a lost answer, a double press) sends the
+  // same key and the server records it once (`request_key`).
+  const nonce = useRef(newNonce());
 
   const chosen = returnable.filter((i) => qty[i.id] > 0);
   const refund = chosen.reduce((s, i) => s + i.price_applied * qty[i.id], 0);
+  const body = {
+    items: chosen.map((i) => ({
+      order_item_id: i.id,
+      quantity: qty[i.id],
+      restock: restock[i.id],
+    })),
+    refund_method: method,
+    reason: reason || null,
+  };
 
   return (
     <div className="card space-y-4 border-red-200 p-4">
@@ -483,25 +497,35 @@ export function ReturnPanel({
           </button>
           <button
             className="btn btn-danger btn-sm"
-            disabled={busy || chosen.length === 0}
-            onClick={() =>
-              run(`/admin/orders/${order.id}/returns`, {
-                body: {
-                  items: chosen.map((i) => ({
-                    order_item_id: i.id,
-                    quantity: qty[i.id],
-                    restock: restock[i.id],
-                  })),
-                  refund_method: method,
-                  reason: reason || null,
-                },
-              })
-            }
+            disabled={busy || chosen.length === 0 || confirming}
+            onClick={() => setConfirming(true)}
           >
             Оформить возврат
           </button>
         </div>
       </div>
+      {confirming && chosen.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm">
+          <span className="flex-1">
+            Вернуть покупателю <b>{money(refund)}</b> ({PAYMENT_LABELS[method].toLowerCase()}) за{" "}
+            {chosen.reduce((n, i) => n + qty[i.id], 0)} шт.? Отменить возврат потом нельзя.
+          </span>
+          <button
+            className="btn btn-danger btn-sm"
+            disabled={busy}
+            onClick={() =>
+              run(`/admin/orders/${order.id}/returns`, {
+                body: { ...body, request_key: requestKey(nonce.current, body) },
+              })
+            }
+          >
+            Да, оформить возврат
+          </button>
+          <button className="btn btn-outline btn-sm" disabled={busy} onClick={() => setConfirming(false)}>
+            Нет
+          </button>
+        </div>
+      )}
       {error && <ErrorBox>{error}</ErrorBox>}
     </div>
   );

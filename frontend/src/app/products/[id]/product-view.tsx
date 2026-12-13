@@ -25,21 +25,31 @@ import { hasTitleText } from "@/lib/promotion-title";
 import type { Deal, PricingRules, ProductDetail, VariantPublic } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 
-export function ProductView({ id }: { id: number }) {
+/**
+ * The product page. `initial` is the product as a guest sees it, read on the server, so the name,
+ * the brand, the photo, the notes and the description are in the page's HTML (search engines,
+ * link previews, a slow phone). Prices depend on the viewer's role, so they and «В корзину»
+ * appear only with the viewer's own answer from the API.
+ */
+export function ProductView({ id, initial }: { id: number; initial: ProductDetail | null }) {
   const valid = Number.isInteger(id) && id > 0;
-  const { data: product, error } = useApi<ProductDetail>(valid ? `/products/${id}` : null);
+  const { data, error } = useApi<ProductDetail>(valid ? `/products/${id}` : null);
+  // The viewer's answer for this product (an earlier product's stays in `data` while loading).
+  const viewer = data?.id === id ? data : undefined;
+  const product = viewer ?? initial ?? undefined;
   // For «Вы смотрели» on the home page: only a product the shop could show.
   useEffect(() => {
-    if (product) rememberViewed(product.id);
-  }, [product]);
+    if (viewer) rememberViewed(viewer.id);
+  }, [viewer]);
   // The shop's own statistics: one view per product page opened.
-  const viewedId = product?.id;
+  const viewedId = viewer?.id;
   useEffect(() => {
     if (viewedId) track({ kind: "view", product_id: viewedId });
   }, [viewedId]);
   const { data: rules } = useApi<PricingRules>("/pricing/rules");
   const [selectedId, setSelectedId] = useState<number | null>(null);
 
+  // A product hidden while the page was open (the server answers 404 for it before that).
   if (!valid || error?.status === 404) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-16 text-center">
@@ -50,7 +60,7 @@ export function ProductView({ id }: { id: number }) {
       </div>
     );
   }
-  if (error) return <div className="mx-auto max-w-3xl p-8"><ErrorBox>{error.message}</ErrorBox></div>;
+  if (error && !product) return <div className="mx-auto max-w-3xl p-8"><ErrorBox>{error.message}</ErrorBox></div>;
   if (!product) return <Spinner />;
 
   const variant = product.variants.find((v) => v.id === selectedId) ?? mainVariant(product.variants);
@@ -113,8 +123,14 @@ export function ProductView({ id }: { id: number }) {
             <div className="card mt-8 p-6 text-sm text-muted">
               Цена и наличие уточняются. Оставьте заказ через менеджера или загляните позже.
             </div>
+          ) : viewer ? (
+            <Purchase product={viewer} variant={variant} rules={rules} onSelect={setSelectedId} />
+          ) : error ? (
+            <div className="mt-8">
+              <ErrorBox>{error.message}</ErrorBox>
+            </div>
           ) : (
-            <Purchase product={product} variant={variant} rules={rules} onSelect={setSelectedId} />
+            <PurchaseLoading product={product} variant={variant} />
           )}
 
           <NotesPyramid product={product} />
@@ -408,6 +424,34 @@ function dealLine(deal: Deal): string {
   const ends = deal.ends_on ? `до ${dayMonth(deal.ends_on)}` : "";
   if (!hasTitleText(deal.title)) return ends && `Действует ${ends}`;
   return [`«${deal.title.trim()}»`, ends].filter(Boolean).join(" — ");
+}
+
+/** Before the viewer's prices come: the volumes on sale, without prices (the guest's prices the
+ *  server read could be the wrong ones for a wholesale buyer), and the buy box waiting. */
+function PurchaseLoading({ product, variant }: { product: ProductDetail; variant: VariantPublic }) {
+  const kind = (v: VariantPublic) => (v.is_decant ? "decant" : v.is_tester ? "tester" : "bottle");
+  const volumes = product.variants.filter((v) => kind(v) === kind(variant));
+  const labels = volumes.map((v) => volumeLabel(v.volume_ml, false, v.option)).filter(Boolean);
+  return (
+    <div className="mt-8">
+      {labels.length > 0 && (
+        <>
+          <div className="label">{volumes.every((v) => v.volume_ml !== null && !v.option) ? "Объём" : "Вариант"}</div>
+          <ul className="flex flex-wrap gap-2">
+            {labels.map((label, i) => (
+              <li key={i} className="min-w-24 rounded-md border border-line bg-white px-4 py-2 text-sm font-semibold">
+                {label}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <div className="card mt-6 flex items-center gap-3 p-5 text-sm text-muted">
+        <span className="h-5 w-5 animate-spin rounded-full border-2 border-line border-t-gold" />
+        Загружаем цену…
+      </div>
+    </div>
+  );
 }
 
 /** "Товар" or "Тестер". Volumes and their prices are chosen below. */

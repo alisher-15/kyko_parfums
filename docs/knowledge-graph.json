@@ -183,7 +183,7 @@
    "id": "deploy_workflow",
    "type": "service",
    "label": "Deploy VPS workflow",
-   "description": "After green CI on main: ssh with a forced-command deploy key -> deploy.sh",
+   "description": "After green CI on main: ssh with a forced-command deploy key; the ssh command is the exact commit CI passed on (a manual run: only a main commit whose CI passed, checked through the Actions API); deploy.sh reads it from SSH_ORIGINAL_COMMAND, moves to exactly that commit of origin/main, and rolls back to the previous commit when the site doesn't come up and no migration changed",
    "paths": [
     ".github/workflows/deploy.yml",
     "deploy/vps/deploy.sh",

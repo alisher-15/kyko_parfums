@@ -323,7 +323,7 @@ docker compose up -d --build
 ```mermaid
 flowchart LR
   br["ветка + PR в main"] --> ci["CI: 4 задачи зелёные"] --> merge["merge в main"]
-  merge --> dep["Deploy VPS (автоматически):<br/>backup → git pull → compose up --build<br/>→ ждёт /api/health"]
+  merge --> dep["Deploy VPS (автоматически):<br/>ssh с SHA, прошедшим CI → backup →<br/>ровно этот коммит → compose up --build<br/>→ ждёт /api/health → откат, если не поднялся"]
   dep --> site["kyko.kz обновлён<br/>миграции на старте контейнера"]
   merge --> q{"изменился только JS<br/>приложения?"}
   q -- да --> ota["вручную: eas update<br/>--channel preview"]
@@ -331,7 +331,12 @@ flowchart LR
 ```
 
 - **Сайт и API** выкатываются сами после зелёного CI на `main` (проверка «Deploy to the VPS» на
-  merge-коммите). Перед обновлением `deploy.sh` делает дамп базы; ночные копии — `backup.sh`, зашифрованные копии уходят на Google Диск и в R2.
+  merge-коммите): на сервер уходит ровно коммит, на котором прошёл CI (его SHA — команда ssh,
+  `deploy.sh` читает `$SSH_ORIGINAL_COMMAND` и принимает только коммит из `origin/main`), ручной
+  запуск — только коммит с зелёным CI. Если сайт после обновления не ответил, `deploy.sh`
+  возвращает предыдущий коммит (только когда миграции не менялись) и задание всё равно падает.
+  Перед обновлением `deploy.sh` делает дамп базы; ночные копии — `backup.sh` (раз в неделю ещё и
+  папка фото `media`, если в ней есть файлы), зашифрованные копии уходят на Google Диск и в R2.
   Откат и восстановление — в [deploy/vps/README.md](../deploy/vps/README.md).
 - **Приложение** само не выкатывается. Только JS → OTA из `mobile/`:
   `EXPO_PUBLIC_SITE_URL=https://kyko.kz npx eas-cli@latest update --channel preview --environment preview --platform android --message "…"`

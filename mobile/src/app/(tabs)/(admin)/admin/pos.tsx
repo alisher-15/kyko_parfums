@@ -77,6 +77,8 @@ function Pos() {
   const [customerPhone, setCustomerPhone] = useState("");
   const [payment, setPayment] = useState<PaymentMethod>("cash");
   const [comment, setComment] = useState("");
+  // The fiscal receipt's number from the shop's cash register, if one was printed: kept as text.
+  const [fiscal, setFiscal] = useState("");
   const [discountAll, setDiscountAll] = useState("");
   // The quote with the receipt it was made for: until the quote of the receipt as it is now
   // comes back, the totals are dimmed and the sale can't be recorded.
@@ -234,6 +236,7 @@ function Pos() {
     setReceived("");
     setMoreOpen(false);
     setComment("");
+    setFiscal("");
     setDiscountAll("");
     setError(null);
     setResults([]);
@@ -254,6 +257,7 @@ function Pos() {
           customer_phone: customer ? null : customerPhone,
           payment_method: payment,
           comment,
+          fiscal_receipt: fiscal.trim() || null,
           // The sum in the pinned bar: a receipt that came to another total is refused, not recorded.
           expected_total: quote.total,
           request_key: requestKey(nonce.current, quoteKey),
@@ -282,7 +286,8 @@ function Pos() {
     customerName.trim() !== "" ||
     customerPhone.trim() !== "" ||
     discountAll.trim() !== "" ||
-    comment.trim() !== "";
+    comment.trim() !== "" ||
+    fiscal.trim() !== "";
   const more = moreOpen || filled;
   const change =
     payment === "cash" && lines.length > 0 ? changeDue(quote?.total ?? 0, received) : null;
@@ -299,7 +304,8 @@ function Pos() {
             <View style={{ gap: 6 }}>
               <Txt style={{ color: colors.ok }}>
                 Продажа № {done.id} проведена на {tenge(done.total_amount)}
-                {done.payment_method ? ` · ${PAYMENT_LABELS[done.payment_method]}` : ""}. Остатки
+                {done.payment_method ? ` · ${PAYMENT_LABELS[done.payment_method]}` : ""}
+                {done.fiscal_receipt ? ` · фискальный чек № ${done.fiscal_receipt}` : ""}. Остатки
                 списаны.
               </Txt>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
@@ -587,6 +593,12 @@ function Pos() {
                 />
               </View>
               <Field label="Комментарий" value={comment} onChangeText={setComment} />
+              <Field
+                label="№ фискального чека (необязательно)"
+                value={fiscal}
+                onChangeText={setFiscal}
+                maxLength={64}
+              />
             </Block>
           </>
         )}
@@ -757,6 +769,12 @@ function ShiftLines({ title, summary }: { title: string; summary: ShiftSummary }
             <Muted style={{ fontSize: 12 }}>
               В возвратах — {tenge(summary.online_refunds_total ?? 0)} по заказам с сайта и из
               приложения ({summary.online_refunds} шт.)
+            </Muted>
+          )}
+          {(summary.online_payments_total ?? 0) > 0 && (
+            <Muted style={{ fontSize: 12 }}>
+              В продажах — {tenge(summary.online_payments_total ?? 0)} оплат заказов с сайта, из
+              приложения и WhatsApp ({summary.online_payments} шт.)
             </Muted>
           )}
         </>

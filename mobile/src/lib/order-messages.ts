@@ -67,7 +67,8 @@ export interface ReceiptForMessage {
   }[];
 }
 
-/** A store sale's receipt to send the buyer in WhatsApp (not a fiscal receipt: that is the till's). */
+/** A store sale's receipt to send the buyer in WhatsApp: «Товарный чек», said to be not fiscal (the
+ * fiscal check is the cash register's), so it is never taken for one. */
 export function receiptMessage(o: ReceiptForMessage): string {
   const name = o.contact_name?.trim().split(/\s+/)[0];
   const lines = o.items
@@ -79,7 +80,7 @@ export function receiptMessage(o: ReceiptForMessage): string {
     );
   const paid = o.payment_method ? ` (${PAYMENT_LABELS[o.payment_method]})` : "";
   return [
-    `${name ? `Здравствуйте, ${name}!` : "Здравствуйте!"} Спасибо за покупку в Kyko. Ваш чек № ${o.id}:`,
+    `${name ? `Здравствуйте, ${name}!` : "Здравствуйте!"} Спасибо за покупку в Kyko. Товарный чек № ${o.id} (не фискальный):`,
     ...lines,
     `Итого: ${tenge(o.total_amount)}${paid}.`,
     "Будем рады видеть вас снова!",

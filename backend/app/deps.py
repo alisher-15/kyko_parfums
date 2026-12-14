@@ -3,7 +3,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.models import User, UserRole
+from app.models import RevokedSession, User, UserRole
 from app.security import decode_token
 
 bearer = HTTPBearer(auto_error=False)
@@ -30,6 +30,10 @@ def get_current_user_optional(
     # (a stolen one was good for up to 30 more minutes). Tokens issued before ``ver`` existed
     # carry none and simply expire.
     if "ver" in payload and payload["ver"] != user.token_version:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Сессия завершена, войдите заново")
+    # «Выйти» ended this session (POST /auth/logout): its access tokens too, not in 30 minutes.
+    sid = payload.get("sid")
+    if isinstance(sid, str) and db.get(RevokedSession, sid) is not None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Сессия завершена, войдите заново")
     return user
 

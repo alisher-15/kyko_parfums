@@ -21,6 +21,7 @@ import {
   tenge,
 } from "@/lib/format";
 import { isKzPhone, phoneOk } from "@/lib/messages";
+import { promotionTitle } from "@/lib/promotion-title";
 import type { OrderStatus, PromotionPublic, Quote, User } from "@/lib/types";
 import { colors, fonts, radius, statusColors } from "@/theme";
 import { Button, Field, Muted, Notice, PressScale, Txt } from "./ui";
@@ -99,13 +100,15 @@ export function PromotionRail({ promotions }: { promotions: PromotionPublic[] })
  */
 function PromotionCard({ promotion: p, width }: { promotion: PromotionPublic; width: number }) {
   const src = assetUrl(p.image_url);
+  // «.» typed for a finished banner reads «Акция» (lib/promotion-title.ts).
+  const title = promotionTitle(p.title);
   const open = () =>
-    router.push({ pathname: "/collection", params: { promotion_id: p.id, title: p.title } });
+    router.push({ pathname: "/collection", params: { promotion_id: p.id, title } });
   const whole = p.image_only && !!src;
   return (
     <PressScale
       accessibilityRole="button"
-      accessibilityLabel={p.title}
+      accessibilityLabel={title}
       testID={`promotion-card-${p.id}`}
       onPress={open}
       style={[styles.card, { width, height: Math.round((width * 2) / 3) }]}
@@ -132,7 +135,7 @@ function PromotionCard({ promotion: p, width }: { promotion: PromotionPublic; wi
               {p.ends_on && <Text style={styles.cardDates}>до {dayMonth(p.ends_on)}</Text>}
             </View>
             <Text style={styles.cardTitle} numberOfLines={2}>
-              {p.title}
+              {title}
             </Text>
           </View>
         </>

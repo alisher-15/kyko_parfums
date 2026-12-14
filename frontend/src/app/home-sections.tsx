@@ -12,6 +12,7 @@ import { useCurrency } from "@/lib/currency";
 import { useHomeBlocks, type HomeBlockKey } from "@/lib/home-blocks";
 import { useRecentlyViewed } from "@/lib/recent";
 import { photo } from "@/lib/images";
+import { promotionTitle } from "@/lib/promotion-title";
 import type { Brand, Category, Page, ProductListItem, PromotionPublic } from "@/lib/types";
 import { useApi, useApiAll } from "@/lib/use-api";
 
@@ -157,6 +158,8 @@ export function HomePromotions() {
  */
 function PromotionCard({ promotion: p }: { promotion: PromotionPublic }) {
   const href = `/catalog?promotion_id=${p.id}`;
+  // «.» typed for a finished banner reads «Акция» (lib/promotion-title.ts).
+  const title = promotionTitle(p.title);
   if (p.image_only && p.image_url) {
     return (
       <Link href={href} className="relative block aspect-[3/2] overflow-hidden rounded-lg bg-deep">
@@ -166,7 +169,7 @@ function PromotionCard({ promotion: p }: { promotion: PromotionPublic }) {
           aria-hidden="true"
           className="absolute inset-0 h-full w-full scale-110 object-cover opacity-60 blur-2xl"
         />
-        <img {...photo(p.image_url, "(min-width: 768px) 25vw, (min-width: 640px) 31vw, 44vw")} alt={p.title} className="absolute inset-0 h-full w-full object-contain" />
+        <img {...photo(p.image_url, "(min-width: 768px) 25vw, (min-width: 640px) 31vw, 44vw")} alt={title} className="absolute inset-0 h-full w-full object-contain" />
       </Link>
     );
   }
@@ -192,7 +195,7 @@ function PromotionCard({ promotion: p }: { promotion: PromotionPublic }) {
           )}
           {p.ends_on && <span className="text-[11px] text-stone-200 md:text-xs">до {dayMonth(p.ends_on)}</span>}
         </div>
-        <div className="mt-1 line-clamp-2 font-serif text-base leading-tight font-semibold md:text-xl">{p.title}</div>
+        <div className="mt-1 line-clamp-2 font-serif text-base leading-tight font-semibold md:text-xl">{title}</div>
       </div>
     </Link>
   );

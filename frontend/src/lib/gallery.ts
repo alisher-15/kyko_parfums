@@ -1,4 +1,4 @@
-import type { ProductDetail, VariantPublic } from "./types";
+import type { ProductShown, VariantShown } from "./types";
 
 export interface Slide {
   key: string;
@@ -29,8 +29,8 @@ export function isDecantPicture(src: string | null | undefined): boolean {
  * The mobile app has the same (mobile/src/lib/gallery.ts).
  */
 export function gallerySlides(
-  product: Pick<ProductDetail, "variants" | "image_url">,
-  variant: VariantPublic | undefined,
+  product: Pick<ProductShown, "variants" | "image_url">,
+  variant: VariantShown | undefined,
 ): { slides: Slide[]; index: number } | null {
   const sizes = product.variants
     .filter((v) => v.is_decant && v.photo_url)

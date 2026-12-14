@@ -139,3 +139,27 @@ test("баннеры акций — лента карточек вверху г�
   }
 });
 
+
+test("готовый баннер с точкой вместо названия читается как «Акция»", async ({ page }) => {
+  const admin = await adminToken();
+  // The owner types «.» when the text is on the picture.
+  const created = await api("POST", "/admin/promotions", admin, {
+    title: ".",
+    all_products: true,
+    is_active: true,
+    image_url: "/bottles/adidas-ice-dive.jpg",
+    image_only: true,
+  });
+  try {
+    await page.goto("/");
+    const banner = page
+      .getByRole("region", { name: "Баннеры акций" })
+      .locator(`a[href='/catalog?promotion_id=${created.id}']`);
+    await expect(banner.getByRole("img", { name: "Акция", exact: true })).toBeAttached();
+    await banner.click();
+    await expect(page.getByRole("heading", { level: 1, name: "Акция", exact: true })).toBeVisible();
+    await expect(page).toHaveTitle("Акция — Kyko");
+  } finally {
+    await api("DELETE", `/admin/promotions/${created.id}`, admin).catch(() => {});
+  }
+});

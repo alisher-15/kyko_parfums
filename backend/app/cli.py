@@ -21,7 +21,7 @@ from sqlalchemy import select
 from app.db import SessionLocal
 from app.migrations import migrate
 from app.models import Product, User, UserRole
-from app.security import hash_password
+from app.security import MAX_PASSWORD_BYTES, hash_password
 from app.services import bottles, decant_images, decants, storage
 from app.services.importer import build_template, import_catalog
 
@@ -179,6 +179,8 @@ def bootstrap() -> None:
             print(f"Admin {email} already exists — left unchanged")
         elif len(password) < 8:
             print("ADMIN_PASSWORD must be at least 8 characters — admin not created")
+        elif len(password.encode()) > MAX_PASSWORD_BYTES:
+            print(f"ADMIN_PASSWORD must be at most {MAX_PASSWORD_BYTES} bytes — admin not created")
         else:
             create_admin(email, password)
     if os.environ.get("SEED_DEMO", "").lower() in {"1", "true", "yes"}:
@@ -246,6 +248,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "create-admin":
         if len(args.password) < 8:
             print("Password must be at least 8 characters", file=sys.stderr)
+            return 1
+        if len(args.password.encode()) > MAX_PASSWORD_BYTES:
+            print(f"Password must be at most {MAX_PASSWORD_BYTES} bytes", file=sys.stderr)
             return 1
         create_admin(args.email, args.password)
     elif args.cmd == "import-catalog":

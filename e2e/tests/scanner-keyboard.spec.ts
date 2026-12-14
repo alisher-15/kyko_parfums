@@ -2,30 +2,39 @@ import type { Page } from "@playwright/test";
 import { randomEan } from "./barcodes";
 import { adminToken, api, ensureStock, expect, loginAsAdmin, product, test, volume } from "./support";
 
-/** A hardware scanner: the whole code within a few milliseconds, then Enter. */
-async function scanner(page: Page, code: string) {
-  await page.keyboard.type(code, { delay: 5 });
-  await page.keyboard.press("Enter");
-}
-
-/** A scanner while the Russian layout is on: physical keys A/B/C arrive as Ф/И/С. */
-function scannerRussianLayout(page: Page, code: string) {
-  return page.evaluate(async (code) => {
-    const ru: Record<string, string> = { A: "Ф", B: "И", C: "С" };
-    const send = (key: string, keyCode: string, shiftKey = false) => {
-      for (const type of ["keydown", "keyup"]) {
-        (document.activeElement || document.body).dispatchEvent(
-          new KeyboardEvent(type, { key, code: keyCode, shiftKey, bubbles: true, cancelable: true }),
+/**
+ * A hardware scanner: the whole code, then Enter, faster than any person types. The keys are made
+ * in the page in one go, so the gaps between them are well under the hook's limits
+ * (use-scanner-capture.ts) however slow the machine running the test is; driving the real
+ * keyboard through Playwright puts a round trip between keys, which on a busy CI can exceed
+ * them. What the browser does with a real key is done here too: a character not prevented by a
+ * handler goes into the focused text field (the hook must put the field back).
+ * `russianLayout`: physical keys A/B/C arrive as Ф/И/С, as with the Russian layout switched on.
+ */
+function scanner(page: Page, code: string, { russianLayout = false } = {}) {
+  return page.evaluate(
+    ({ code, russianLayout }) => {
+      const ru: Record<string, string> = { A: "Ф", B: "И", C: "С" };
+      const press = (key: string, keyCode: string, shiftKey = false) => {
+        const el = document.activeElement || document.body;
+        const typed = el.dispatchEvent(
+          new KeyboardEvent("keydown", { key, code: keyCode, shiftKey, bubbles: true, cancelable: true }),
         );
+        if (typed && key.length === 1 && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) {
+          const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+          Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(el, el.value + key);
+          el.dispatchEvent(new InputEvent("input", { bubbles: true, data: key, inputType: "insertText" }));
+        }
+        el.dispatchEvent(new KeyboardEvent("keyup", { key, code: keyCode, shiftKey, bubbles: true, cancelable: true }));
+      };
+      for (const ch of code) {
+        if (/[A-Z]/.test(ch)) press(russianLayout ? ru[ch] : ch, `Key${ch}`, true);
+        else press(ch, `Digit${ch}`);
       }
-    };
-    for (const ch of code) {
-      if (/[A-Z]/.test(ch)) send(ru[ch], `Key${ch}`, true);
-      else send(ch, `Digit${ch}`);
-      await new Promise((r) => setTimeout(r, 5));
-    }
-    send("Enter", "Enter");
-  }, code);
+      press("Enter", "Enter");
+    },
+    { code, russianLayout },
+  );
 }
 
 test("ручной сканер: срабатывает где бы ни стоял курсор и в русской раскладке", async ({ page }) => {
@@ -38,9 +47,12 @@ test("ручной сканер: срабатывает где бы ни сто�
   await ensureStock(admin, coco50, 3);
   await ensureStock(admin, sauvage100, 3);
   const ean = randomEan();
+  // A code of the line already in the receipt: a scan the test waits for (see below).
+  const marker = randomEan();
   const alnum = `ABC${Math.floor(10000 + Math.random() * 89999)}`;
   await api("POST", `/admin/variants/${coco50.id}/barcodes`, admin, { code: ean });
   await api("POST", `/admin/variants/${sauvage100.id}/barcodes`, admin, { code: alnum });
+  await api("POST", `/admin/variants/${coco100.id}/barcodes`, admin, { code: marker });
   const receipt = await api("POST", "/admin/receipts", admin, {});
   await api("POST", `/admin/receipts/${receipt.id}/lines`, admin, { variant_id: coco100.id, quantity: 1 });
   const lines = async (): Promise<Record<number, number>> =>
@@ -71,9 +83,13 @@ test("ручной сканер: срабатывает где бы ни сто�
     await page.getByLabel("Поставщик", { exact: true }).selectOption({ label: "Другой…" });
     const supplier = page.getByLabel("Другой поставщик");
     await supplier.click();
+    // The real keyboard: Playwright waits the delay between keys, so they are never closer.
     await page.keyboard.type(ean, { delay: 90 });
     await page.keyboard.press("Enter");
-    await page.waitForTimeout(800);
+    // Scans are handled one by one, in order: once a scan made after the typing is in the
+    // receipt, a scan the typing might have made would be in it too.
+    await scanner(page, marker);
+    await expect.poll(async () => (await lines())[coco100.id]).toBe(2);
     expect((await lines())[coco50.id]).toBe(1);
     await expect(supplier).toHaveValue(ean);
     await supplier.fill("");
@@ -87,7 +103,7 @@ test("ручной сканер: срабатывает где бы ни сто�
 
   await test.step("русская раскладка: ФИС… читается как ABC…", async () => {
     await page.getByRole("heading", { name: /Приёмка/ }).click();
-    await scannerRussianLayout(page, alnum);
+    await scanner(page, alnum, { russianLayout: true });
     await expect(page.getByRole("status").getByText("Dior Sauvage, 100 мл")).toBeVisible();
     await expect.poll(async () => (await lines())[sauvage100.id]).toBe(1);
 
@@ -106,7 +122,7 @@ test("ручной сканер: срабатывает где бы ни сто�
     await expect(name).toHaveValue("");
     await expect(page.locator("li", { hasText: "Coco Mademoiselle, 50 мл" }).first()).toBeVisible();
     await name.click();
-    await scannerRussianLayout(page, alnum);
+    await scanner(page, alnum, { russianLayout: true });
     await expect(page.locator("li", { hasText: "Sauvage, 100 мл" }).first()).toBeVisible();
   });
 });

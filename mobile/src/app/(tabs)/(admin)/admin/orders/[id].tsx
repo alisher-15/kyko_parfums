@@ -6,14 +6,16 @@ import { AdminScreen, Block, KV, Pill, confirm } from "@/components/admin/kit";
 import {
   ContactsPanel,
   EditItemsPanel,
+  PaymentPanel,
   PickingPanel,
   ReturnPanel,
 } from "@/components/admin/order-panels";
 import { ScanButton, useScanCamera } from "@/components/admin/scan";
 import { StatusBadge } from "@/components/shop";
 import { Button, Divider, ErrorState, Field, Loader, Muted, Notice, Txt } from "@/components/ui";
-import type { AdminOrder } from "@/lib/admin-types";
+import type { AdminOrder, TakenVia } from "@/lib/admin-types";
 import { api, errorText } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { XLSX, saveAndShare } from "@/lib/files";
 import {
   PAYMENT_LABELS,
@@ -23,11 +25,21 @@ import {
   itemLabel,
   percentOff,
   tenge,
+  TAKEN_VIA_LABELS as TAKEN_VIA_TAGS,
 } from "@/lib/format";
 import { customerChat, orderMessages, phoneDigits } from "@/lib/order-messages";
 import { useApi } from "@/lib/queries";
+import { may } from "@/lib/staff";
 import type { OrderStatus } from "@/lib/types";
 import { colors, fonts } from "@/theme";
+
+// Where a manager took an order (mirrors the site's TAKEN_VIA_LABELS).
+const TAKEN_VIA_LABELS: Record<TakenVia, string> = {
+  whatsapp: "в WhatsApp",
+  instagram: "в Instagram",
+  phone: "по телефону",
+  other: "менеджером",
+};
 
 // Mirrors backend TRANSITIONS (app/services/orders.py), as on the website.
 const NEXT: Record<OrderStatus, OrderStatus[]> = {
@@ -74,6 +86,9 @@ function OrderAdmin({ id }: { id: number }) {
   const [busy, setBusy] = useState(false);
   const [panel, setPanel] = useState<"edit" | "return" | "pick" | "contacts" | null>(null);
   const camera = useScanCamera();
+  const role = useAuth().user?.role;
+  // Money (payments, returns) is the till's: the owner and the cashiers, as on the server.
+  const till = may(role, "till");
 
   if (order.error && !order.data) {
     return <ErrorState message={order.error.message} onRetry={() => void order.refetch()} />;
@@ -134,7 +149,7 @@ function OrderAdmin({ id }: { id: number }) {
   const isStore = o.channel === "store";
   const open = o.status === "new" || o.status === "processing";
   const canPick = !isStore && open;
-  const canReturn = o.status === "delivered" && !o.fully_returned;
+  const canReturn = till && o.status === "delivered" && !o.fully_returned;
   const backordered = open && o.items.some((i) => (i.backordered ?? 0) > 0 && i.quantity > 0);
   const forward = FORWARD[o.status];
   const canCancel = NEXT[o.status].includes("cancelled");
@@ -162,7 +177,7 @@ function OrderAdmin({ id }: { id: number }) {
           <StatusBadge status={o.status} />
           <Pill
             tone={isStore ? "gold" : "muted"}
-            label={`${isStore ? "Магазин" : "Сайт"}${o.payment_method ? ` · ${PAYMENT_LABELS[o.payment_method]}` : ""}`}
+            label={`${isStore ? "Магазин" : o.taken_via ? TAKEN_VIA_TAGS[o.taken_via] : "Сайт"}${o.payment_method ? ` · ${PAYMENT_LABELS[o.payment_method]}` : ""}`}
           />
           {o.fully_returned && <Pill tone="danger" label="Возвращён полностью" />}
           <Muted style={{ fontSize: 12, marginLeft: "auto" }}>{dateTime(o.created_at)}</Muted>
@@ -221,13 +236,18 @@ function OrderAdmin({ id }: { id: number }) {
                   onPress={() => void changeStatus(s)}
                 />
               ))}
-              {open && (
+              {open && !o.paid_at && (
                 <Button
                   small
                   kind="outline"
                   title="Изменить состав"
                   onPress={() => setPanel("edit")}
                 />
+              )}
+              {open && !!o.paid_at && (
+                <Muted style={{ fontSize: 12 }}>
+                  Заказ оплачен — состав не меняется, пока владелец не снимет отметку об оплате.
+                </Muted>
               )}
               <Button
                 small
@@ -260,7 +280,7 @@ function OrderAdmin({ id }: { id: number }) {
             camera={camera}
           />
         )}
-        {panel === "edit" && (
+        {panel === "edit" && !o.paid_at && (
           <EditItemsPanel
             order={o}
             onDone={panelDone("Состав заказа изменён")}
@@ -320,6 +340,22 @@ function OrderAdmin({ id }: { id: number }) {
           )}
           <KV label="Итого" value={tenge(o.net_total)} strong />
         </Block>
+
+        {!isStore && (
+          <PaymentPanel
+            order={o}
+            till={till}
+            owner={role === "admin"}
+            onDone={(updated, text) => {
+              refresh(updated);
+              setMsg({ ok: true, text });
+            }}
+            onStale={(text) => {
+              refresh();
+              setMsg({ ok: true, text: `Заказ обновлён: ${text}` });
+            }}
+          />
+        )}
 
         {o.returns.length > 0 && (
           <Block title="Возвраты">
@@ -392,9 +428,18 @@ function OrderAdmin({ id }: { id: number }) {
               {o.created_by_email && (
                 <Muted style={{ fontSize: 13 }}>Провёл: {o.created_by_email}</Muted>
               )}
+              {o.fiscal_receipt && (
+                <Muted style={{ fontSize: 13 }}>Фискальный чек № {o.fiscal_receipt}</Muted>
+              )}
             </>
           ) : (
             <Txt>{[o.delivery_city, o.delivery_address].filter(Boolean).join(", ")}</Txt>
+          )}
+          {o.taken_via && (
+            <Muted style={{ fontSize: 13 }}>
+              Принят: {TAKEN_VIA_LABELS[o.taken_via]}
+              {o.created_by_email ? ` · оформил ${o.created_by_email}` : ""}
+            </Muted>
           )}
           {o.comment && <Muted style={{ fontSize: 13 }}>Комментарий: «{o.comment}»</Muted>}
           <Muted style={{ fontSize: 12 }}>

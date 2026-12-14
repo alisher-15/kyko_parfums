@@ -1,6 +1,7 @@
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useMemo } from "react";
 import { CatalogView } from "@/components/catalog";
+import { promotionTitle } from "@/lib/promotion-title";
 import type { ProductFilters } from "@/lib/queries";
 import type { ProductSort } from "@/lib/types";
 
@@ -62,7 +63,12 @@ export default function CollectionScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: params.title || "Каталог" }} />
+      <Stack.Screen
+        options={{
+          // A promotion's «.» (a finished banner's title) reads «Акция», also from an older link.
+          title: params.promotion_id ? promotionTitle(params.title) : params.title || "Каталог",
+        }}
+      />
       <CatalogView fixed={fixed} />
     </>
   );

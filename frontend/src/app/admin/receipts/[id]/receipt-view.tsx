@@ -34,6 +34,8 @@ export function ReceiptView({ id }: { id: number }) {
 
   const draft = receipt.status === "draft";
   const base = `/admin/receipts/${id}`;
+  // The warehouse receives goods without purchase prices: the server leaves them out.
+  const hideCosts = receipt.costs_hidden === true;
 
   const run = async (fn: () => Promise<Receipt | void>, okText?: string) => {
     setBusy(true);
@@ -75,9 +77,11 @@ export function ReceiptView({ id }: { id: number }) {
       ok: true,
       title: line.label,
       detail: [
-        line.cost_price !== null
-          ? `Закупочная цена ${money(line.cost_price)}`
-          : "Закупочная цена не указана",
+        hideCosts
+          ? null
+          : line.cost_price !== null
+            ? `Закупочная цена ${money(line.cost_price)}`
+            : "Закупочная цена не указана",
         supplierPrices(line),
       ]
         .filter(Boolean)
@@ -167,8 +171,13 @@ export function ReceiptView({ id }: { id: number }) {
         <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="font-serif text-2xl font-semibold">Товары</h2>
           <span className="text-sm text-muted">
-            {receipt.items.length} поз. · {receipt.total_quantity} шт. · на сумму{" "}
-            <b className="text-ink">{money(receipt.total_cost)}</b>
+            {receipt.items.length} поз. · {receipt.total_quantity} шт.
+            {!hideCosts && (
+              <>
+                {" "}
+                · на сумму <b className="text-ink">{money(receipt.total_cost)}</b>
+              </>
+            )}
           </span>
         </div>
         {receipt.items.length === 0 ? (
@@ -182,6 +191,7 @@ export function ReceiptView({ id }: { id: number }) {
                 key={`${line.id}-${line.quantity}-${line.cost_price}`}
                 line={line}
                 draft={draft}
+                hideCosts={hideCosts}
                 highlight={line.id === receipt.touched_line_id}
                 disabled={busy}
                 onChange={(body) =>
@@ -199,7 +209,7 @@ export function ReceiptView({ id }: { id: number }) {
 
       {draft ? (
         <div className="card space-y-3 p-4">
-          {withoutCost > 0 && receipt.items.length > 0 && (
+          {!hideCosts && withoutCost > 0 && receipt.items.length > 0 && (
             <p className="text-sm text-amber-700">
               У {withoutCost} поз. не указана закупочная цена: их себестоимость не изменится, а
               маржа по ним не посчитается.
@@ -398,6 +408,7 @@ function supplierPrices(line: ReceiptLine): string {
 function LineRow({
   line,
   draft,
+  hideCosts,
   highlight,
   disabled,
   onChange,
@@ -405,6 +416,7 @@ function LineRow({
 }: {
   line: ReceiptLine;
   draft: boolean;
+  hideCosts: boolean;
   highlight: boolean;
   disabled: boolean;
   onChange: (body: { quantity?: number; cost_price?: number | null }) => void;
@@ -464,26 +476,30 @@ function LineRow({
               onKeyDown={(e) => e.key === "Enter" && commitQty()}
             />
           </label>
-          <label className="flex items-center gap-1 text-xs text-muted">
-            Цена, {CURRENCY}
-            <input
-              className="input w-28 px-2 py-1 text-right"
-              inputMode="decimal"
-              placeholder="не указана"
-              value={cost}
-              disabled={disabled}
-              onChange={(e) => setCost(e.target.value.replace(/[^\d.,\s]/g, ""))}
-              onBlur={commitCost}
-              onKeyDown={(e) => e.key === "Enter" && commitCost()}
-            />
-          </label>
+          {!hideCosts && (
+            <label className="flex items-center gap-1 text-xs text-muted">
+              Цена, {CURRENCY}
+              <input
+                className="input w-28 px-2 py-1 text-right"
+                inputMode="decimal"
+                placeholder="не указана"
+                value={cost}
+                disabled={disabled}
+                onChange={(e) => setCost(e.target.value.replace(/[^\d.,\s]/g, ""))}
+                onBlur={commitCost}
+                onKeyDown={(e) => e.key === "Enter" && commitCost()}
+              />
+            </label>
+          )}
         </>
       ) : (
         <span className="text-sm">
-          {line.quantity} шт. × {money(line.cost_price)}
+          {line.quantity} шт.{!hideCosts && <> × {money(line.cost_price)}</>}
         </span>
       )}
-      <span className="w-28 text-right font-semibold tabular-nums">{money(sum)}</span>
+      {!hideCosts && (
+        <span className="w-28 text-right font-semibold tabular-nums">{money(sum)}</span>
+      )}
       {draft && (
         <button
           className="text-muted hover:text-red-600"

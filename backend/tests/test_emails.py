@@ -19,7 +19,7 @@ def outbox(monkeypatch):
     sent: list[tuple[str, str, str]] = []
     monkeypatch.setattr(get_settings(), "smtp_host", "smtp.example.com")
     monkeypatch.setattr(
-        email_service, "send_email", lambda to, subject, body: sent.append((to, subject, body))
+        email_service, "deliver", lambda to, subject, body: sent.append((to, subject, body))
     )
     return sent
 
@@ -68,6 +68,7 @@ def test_without_smtp_no_emails_are_queued(client, auth, catalog, monkeypatch):
     sent = []
     monkeypatch.setattr(get_settings(), "smtp_host", "")
     monkeypatch.setattr(email_service, "send_email", lambda *args: sent.append(args))
+    monkeypatch.setattr(email_service, "deliver", lambda *args: sent.append(args))
     items = [{"variant_id": catalog["coco50"].id, "quantity": 1}]
     r = client.post("/api/orders", json={**CHECKOUT, "items": items}, headers=auth())
     assert r.status_code == 201 and sent == []

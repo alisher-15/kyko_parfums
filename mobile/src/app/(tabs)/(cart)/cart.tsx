@@ -29,6 +29,7 @@ import { useCart, type CartItem } from "@/lib/cart";
 import { useCurrency } from "@/lib/currency";
 import { useFavorites } from "@/lib/favorites";
 import { TIER_LABELS, volumeLabel } from "@/lib/format";
+import { promotionLabel } from "@/lib/promotion-title";
 import { usePullToRefresh, useQuote } from "@/lib/queries";
 import { colors, fonts, radius } from "@/theme";
 
@@ -155,7 +156,7 @@ export default function CartScreen() {
                     </View>
                     <Txt style={{ fontSize: 11, color: colors.gold }}>
                       {line.promotion_title
-                        ? `Акция «${line.promotion_title}»`
+                        ? promotionLabel(line.promotion_title)
                         : TIER_LABELS[line.price_tier]}
                     </Txt>
                   </View>

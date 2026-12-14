@@ -28,6 +28,7 @@ import { ApiError, api, errorText } from "@/lib/api";
 import { CONTACTS, whatsappAbout } from "@/lib/contacts";
 import { dateTime, percentOff, tenge, volumeLabel } from "@/lib/format";
 import { usePushStatus } from "@/lib/notifications";
+import { promotionLabel } from "@/lib/promotion-title";
 import { useApi } from "@/lib/queries";
 import type { Order } from "@/lib/types";
 import { colors, fonts } from "@/theme";
@@ -169,7 +170,7 @@ export default function OrderScreen() {
             {(item.promotion_title || item.discount_percent > 0) && (
               <Txt style={{ fontSize: 12, color: colors.gold }}>
                 {item.promotion_title
-                  ? `Акция «${item.promotion_title}»`
+                  ? promotionLabel(item.promotion_title)
                   : `Скидка ${percentOff(item.discount_percent)}`}
               </Txt>
             )}

@@ -197,4 +197,4 @@ def receipt_from_order(
             )
         )
     db.commit()
-    return _receipt_out(_receipt(db, receipt.id))
+    return _receipt_out(_receipt(db, receipt.id), admin)

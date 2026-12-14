@@ -7,8 +7,10 @@ phones get a notification through Expo's push service, which hands it to Apple (
 the response, so a slow or failing push service never breaks the admin panel. A token Expo
 reports as `DeviceNotRegistered` (the app was removed) is forgotten.
 
-A new online order also goes to the staff's phones (`staff_tokens`, `new_order`):
-`data.admin_order_id` opens it in the app's admin panel.
+A new online order also goes to the staff's phones (`staff_phones`, `new_order`):
+`data.admin_order_id` opens it in the app's admin panel. That one is kept in the database, one
+row per phone, until Expo takes it (services/notifications.py), so a try that fails for some
+phones is tried again for those phones only.
 
 Every notification's title is the shop's name (`TITLE`), so it's clear who wrote it: iOS shows
 only the app's icon next to a titled notification, not its name. The text says what happened
@@ -87,14 +89,15 @@ def tokens_for(db: Session, user_id: int | None) -> list[str]:
     return list(db.scalars(select(PushToken.token).where(PushToken.user_id == user_id)))
 
 
-def staff_tokens(db: Session, exclude_user_id: int | None = None) -> list[str]:
+def staff_phones(db: Session, exclude_user_id: int | None = None) -> list[PushToken]:
     """The phones of the staff who handle orders (the owner, and any cashier or warehouse
     worker), signed in to the app: a new online order is announced to them."""
     roles = [r for r in STAFF if may(r, Area.orders)]
     stmt = (
-        select(PushToken.token)
+        select(PushToken)
         .join(User, User.id == PushToken.user_id)
         .where(User.role.in_(roles), User.is_active)
+        .order_by(PushToken.id)
     )
     if exclude_user_id is not None:
         stmt = stmt.where(User.id != exclude_user_id)
@@ -123,7 +126,19 @@ def order_status(order: Order) -> tuple[str, str] | None:
 
 def send(tokens: list[str], title: str, body: str, data: dict[str, Any]) -> None:
     """One notification to every phone; runs after the response, so it only logs failures."""
+    try:
+        deliver(tokens, title, body, data)
+    except PushError as e:
+        log.warning("Push notification failed: %s", e)
+
+
+def deliver(tokens: list[str], title: str, body: str, data: dict[str, Any]) -> None:
+    """One notification to every phone. Raises PushError when Expo took none or only some of
+    the batches (the rest are still sent), for the callers that try again: those give it one
+    phone at a time (services/notifications.py), so a try again never reaches a phone twice. A
+    phone's own error is only logged: trying again would not help it."""
     dead: list[str] = []
+    failure: PushError | None = None
     for start in range(0, len(tokens), BATCH):
         batch = tokens[start : start + BATCH]
         messages = [
@@ -140,7 +155,7 @@ def send(tokens: list[str], title: str, body: str, data: dict[str, Any]) -> None
         try:
             tickets = call(messages)
         except PushError as e:
-            log.warning("Push notification failed: %s", e)
+            failure = e
             continue
         for token, ticket in zip(batch, tickets, strict=False):
             if ticket.get("status") == "ok":
@@ -154,3 +169,5 @@ def send(tokens: list[str], title: str, body: str, data: dict[str, Any]) -> None
         with SessionLocal() as db:
             db.execute(delete(PushToken).where(PushToken.token.in_(dead)))
             db.commit()
+    if failure is not None:
+        raise failure

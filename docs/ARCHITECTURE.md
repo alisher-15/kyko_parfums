@@ -81,6 +81,7 @@ flowchart LR
   app --> wa
   uptime --> caddy
   backup --> pg
+  backup -->|"раз в неделю, если есть файлы"| media
   backup -->|"gpg + rclone, каждую ночь"| gdrive
   backup -->|"вторая шифр. копия"| r2
   backup -->|"копия не удалась"| tg
@@ -99,10 +100,10 @@ flowchart LR
 | Компонент | Где | Стек | Что делает |
 |---|---|---|---|
 | Backend API | `backend/app/` | Python 3.11, FastAPI, SQLAlchemy 2, Alembic, Pydantic 2, PyJWT, Pillow, openpyxl, boto3 | Все данные и правила: каталог, цены, заказы, склад, поставщики, аналитика. Swagger на `/docs`. |
-| База | PostgreSQL 16 | `pg_trgm`, своя plpgsql `search_fold` | 29 таблиц (`backend/app/models.py`), миграции `backend/alembic/versions/` (0001–0026). |
-| Сайт | `frontend/` | Next.js 16 (App Router), React 19, Tailwind 4 | Витрина и админка `/admin` в одном приложении; клиентский рендер, потому что цены зависят от роли. |
+| База | PostgreSQL 16 | `pg_trgm`, своя plpgsql `search_fold` | 37 таблиц (`backend/app/models.py`) и `schema_compat`, миграции `backend/alembic/versions/` (0001–0037); `test_the_models_match_the_migrations` (`alembic check`) держит модели и миграции вместе. |
+| Сайт | `frontend/` | Next.js 16 (App Router), React 19, Tailwind 4 | Витрина и админка `/admin` в одном приложении; цены рисует браузер, потому что они зависят от роли; то, что от роли не зависит (карточка товара без цен, заголовки разделов, JSON-LD, sitemap), сервер берёт из публичного API как гость. |
 | Мобильное приложение | `mobile/` | Expo SDK 58, Expo Router, React Native 0.88, React Query | Витрина и вся админка для сотрудников; своего бэкенда нет. |
-| Браузерные тесты | `e2e/` | Playwright | ~67 сценариев на сайте и API с чистой базой `kyko_e2e`. |
+| Браузерные тесты | `e2e/` | Playwright | 99 сценариев на сайте и API с чистой базой `kyko_e2e`. |
 | Деплой | `Dockerfile`, `deploy/`, `docker-compose.yml`, `render.yaml` | Docker, Caddy | All-in-one образ (боевой VPS, Render) и раздельные образы (локальный compose). |
 | Данные | `data/` | Excel | Исходные прайсы и каталог; в git только README. |
 
@@ -192,13 +193,14 @@ sequenceDiagram
   A-->>C: цены (оптовые только оптовикам)
   C->>N: POST /api/orders (request_key)
   N->>A: rewrite
-  A->>DB: lock_variants → заказ, снимок цен, move_stock (можно в минус)
+  A->>DB: lock_variants → заказ, снимок цен, move_stock (можно в минус),<br/>order_notifications (что отправить) — одна транзакция
   A-->>C: заказ (гостю — guest_key)
-  par фоновые задачи после ответа
+  par фоновая задача после ответа (notifications.deliver: 4 попытки, 5 с / 30 с / 2 мин)
     A->>T: сообщение о заказе
     A->>P: пуш сотрудникам
     A->>M: письмо «заказ оформлен»
   end
+  Note over A,DB: не ушло → повтор при следующем старте (resend_pending, до 3 дней, до 8 попыток);<br/>ушедшее помечено sent_at и не повторяется
   Note over C: дальше — WhatsApp: оплата и доставка
 ```
 
@@ -207,6 +209,15 @@ sequenceDiagram
 - **Касса (POS)**: `/admin/pos` на сайте или «Касса» в приложении → `routers/admin/store.py` →
   заказ канала `store` сразу «доставлен», скидка кассира ≤ `max_store_discount_percent`,
   проверка `expected_total`; чек на сайте хранится в `sessionStorage` до проведения.
+  Скидка округляется до целого тенге (`pricing.promo_price`); № фискального чека — простой текст.
+- **Заказ из WhatsApp / Instagram / по телефону**: `/admin/orders/new` (только сайт, владелец и
+  кассир) → `POST /admin/orders/quote` и `POST /admin/orders` → те же `orders.quote_items` и
+  `take_lines`, что и оформление на сайте; канал `online` + `taken_via`, без уведомлений.
+- **Оплата заказа с сайта**: `POST /admin/orders/{id}/payment` (владелец и кассир; снять —
+  `DELETE`, только владелец) → `paid_at`, способ, сумма, № фискального чека → «Итоги смены» по дню
+  оплаты (`store._shift`). Оплаченный заказ не отменяется, пока отметку не снимут.
+- **Возврат**: только владелец и кассир, способ возврата обязателен, `request_key` против
+  двойного проведения, сайт и приложение переспрашивают перед проведением.
 - **Склад**: сканер (камера `expo-camera` / клавиатурный сканер) → штрихкод (`services/barcodes.py`,
   UPC-A = EAN-13) → приёмка (`warehouse.py`, средняя себестоимость) или инвентаризация.
 - **Прайсы поставщиков** (Канат — главный, формат 1С; Эрик — по штрихкоду): Excel →
@@ -223,7 +234,9 @@ sequenceDiagram
 - **Заказ поставщику** (владелец): `GET /admin/supplier-orders/{id}` (`services/supplier_orders.py`:
   минус и остаток ниже «Пополнять до», поставщик — по правилу себестоимости) → Excel
   (`…/export`) или черновик приёмки (`POST …/receipt`); сам заказ не хранится.
-- **Пересчёт**: «Что не отсканировано» — `GET /admin/counts/{id}/missing` по бренду или
+- **Пересчёт**: строка помнит остаток + отложенное на момент скана (`baseline`), проведение
+  прибавляет «посчитано − baseline», так продажа между сканом и проведением не теряется.
+  «Что не отсканировано» — `GET /admin/counts/{id}/missing` по бренду или
   разделу (`warehouse.missing_from_count`), «Добавить их с 0» — `POST …/zero-lines`.
 - **Каталог из Excel**: «Импорт Excel» или `python -m app.cli import-catalog` → `services/importer.py`;
   экспорт `GET /admin/products/export` импортируется обратно без изменений. В админке импорт —
@@ -237,8 +250,18 @@ sequenceDiagram
   `services/storage.py` → R2 или том `media` → сайт отдаёт через оптимизатор Next.
 - **Курс**: `GET /api/currency` → устаревший курс обновляется с mig.kz; цены хранятся и
   оплачиваются только в тенге.
-- **Вход**: JWT access + refresh (`ver` = `token_version`); на сайте в localStorage, в приложении
-  в Keychain/Keystore; Face ID — `POST /auth/device-login`.
+- **Вход**: JWT access + refresh (`ver` = `token_version`, `sid` = сеанс входа, проходит через
+  обновления); на сайте в localStorage, в приложении в Keychain/Keystore; Face ID —
+  `POST /auth/device-login`. «Выйти» вызывает `POST /auth/logout`: сеанс попадает в
+  `revoked_sessions` (миграция 0035), его refresh- и access-токены больше не работают.
+- **Лимиты** (`services/throttle.py`, в памяти процесса, числа — `LIMIT_*` в `config.py`):
+  неверные пароли по паре (адрес, email), по адресу и по email (`LIMIT_LOGIN_FAILURES_PER_EMAIL`,
+  100 за 15 минут; сверх него закрыт вход только адресам, которые сами ошибались с этим email),
+  регистрации по адресу, гостевые заказы по телефону и адресу (и общий потолок), заказы аккаунта, события статистики по адресу. Адрес
+  клиента: Caddy (VPS) или балансировщик Render ставит `X-Forwarded-For`, Next передаёт его
+  FastAPI без изменений, uvicorn `--proxy-headers` доверяет только 127.0.0.1
+  (`FORWARDED_ALLOW_IPS`) и кладёт адрес в `request.client`. Браузерные тесты поднимают лимиты
+  по адресу (`e2e/scripts/start-backend.sh`).
 
 ## 6. Роли
 
@@ -248,8 +271,8 @@ sequenceDiagram
 | `retail` | розничные цены | — |
 | `wholesale` | оптовые + тизер крупного опта | — |
 | `bulk_wholesale` | цены крупного опта | — |
-| `cashier` | розница на витрине | касса + заказы |
-| `warehouse` | розница на витрине | склад + заказы |
+| `cashier` | розница на витрине | касса + заказы (деньги по заказам: новый заказ, оплата, возврат); покупателя ищет (от 3 символов, до 10), списка нет |
+| `warehouse` | розница на витрине | склад + заказы (без денег: ни оплаты, ни возвратов); без закупочных цен, себестоимости и цен поставщиков |
 | `admin` (владелец) | всё | всё |
 
 Роли и зоны продублированы в `backend/app/permissions.py`, `frontend/src/lib/staff.ts`,
@@ -271,6 +294,7 @@ sequenceDiagram
 | Тексты юр. страниц | `frontend/src/app/{offer,privacy,contacts}`, `frontend/src/lib/legal.ts` |
 | CSP, прокси, хосты картинок | `frontend/next.config.ts` |
 | Переменные окружения | `backend/app/config.py`, `backend/.env.example`, `deploy/vps/compose.yml`, `render.yaml` |
+| Лимиты запросов, адрес клиента | `backend/app/services/throttle.py`, `LIMIT_*` в `backend/app/config.py`, `e2e/scripts/start-backend.sh` |
 
 **Правило зеркала**: сайт и приложение не должны расходиться. Изменили экран, текст, поток или
 поле API на сайте — то же в `mobile/` в том же PR.
@@ -310,7 +334,7 @@ docker compose up -d --build
 ```mermaid
 flowchart LR
   br["ветка + PR в main"] --> ci["CI: 4 задачи зелёные"] --> merge["merge в main"]
-  merge --> dep["Deploy VPS (автоматически):<br/>backup → git pull → compose up --build<br/>→ ждёт /api/health"]
+  merge --> dep["Deploy VPS (автоматически):<br/>ssh с SHA, прошедшим CI → backup →<br/>ровно этот коммит → compose up --build<br/>→ ждёт /api/health → откат, если не поднялся"]
   dep --> site["kyko.kz обновлён<br/>миграции на старте контейнера"]
   merge --> q{"изменился только JS<br/>приложения?"}
   q -- да --> ota["вручную: eas update<br/>--channel preview"]
@@ -318,7 +342,12 @@ flowchart LR
 ```
 
 - **Сайт и API** выкатываются сами после зелёного CI на `main` (проверка «Deploy to the VPS» на
-  merge-коммите). Перед обновлением `deploy.sh` делает дамп базы; ночные копии — `backup.sh`, зашифрованные копии уходят на Google Диск и в R2.
+  merge-коммите): на сервер уходит ровно коммит, на котором прошёл CI (его SHA — команда ssh,
+  `deploy.sh` читает `$SSH_ORIGINAL_COMMAND` и принимает только коммит из `origin/main`), ручной
+  запуск — только коммит с зелёным CI. Если сайт после обновления не ответил, `deploy.sh`
+  возвращает предыдущий коммит (только когда миграции не менялись) и задание всё равно падает.
+  Перед обновлением `deploy.sh` делает дамп базы; ночные копии — `backup.sh` (раз в неделю ещё и
+  папка фото `media`, если в ней есть файлы), зашифрованные копии уходят на Google Диск и в R2.
   Откат и восстановление — в [deploy/vps/README.md](../deploy/vps/README.md).
 - **Приложение** само не выкатывается. Только JS → OTA из `mobile/`:
   `EXPO_PUBLIC_SITE_URL=https://kyko.kz npx eas-cli@latest update --channel preview --environment preview --platform android --message "…"`

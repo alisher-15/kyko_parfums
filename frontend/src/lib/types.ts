@@ -5,6 +5,8 @@ export type PricingMode = "order_total" | "item_quantity";
 export type OrderStatus = "new" | "processing" | "shipped" | "delivered" | "cancelled";
 export type OrderChannel = "online" | "store";
 export type PaymentMethod = "cash" | "card" | "transfer" | "other";
+/** Where the staff took an order they entered for a customer («Новый заказ»). */
+export type TakenVia = "whatsapp" | "instagram" | "phone" | "other";
 export type StockReason =
   | "online_order"
   | "store_sale"
@@ -225,6 +227,20 @@ export interface ProductDetail extends ProductListItem {
   base_notes: string | null;
   description: string | null;
   variants: VariantPublic[];
+}
+
+/** A volume as the product page's HTML shows it before the viewer's own answer: no price, deal
+ *  or stock (a guest's prices would be the wrong ones for a wholesale buyer). */
+export type VariantShown = Pick<
+  VariantPublic,
+  "id" | "volume_ml" | "option" | "is_tester" | "is_decant" | "sku" | "photo_url"
+>;
+
+/** The product as the server renders it into the page (`shownProduct`): the guest's product
+ *  without prices, deals, stock or sales. The viewer's own ProductDetail fits it too. */
+export interface ProductShown
+  extends Omit<ProductDetail, "min_price" | "deal" | "tester" | "decant" | "sold" | "variants"> {
+  variants: VariantShown[];
 }
 
 export interface Filters {
@@ -492,6 +508,14 @@ export interface AdminOrder extends Order {
   admin_note: string | null;
   /** Current stock of the order's volumes; below zero = backordered units not here yet. */
   variant_stock: Record<number, number>;
+  /** An order the staff entered for a customer: where it was taken (null: placed by them). */
+  taken_via?: TakenVia | null;
+  /** The payment of an order not sold at the till, as marked (method in payment_method). */
+  paid_at?: string | null;
+  paid_amount?: number | null;
+  paid_by_email?: string | null;
+  /** The cash register's fiscal check number, as typed. */
+  fiscal_receipt?: string | null;
 }
 
 export interface AdminOrderBrief {
@@ -510,6 +534,9 @@ export interface AdminOrderBrief {
   has_backorder: boolean;
   /** The buyer's account; null for a guest or a walk-in customer. */
   user_id?: number | null;
+  taken_via?: TakenVia | null;
+  /** When the payment of an order not sold at the till was marked. */
+  paid_at?: string | null;
 }
 
 /** Orders per status with the list's other filters (GET /admin/orders/counts). */
@@ -727,6 +754,9 @@ export interface ShiftSummary {
   /** Of the refunds: those for site and app orders (counted above too). */
   online_refunds?: number;
   online_refunds_total?: number;
+  /** Of the sales: payments of orders not sold at the till, marked that day (counted above too). */
+  online_payments?: number;
+  online_payments_total?: number;
 }
 
 export interface StoreSummary {
@@ -861,10 +891,13 @@ export interface ReceiptBrief {
   supplier: string | null;
   number: string | null;
   total_quantity: number;
-  total_cost: number;
+  /** null for the warehouse: purchase prices and costs are the owner's alone. */
+  total_cost: number | null;
   lines: number;
   created_at: string;
   posted_at: string | null;
+  /** True when the purchase prices are left out for this viewer (the warehouse role). */
+  costs_hidden?: boolean;
 }
 
 export interface Receipt extends ReceiptBrief {

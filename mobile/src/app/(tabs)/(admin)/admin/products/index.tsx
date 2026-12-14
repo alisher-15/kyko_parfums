@@ -243,7 +243,8 @@ function Products() {
             <Ionicons name="barcode-outline" size={22} color={colors.white} />
           </Pressable>
         </View>
-        <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+        {/* Wraps onto a second line: four buttons don't fit a phone's width in one row. */}
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
           <Button
             small
             kind={active ? "primary" : "outline"}

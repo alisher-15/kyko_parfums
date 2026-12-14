@@ -141,7 +141,7 @@ def test_guest_needs_a_whole_phone_and_is_limited(client, catalog, auth):
     r = client.post("/api/orders", json=same)
     assert r.status_code == 429
     assert int(r.headers["retry-after"]) > 0
-    # Another number may order; a customer with an account is never limited.
+    # Another number may order; a customer with an account has a limit of its own.
     other = {**CHECKOUT, "contact_phone": "+7 701 000 00 00", "items": items}
     assert client.post("/api/orders", json=other).status_code == 201
     with_account = client.post("/api/orders", json={**CHECKOUT, "items": items}, headers=auth())

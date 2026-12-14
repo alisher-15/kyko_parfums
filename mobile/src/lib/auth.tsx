@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { setAnalyticsStaff } from "./analytics";
-import { ApiError, api, loadTokens, onSignedOut, setTokens } from "./api";
+import { ApiError, api, endSession, loadTokens, onSignedOut, setTokens } from "./api";
 import { biometricSignIn, offerBiometricLogin } from "./biometrics";
 import { claimGuestOrders } from "./guest-orders";
 import { forgetPush, syncPush } from "./notifications";
@@ -158,6 +158,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // Signed out at once, even offline: telling the shop to forget the phone's push token needs
     // no session and may take a while on a slow connection.
     void forgetPush();
+    endSession();
     await setTokens(null);
     applyUser(null);
   }, [applyUser]);

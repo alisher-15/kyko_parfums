@@ -8,7 +8,7 @@ import { StatusBadge } from "@/components/shop";
 import { Button, Chip, EmptyState, ErrorState, Loader, Muted, Txt } from "@/components/ui";
 import type { AdminOrderBrief, OrderCounts } from "@/lib/admin-types";
 import { PERIODS, isPeriod, periodDates, shopDate, type Period } from "@/lib/admin-periods";
-import { PAYMENT_LABELS, ROLE_LABELS, STATUS_LABELS, dateTime, tenge } from "@/lib/format";
+import { ROLE_LABELS, STATUS_LABELS, dateTime, orderSourceLabel, tenge } from "@/lib/format";
 import { useApi, usePages } from "@/lib/queries";
 import type { OrderChannel, OrderStatus } from "@/lib/types";
 import { colors, fonts, radius } from "@/theme";
@@ -175,14 +175,7 @@ function OrderCard({ order: o }: { order: AdminOrderBrief }) {
       <View style={styles.row}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1 }}>
           <Txt style={{ fontFamily: fonts.sansBold }}>№ {o.id}</Txt>
-          <Pill
-            tone={o.channel === "store" ? "gold" : "muted"}
-            label={
-              o.channel === "online"
-                ? "Сайт"
-                : `Магазин${o.payment_method ? ` · ${PAYMENT_LABELS[o.payment_method]}` : ""}`
-            }
-          />
+          <Pill tone={o.channel === "store" ? "gold" : "muted"} label={orderSourceLabel(o)} />
           {backorder && <Pill tone="warn" label="под заказ" />}
         </View>
         <StatusBadge status={o.status} />

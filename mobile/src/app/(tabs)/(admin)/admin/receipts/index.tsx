@@ -127,7 +127,7 @@ function Receipts() {
           </Txt>
           <Muted style={{ fontSize: 12 }}>
             {r.lines} поз. · {r.total_quantity} шт.
-            {r.total_cost > 0 ? ` · ${tenge(r.total_cost)}` : ""} ·{" "}
+            {r.total_cost !== null && r.total_cost > 0 ? ` · ${tenge(r.total_cost)}` : ""} ·{" "}
             {dateTime(r.posted_at ?? r.created_at)}
           </Muted>
         </Pressable>

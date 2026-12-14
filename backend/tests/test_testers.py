@@ -155,7 +155,10 @@ def test_till_and_warehouse_name_the_tester(client, auth, catalog, tester):
     assert order["items"][0]["is_tester"] is True
     returned = client.post(
         f"/api/admin/orders/{order['id']}/returns",
-        json={"items": [{"order_item_id": order["items"][0]["id"], "quantity": 1}]},
+        json={
+            "items": [{"order_item_id": order["items"][0]["id"], "quantity": 1}],
+            "refund_method": "cash",
+        },
         headers=h,
     ).json()
     item = returned["returns"][0]["items"][0]

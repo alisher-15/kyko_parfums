@@ -144,7 +144,17 @@ export interface AdminOrder extends Order {
   admin_note: string | null;
   /** Current stock of the order's volumes; below zero = backordered units not here yet. */
   variant_stock: Record<number, number>;
+  /** Where a manager took the order (WhatsApp, Instagram, phone); null for the customer's own. */
+  taken_via?: TakenVia | null;
+  /** A site or app order's money marked received (POST /admin/orders/{id}/payment). */
+  paid_at?: string | null;
+  paid_amount?: number | null;
+  paid_by_email?: string | null;
+  /** The fiscal receipt's number from the cash register, as typed: plain text. */
+  fiscal_receipt?: string | null;
 }
+
+export type TakenVia = "whatsapp" | "instagram" | "phone" | "other";
 
 export interface AdminOrderBrief {
   id: number;
@@ -162,6 +172,8 @@ export interface AdminOrderBrief {
   has_backorder: boolean;
   /** The buyer's account; null for a guest or a walk-in customer. */
   user_id?: number | null;
+  taken_via?: TakenVia | null;
+  paid_at?: string | null;
 }
 
 /** Orders per status with the list's other filters (GET /admin/orders/counts). */
@@ -380,6 +392,9 @@ export interface ShiftSummary {
   /** Of the refunds: those for site and app orders (counted above too). */
   online_refunds?: number;
   online_refunds_total?: number;
+  /** Of the sales: money received for site and app orders that day (counted above too). */
+  online_payments?: number;
+  online_payments_total?: number;
 }
 
 export interface StoreSummary {
@@ -514,10 +529,13 @@ export interface ReceiptBrief {
   supplier: string | null;
   number: string | null;
   total_quantity: number;
-  total_cost: number;
+  /** null for the warehouse: purchase prices and costs are the owner's alone. */
+  total_cost: number | null;
   lines: number;
   created_at: string;
   posted_at: string | null;
+  /** True when the purchase prices are left out for this viewer (the warehouse role). */
+  costs_hidden?: boolean;
 }
 
 export interface Receipt extends ReceiptBrief {

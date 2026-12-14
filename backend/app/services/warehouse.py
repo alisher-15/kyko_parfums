@@ -102,11 +102,21 @@ def reserved(db: Session, variant_ids: Iterable[int | None]) -> dict[int, int]:
     return {variant_id: int(quantity) for variant_id, quantity in rows}
 
 
+def count_baseline(db: Session, variant: ProductVariant) -> int:
+    """What a count line is measured against when it is counted: the stock plus the units in
+    orders not shipped yet (they are still on the shelf, or owed)."""
+    return variant.stock + reserved(db, [variant.id]).get(variant.id, 0)
+
+
 def post_count(db: Session, count: StockCount, user: User) -> None:
     """Set the stock of every counted volume from what is physically there.
 
     The count includes goods set aside for orders that have not been shipped, and those are
-    not for sale: stock = counted - reserved. Below zero, the rest is owed to customers.
+    not for sale. A line counted at `baseline` (stock + reserved then) changes the stock by
+    counted − baseline: whatever happened between the scan and the posting (a sale at the till,
+    a receipt, a shipped or cancelled order) stays counted once, never undone or doubled. A line
+    from before the baselines (migration 0037) sets stock = counted − reserved now. Below zero,
+    the rest is owed to customers.
     """
     variants = lock_variants(db, (i.variant_id for i in count.items))
     held = reserved(db, variants)
@@ -114,6 +124,20 @@ def post_count(db: Session, count: StockCount, user: User) -> None:
     for item in count.items:
         variant = variants[item.variant_id]
         in_orders = held.get(variant.id, 0)
+        why = f"{note} · в заказах {in_orders} шт." if in_orders else note
+        if item.baseline is not None:
+            item.expected = item.baseline
+            move_stock(
+                db,
+                variant,
+                item.counted - item.baseline,
+                StockReason.inventory,
+                user=user,
+                count=count,
+                note=why,
+                allow_backorder=True,
+            )
+            continue
         item.expected = variant.stock + in_orders
         set_stock(
             db,
@@ -122,7 +146,7 @@ def post_count(db: Session, count: StockCount, user: User) -> None:
             StockReason.inventory,
             user=user,
             count=count,
-            note=f"{note} · в заказах {in_orders} шт." if in_orders else note,
+            note=why,
             allow_backorder=True,
         )
     count.status = DocumentStatus.posted

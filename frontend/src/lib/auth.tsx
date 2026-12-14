@@ -10,7 +10,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { AUTH_EVENT, api, getTokens, setTokens } from "./api";
+import { AUTH_EVENT, api, endSession, getTokens, setTokens } from "./api";
 import { setAnalyticsStaff } from "./analytics";
 import { claimGuestOrders } from "./guest-orders";
 import { clearPosDraft } from "./pos-draft";
@@ -121,6 +121,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     logoutTarget.current = to ?? null;
     // The till's receipt (with its customer) is not the next staff member's.
     clearPosDraft();
+    endSession();
     setTokens(null);
     setUser(null);
   }, []);

@@ -70,10 +70,15 @@ class ReceiptBrief(ORMModel):
     supplier: str | None
     number: str | None
     total_quantity: int
-    total_cost: Money
+    # None for staff other than the owner, as the purchase prices of the lines: the costs and
+    # the suppliers' prices are the owner's alone (README, «Сотрудники»).
+    total_cost: Money | None
     lines: int
     created_at: datetime
     posted_at: datetime | None
+    # True when the purchase prices are left out for this viewer (the warehouse): the clients
+    # then show no price fields instead of «не указана».
+    costs_hidden: bool = False
 
 
 class ReceiptOut(ReceiptBrief):

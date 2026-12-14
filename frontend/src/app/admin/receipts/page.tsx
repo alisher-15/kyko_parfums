@@ -91,7 +91,7 @@ export default function ReceiptsPage() {
                 <span className="flex-1" />
                 <span className="text-sm text-muted">
                   {r.lines} поз. · {r.total_quantity} шт.
-                  {r.total_cost > 0 ? ` · ${money(r.total_cost)}` : ""}
+                  {r.total_cost !== null && r.total_cost > 0 ? ` · ${money(r.total_cost)}` : ""}
                 </span>
                 <span className="w-full text-xs text-muted sm:w-auto">
                   {dateTime(r.posted_at ?? r.created_at)}

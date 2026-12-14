@@ -24,16 +24,12 @@ from app.models import (
     OrderItem,
     OrderReturn,
     OrderStatus,
-    StockReason,
     User,
     UserRole,
 )
 from app.permissions import STAFF
 from app.pricing import (
     Quote,
-    QuoteItem,
-    build_quote,
-    discount_percent,
     price_for_tier,
     teaser_tier,
 )
@@ -50,19 +46,18 @@ from app.schemas.orders import (
     QuoteOut,
     TierHintOut,
 )
-from app.services import email, push, telegram
+from app.services import notifications
 from app.services.orders import (
     add_event,
     change_status,
     guest_key,
     guest_key_is_good,
-    load_sellable_variants,
     order_load_options,
     placed_before,
+    quote_items,
+    take_lines,
 )
-from app.services.promotions import deals_for_variants
 from app.services.settings import get_pricing_settings
-from app.services.stock import move_stock
 from app.services.throttle import (
     client_ip,
     guest_orders,
@@ -74,7 +69,7 @@ from app.services.throttle import (
 router = APIRouter(tags=["cart & orders"])
 
 
-def _quote_out(quote: Quote, unavailable: list[int]) -> QuoteOut:
+def quote_out(quote: Quote, unavailable: list[int]) -> QuoteOut:
     lines = []
     for line in quote.lines:
         v = line.variant
@@ -122,18 +117,11 @@ def quote_cart(
     quantities: dict[int, int] = {}
     for item in data.items:
         quantities[item.variant_id] = quantities.get(item.variant_id, 0) + item.quantity
-    variants = load_sellable_variants(db, quantities)
-    deals = deals_for_variants(db, variants.values())
-    items = [
-        QuoteItem(variants[vid], qty, deals.get(vid))
-        for vid, qty in quantities.items()
-        if vid in variants
-    ]
-    unavailable = [vid for vid in quantities if vid not in variants]
     settings = get_pricing_settings(db)
     role = user.role if user else None
-    quote = build_quote(items, role, settings)
-    out = _quote_out(quote, unavailable)
+    quote, unavailable = quote_items(db, quantities, role)
+    items = quote.lines
+    out = quote_out(quote, unavailable)
     teaser = teaser_tier(role, settings)
     if teaser and items:
         next_total = sum(
@@ -200,26 +188,14 @@ def create_order(
     if user is not None:
         _account_checks(user)
     role = user.role if user else UserRole.retail
-    settings = get_pricing_settings(db)
-    variants = load_sellable_variants(db, (i.variant_id for i in data.items), lock=True)
-
-    missing = [i.variant_id for i in data.items if i.variant_id not in variants]
+    quantities = {i.variant_id: i.quantity for i in data.items}
+    quote, missing = quote_items(db, quantities, role, lock=True)
     if missing:
         db.rollback()
         raise HTTPException(
             status.HTTP_409_CONFLICT,
             {"message": "Некоторые товары больше недоступны", "variant_ids": missing},
         )
-
-    deals = deals_for_variants(db, variants.values())
-    quote = build_quote(
-        [
-            QuoteItem(variants[i.variant_id], i.quantity, deals.get(i.variant_id))
-            for i in data.items
-        ],
-        role,
-        settings,
-    )
     order = Order(
         user_id=user.id if user else None,
         channel=OrderChannel.online,
@@ -239,45 +215,14 @@ def create_order(
         medium=data.medium,
         campaign=data.campaign,
     )
-    for line in quote.lines:
-        v = line.variant
-        # What the shop doesn't have is ordered from a supplier; the manager confirms the date.
-        backordered = max(0, line.quantity - max(v.stock, 0))
-        move_stock(
-            db,
-            v,
-            -line.quantity,
-            StockReason.online_order,
-            order=order,
-            user=user,
-            allow_backorder=True,
-        )
-        order.items.append(
-            OrderItem(
-                variant_id=v.id,
-                quantity=line.quantity,
-                original_quantity=line.quantity,
-                backordered=backordered,
-                list_price=line.list_price,
-                discount_percent=discount_percent(line.list_price, line.unit_price),
-                price_applied=line.unit_price,
-                promotion_id=line.deal.promotion_id if line.deal else None,
-                promotion_title=line.deal.title if line.deal else None,
-                price_tier=line.tier,
-                brand_name=v.product.brand.name,
-                product_name=v.product.name,
-                product_id=v.product_id,
-                volume_ml=v.volume_ml,
-                option=v.option,
-                is_tester=v.is_tester,
-                is_decant=v.is_decant,
-                cost_price=v.cost_price,
-            )
-        )
+    take_lines(db, order, quote, user)
     # Backorders are the manager's business: the customer's history doesn't mention them.
     created = "Заказ оформлен на сайте" if user else "Заказ оформлен на сайте без регистрации"
     add_event(order, OrderEventKind.created, created, user)
     db.add(order)
+    # The shop (Telegram, the staff's phones) and the customer (email) hear about it after the
+    # answer; the messages are stored with the order, so a restart can't lose them.
+    planned = notifications.plan(db, order)
     try:
         db.commit()
     except IntegrityError:
@@ -293,24 +238,9 @@ def create_order(
         guest_orders_per_ip.hit(ip)
     elif user is not None:
         orders_per_user.hit(str(user.id))
-    placed = _load_order(db, order.id)
-    # The shop learns about it in Telegram, after the customer has the answer.
-    if telegram.enabled():
-        chat_ids = [r.chat_id for r in telegram.recipients(db)]
-        if chat_ids:
-            background.add_task(telegram.send_to_all, chat_ids, telegram.order_message(placed))
-    # And the staff's phones, in the app (the owner may well be away from Telegram).
-    if push.enabled():
-        tokens = push.staff_tokens(db, exclude_user_id=placed.user_id)
-        if tokens:
-            background.add_task(
-                push.send, tokens, *push.new_order(placed), {"admin_order_id": placed.id}
-            )
-    # And the customer by email.
-    to = email.recipient(placed)
-    if to and email.enabled():
-        background.add_task(email.send_email, to, *email.order_placed(placed))
-    return _placed_out(db, placed.id, user)
+    if planned:
+        background.add_task(notifications.deliver, [n.id for n in planned])
+    return _placed_out(db, order.id, user)
 
 
 def _placed_out(db: Session, order_id: int, user: User | None) -> PlacedOrderOut:
@@ -417,6 +347,10 @@ def _cancel(db: Session, order: Order, user: User | None) -> None:
     if order.status != OrderStatus.new:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "Отменить можно только новый заказ — свяжитесь с менеджером"
+        )
+    if order.paid_at is not None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Заказ уже оплачен — чтобы отменить, свяжитесь с менеджером"
         )
     change_status(db, order, OrderStatus.cancelled, user)
     db.commit()

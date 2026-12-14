@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import date
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import Date, case, cast, func, or_, select
@@ -37,6 +37,7 @@ from app.pricing import (
     discount_percent,
     max_tier_for_role,
     price_for_tier,
+    promo_price,
 )
 from app.schemas.admin import (
     AdminOrderOut,
@@ -56,8 +57,6 @@ from app.services.settings import get_pricing_settings
 from app.services.stock import move_stock
 
 router = APIRouter(prefix="/store")
-
-CENT = Decimal("0.01")
 
 
 def _image(v: ProductVariant) -> str | None:
@@ -219,7 +218,11 @@ def _price(db: Session, data: StoreQuoteIn | StoreSaleIn, lock: bool, user: User
         if list_price <= 0:
             # A volume at 0 ₸ would be sold for nothing (an old row, or one a file left unpriced).
             errors.append(f"{name}: цена 0 ₸ — задайте цену в карточке товара, потом продавайте")
-        unit = (list_price * (100 - item.discount_percent) / 100).quantize(CENT, ROUND_HALF_UP)
+        # The cashier's discount gives whole tenge, rounded as a promotion's (pricing.promo_price):
+        # never 11 979,5 ₸ on a receipt paid in cash.
+        unit = list_price
+        if item.discount_percent:
+            unit = promo_price(list_price, item.discount_percent)
         deal = deals.get(v.id)
         promo = deal_price(v, tier, deal)
         if promo is not None and promo < unit:
@@ -308,6 +311,7 @@ def create_sale(
         contact_phone=data.customer_phone or (customer.phone if customer else None),
         contact_email=customer.email if customer else None,
         comment=data.comment,
+        fiscal_receipt=data.fiscal_receipt,
         request_key=data.request_key,
     )
     db.add(order)
@@ -359,9 +363,10 @@ def _sale_out(db: Session, order_id: int) -> AdminOrderOut:
 
 
 def _shift(db: Session, day: date, user_id: int | None) -> ShiftSummary:
-    """Store sales made on `day` and money given back that day, by payment method; by one
-    cashier (`user_id`) or by everyone (None). Refunds count whatever the order's channel: cash
-    given back at the till for a site order leaves the same drawer."""
+    """Store sales made on `day`, payments of other orders marked that day and money given back
+    that day, by payment method; by one cashier (`user_id`) or by everyone (None). Refunds count
+    whatever the order's channel: cash given back at the till for a site order leaves the same
+    drawer, as the cash paid for one came into it."""
     sale_day = cast(func.timezone(get_settings().timezone, Order.created_at), Date)
     return_day = cast(func.timezone(get_settings().timezone, OrderReturn.created_at), Date)
     by: dict[PaymentMethod | None, PaymentSummary] = {}
@@ -379,6 +384,21 @@ def _shift(db: Session, day: date, user_id: int | None) -> ShiftSummary:
     for method, cnt, total in db.execute(sales.group_by(Order.payment_method)):
         r = row(method)
         r.sales, r.sales_total = cnt, total or Decimal(0)
+    # Orders not sold at the till whose payment was marked that day (by this cashier): the money
+    # came into the same drawer, or the same Kaspi account, as the till's.
+    paid_day = cast(func.timezone(get_settings().timezone, Order.paid_at), Date)
+    payments = select(
+        Order.payment_method, func.count(Order.id), func.sum(Order.paid_amount)
+    ).where(Order.channel != OrderChannel.store, Order.paid_at.is_not(None), paid_day == day)
+    if user_id is not None:
+        payments = payments.where(Order.paid_by_id == user_id)
+    online_payments, online_paid = 0, Decimal(0)
+    for method, cnt, total in db.execute(payments.group_by(Order.payment_method)):
+        r = row(method)
+        r.sales += cnt
+        r.sales_total += total or Decimal(0)
+        online_payments += cnt
+        online_paid += total or Decimal(0)
     online = Order.channel != OrderChannel.store
     refunds = (
         select(
@@ -414,6 +434,8 @@ def _shift(db: Session, day: date, user_id: int | None) -> ShiftSummary:
         by_payment=lines,
         online_refunds=online_refunds,
         online_refunds_total=online_total,
+        online_payments=online_payments,
+        online_payments_total=online_paid,
     )
 
 

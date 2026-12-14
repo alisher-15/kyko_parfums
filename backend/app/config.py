@@ -79,6 +79,10 @@ class Settings(BaseSettings):
     expo_push_url: str = "https://exp.host/--/api/v2/push/send"
     expo_access_token: str = ""
 
+    # Send the new-order messages a previous run left unsent when the app starts
+    # (services/notifications.py). Off in the tests, which start the app for every test.
+    resend_notifications_on_start: bool = True
+
     # SMTP for password recovery and order emails to customers (app/services/email.py). Empty
     # host => no emails; each one is only noted in the log.
     smtp_host: str = ""

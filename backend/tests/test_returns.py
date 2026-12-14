@@ -130,7 +130,7 @@ def test_partial_returns_with_restock_and_write_off(client, auth, catalog, db):
     url = f"/api/admin/orders/{order['id']}/returns"
 
     # Not before delivery.
-    body = {"items": [{"order_item_id": lines[50]["id"], "quantity": 1}]}
+    body = {"items": [{"order_item_id": lines[50]["id"], "quantity": 1}], "refund_method": "cash"}
     assert client.post(url, json=body, headers=h).status_code == 409
     deliver(client, h, order["id"])
 
@@ -168,7 +168,12 @@ def test_partial_returns_with_restock_and_write_off(client, auth, catalog, db):
 
     # Can't return more than was bought minus already returned.
     r = client.post(
-        url, json={"items": [{"order_item_id": lines[50]["id"], "quantity": 3}]}, headers=h
+        url,
+        json={
+            "items": [{"order_item_id": lines[50]["id"], "quantity": 3}],
+            "refund_method": "cash",
+        },
+        headers=h,
     )
     assert r.status_code == 409
     assert "не больше 2" in r.json()["detail"]
@@ -180,7 +185,8 @@ def test_partial_returns_with_restock_and_write_off(client, auth, catalog, db):
             "items": [
                 {"order_item_id": lines[50]["id"], "quantity": 2},
                 {"order_item_id": lines[100]["id"], "quantity": 1},
-            ]
+            ],
+            "refund_method": "cash",
         },
         headers=h,
     )
@@ -209,7 +215,10 @@ def test_store_sale_partial_return_updates_today_revenue(client, auth, catalog, 
     assert order["total_amount"] == 180
     r = client.post(
         f"/api/admin/orders/{order['id']}/returns",
-        json={"items": [{"order_item_id": order["items"][0]["id"], "quantity": 1}]},
+        json={
+            "items": [{"order_item_id": order["items"][0]["id"], "quantity": 1}],
+            "refund_method": "cash",
+        },
         headers=h,
     )
     # Refund at the price actually paid (with the discount).
@@ -233,11 +242,15 @@ def test_return_of_deleted_product_must_be_written_off(client, auth, catalog, db
     db.commit()
     item_id = order["items"][0]["id"]
     url = f"/api/admin/orders/{order['id']}/returns"
-    r = client.post(url, json={"items": [{"order_item_id": item_id, "quantity": 1}]}, headers=h)
+    body = {"items": [{"order_item_id": item_id, "quantity": 1}], "refund_method": "cash"}
+    r = client.post(url, json=body, headers=h)
     assert r.status_code == 409
     r = client.post(
         url,
-        json={"items": [{"order_item_id": item_id, "quantity": 1, "restock": False}]},
+        json={
+            "items": [{"order_item_id": item_id, "quantity": 1, "restock": False}],
+            "refund_method": "cash",
+        },
         headers=h,
     )
     assert r.status_code == 201
@@ -248,7 +261,10 @@ def test_returns_are_admin_only(client, auth, catalog):
     order = online_order(client, buyer, [{"variant_id": catalog["coco50"].id, "quantity": 1}])
     r = client.post(
         f"/api/admin/orders/{order['id']}/returns",
-        json={"items": [{"order_item_id": order["items"][0]["id"], "quantity": 1}]},
+        json={
+            "items": [{"order_item_id": order["items"][0]["id"], "quantity": 1}],
+            "refund_method": "cash",
+        },
         headers=buyer,
     )
     assert r.status_code == 403

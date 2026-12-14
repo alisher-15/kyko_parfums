@@ -10,6 +10,7 @@ import {
   PAYMENT_LABELS,
   ROLE_LABELS,
   STATUS_LABELS,
+  TAKEN_VIA_LABELS,
   dateTime,
   money,
 } from "@/lib/format";
@@ -22,6 +23,8 @@ import {
   shopDate,
 } from "@/lib/orders-list";
 import type { AdminOrderBrief, OrderChannel, OrderCounts, OrderStatus, Page } from "@/lib/types";
+import { useAuth } from "@/lib/auth";
+import { may } from "@/lib/staff";
 import { useApi } from "@/lib/use-api";
 
 const PAGE_SIZE = 50;
@@ -49,6 +52,8 @@ export function OrdersAdmin() {
   const [query, setOptimisticQuery] = useOptimistic(committed);
   const params = new URLSearchParams(query);
   const router = useRouter();
+  // «Новый заказ» and «Касса» take money: the owner's and the cashiers' (not the warehouse's).
+  const till = may(useAuth().user?.role, "till");
   const status = (params.get("status") ?? "") as OrderStatus | "";
   const channel = (params.get("channel") ?? "") as OrderChannel | "";
   const search = params.get("q") ?? "";
@@ -104,9 +109,16 @@ export function OrdersAdmin() {
       <AdminHeader
         title={`Заказы${data ? ` · ${data.total}` : ""}`}
         actions={
-          <Link href="/admin/pos" className="btn btn-primary btn-sm">
-            Касса
-          </Link>
+          till && (
+            <>
+              <Link href="/admin/orders/new" className="btn btn-gold btn-sm">
+                Новый заказ
+              </Link>
+              <Link href="/admin/pos" className="btn btn-primary btn-sm">
+                Касса
+              </Link>
+            </>
+          )
         }
       />
       {userId && (
@@ -358,7 +370,14 @@ function guest(order: AdminOrderBrief): string | null {
 }
 
 function ChannelTag({ order }: { order: AdminOrderBrief }) {
-  if (order.channel === "online") return <span className="chip">Сайт</span>;
+  if (order.channel === "online") {
+    return (
+      <span className="chip">
+        {order.taken_via ? TAKEN_VIA_LABELS[order.taken_via] : "Сайт"}
+        {order.paid_at && order.payment_method ? ` · ${PAYMENT_LABELS[order.payment_method]}` : ""}
+      </span>
+    );
+  }
   return (
     <span className="chip border-gold text-gold">
       Магазин{order.payment_method ? ` · ${PAYMENT_LABELS[order.payment_method]}` : ""}

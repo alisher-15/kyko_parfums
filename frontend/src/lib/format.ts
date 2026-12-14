@@ -6,6 +6,7 @@ import type {
   PriceTier,
   PromotionStatus,
   StockReason,
+  TakenVia,
   UserRole,
 } from "./types";
 
@@ -166,6 +167,13 @@ export const PAYMENT_LABELS: Record<PaymentMethod, string> = {
   cash: "Наличные",
   card: "Карта",
   transfer: "Kaspi / перевод",
+  other: "Другое",
+};
+
+export const TAKEN_VIA_LABELS: Record<TakenVia, string> = {
+  whatsapp: "WhatsApp",
+  instagram: "Instagram",
+  phone: "Телефон",
   other: "Другое",
 };
 

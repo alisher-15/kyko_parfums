@@ -8,12 +8,24 @@ import { PickingPanel } from "@/components/admin/PickingPanel";
 import { OrderHistory } from "@/components/OrderHistory";
 import { OrderItemsTable } from "@/components/OrderItemsTable";
 import { ErrorBox, Spinner, StatusBadge, SuccessBox } from "@/components/ui";
-import { api, downloadFile } from "@/lib/api";
-import { CHANNEL_LABELS, PAYMENT_LABELS, ROLE_LABELS, STATUS_LABELS, dateTime } from "@/lib/format";
-import type { AdminOrder, OrderStatus } from "@/lib/types";
+import { ApiError, api, downloadFile } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
+import {
+  CHANNEL_LABELS,
+  PAYMENT_LABELS,
+  ROLE_LABELS,
+  STATUS_LABELS,
+  TAKEN_VIA_LABELS,
+  dateTime,
+  money,
+} from "@/lib/format";
+import type { AdminOrder, OrderStatus, PaymentMethod } from "@/lib/types";
 import { customerChat, orderMessages, phoneDigits } from "@/lib/order-messages";
 import { useOrdersListHref } from "@/lib/orders-list";
+import { may } from "@/lib/staff";
 import { useApi } from "@/lib/use-api";
+
+const PAYMENTS: PaymentMethod[] = ["cash", "card", "transfer", "other"];
 
 // Mirrors backend TRANSITIONS (app/services/orders.py).
 const NEXT: Record<OrderStatus, OrderStatus[]> = {
@@ -38,6 +50,9 @@ export function OrderAdmin({ id }: { id: number }) {
   const [confirmDeliver, setConfirmDeliver] = useState(false);
   const [panel, setPanel] = useState<"edit" | "return" | "pick" | "contacts" | null>(null);
   const listHref = useOrdersListHref();
+  const role = useAuth().user?.role;
+  // Money changes hands (returns, payments, the fiscal check): the owner's and the cashiers'.
+  const till = may(role, "till");
 
   if (error) return <ErrorBox>{error.message}</ErrorBox>;
   if (!order) return <Spinner />;
@@ -77,7 +92,10 @@ export function OrderAdmin({ id }: { id: number }) {
 
   const canEdit = order.status === "new" || order.status === "processing";
   const canPick = !isStore && canEdit;
-  const canReturn = order.status === "delivered" && !order.fully_returned;
+  // A paid order's lines stay as paid (the payment and «Итоги смены» hold its sum then): the
+  // server refuses the edit until the owner takes the mark back.
+  const paidLocked = canEdit && !!order.paid_at;
+  const canReturn = till && order.status === "delivered" && !order.fully_returned;
   const panelDone = (text: string) => () => {
     setPanel(null);
     setMsg({ ok: true, text });
@@ -98,9 +116,10 @@ export function OrderAdmin({ id }: { id: number }) {
         actions={
           <>
             <span className={`chip ${isStore ? "border-gold text-gold" : ""}`}>
-              {CHANNEL_LABELS[order.channel]}
+              {order.taken_via ? TAKEN_VIA_LABELS[order.taken_via] : CHANNEL_LABELS[order.channel]}
               {order.payment_method ? ` · ${PAYMENT_LABELS[order.payment_method]}` : ""}
             </span>
+            {!isStore && order.paid_at && <span className="chip border-emerald-600 text-emerald-700">Оплачен</span>}
             <button
               className="btn btn-outline btn-sm"
               onClick={() =>
@@ -147,10 +166,15 @@ export function OrderAdmin({ id }: { id: number }) {
             Собрать заказ
           </button>
         )}
-        {canEdit && (
+        {canEdit && !paidLocked && (
           <button className="btn btn-gold btn-sm" onClick={() => setPanel("edit")}>
             Изменить состав
           </button>
+        )}
+        {paidLocked && (
+          <span className="text-xs text-muted">
+            Заказ оплачен — состав не меняется, пока владелец не снимет отметку об оплате
+          </span>
         )}
         {canReturn && (
           <button className="btn btn-danger btn-sm" onClick={() => setPanel("return")}>
@@ -170,7 +194,7 @@ export function OrderAdmin({ id }: { id: number }) {
           onClose={() => setPanel(null)}
         />
       )}
-      {panel === "edit" && (
+      {panel === "edit" && !paidLocked && (
         <EditItemsPanel
           order={order}
           onDone={panelDone("Состав заказа изменён")}
@@ -242,6 +266,17 @@ export function OrderAdmin({ id }: { id: number }) {
           </p>
         </div>
       )}
+      {!isStore && (
+        <PaymentCard order={order} till={till} owner={role === "admin"} onChanged={(text) => {
+          setMsg({ ok: true, text });
+          reload();
+        }} onStale={(text) => {
+          // The order changed meanwhile (marked by a lost answer's request, or by someone else):
+          // what it is now is shown, not an error.
+          setMsg({ ok: true, text: `Заказ обновлён: ${text}` });
+          reload();
+        }} />
+      )}
       <OrderItemsTable order={order} admin variantStock={order.variant_stock} />
       <OrderHistory order={order} />
 
@@ -294,12 +329,25 @@ export function OrderAdmin({ id }: { id: number }) {
               {order.created_by_email && (
                 <div className="text-muted">Провёл: {order.created_by_email}</div>
               )}
+              <FiscalReceipt
+                order={order}
+                editable={till}
+                onSaved={(text) => {
+                  setMsg({ ok: true, text });
+                  reload();
+                }}
+              />
             </>
           ) : (
             <>
               <div>{order.delivery_city}</div>
               <div>{order.delivery_address}</div>
             </>
+          )}
+          {order.taken_via && order.created_by_email && (
+            <div className="mt-2 text-muted">
+              Принят: {TAKEN_VIA_LABELS[order.taken_via]} · оформил {order.created_by_email}
+            </div>
           )}
           {order.comment && <div className="mt-2 text-muted">Комментарий: «{order.comment}»</div>}
           <div className="mt-2 text-xs text-muted">
@@ -322,6 +370,260 @@ export function OrderAdmin({ id }: { id: number }) {
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** The local date and time for a datetime-local input («2026-12-13T14:05»). */
+function localInput(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/**
+ * The payment of an order not sold at the till (a site order, one taken in WhatsApp): marked by
+ * the owner or a cashier with the method, the time and the fiscal check's number, and counted in
+ * «Итоги смены» on that day; only the owner takes a mark back (POST / DELETE …/payment).
+ */
+function PaymentCard({
+  order,
+  till,
+  owner,
+  onChanged,
+  onStale,
+}: {
+  order: AdminOrder;
+  till: boolean;
+  owner: boolean;
+  onChanged: (text: string) => void;
+  /** A 409: the order is no longer as this card shows it (already marked, unmarked, cancelled). */
+  onStale: (text: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [confirmUndo, setConfirmUndo] = useState(false);
+  const [method, setMethod] = useState<PaymentMethod>("transfer");
+  const [when, setWhen] = useState("");
+  const [fiscal, setFiscal] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const send = async (init: { method: string; body?: unknown }, text: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/admin/orders/${order.id}/payment`, init);
+      setOpen(false);
+      setConfirmUndo(false);
+      onChanged(text);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        // E.g. «Оплата этого заказа уже отмечена» after a retry whose first answer was lost.
+        setOpen(false);
+        setConfirmUndo(false);
+        onStale(err.message);
+      } else {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (order.paid_at) {
+    const changed = order.paid_amount != null && order.paid_amount !== order.total_amount;
+    return (
+      <div className="card space-y-2 border-emerald-200 bg-emerald-50 p-4 text-sm">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="flex-1">
+            <b>Оплачено {money(order.paid_amount ?? order.total_amount)}</b>
+            {order.payment_method ? ` · ${PAYMENT_LABELS[order.payment_method]}` : ""} ·{" "}
+            {dateTime(order.paid_at)}
+            {order.paid_by_email ? ` · отметил ${order.paid_by_email}` : ""}
+          </span>
+          {owner && !confirmUndo && (
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => setConfirmUndo(true)}>
+              Снять отметку
+            </button>
+          )}
+        </div>
+        <FiscalReceipt order={order} editable={till} onSaved={onChanged} />
+        {changed && (
+          <p className="text-amber-800">
+            Сумма заказа изменилась после оплаты: теперь {money(order.total_amount)}. Разницу
+            нужно доплатить или вернуть покупателю.
+          </p>
+        )}
+        {confirmUndo && (
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="flex-1">
+              Снять отметку об оплате? Оплата уйдёт из итогов смены за {dateTime(order.paid_at)}.
+            </span>
+            <button
+              type="button"
+              className="btn btn-danger btn-sm"
+              disabled={busy}
+              onClick={() => send({ method: "DELETE" }, "Отметка об оплате снята")}
+            >
+              Да, снять
+            </button>
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => setConfirmUndo(false)}>
+              Нет
+            </button>
+          </div>
+        )}
+        {error && <ErrorBox>{error}</ErrorBox>}
+      </div>
+    );
+  }
+  if (order.status === "cancelled") return null;
+  return (
+    <div className="card space-y-3 p-4 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="flex-1 text-muted">
+          Оплата не отмечена. Отметьте, когда покупатель заплатил: оплата попадёт в итоги смены.
+        </span>
+        {till && !open && (
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => {
+              setWhen(localInput(new Date()));
+              setOpen(true);
+            }}
+          >
+            Отметить оплату
+          </button>
+        )}
+      </div>
+      {open && (
+        <div className="space-y-3">
+          <div>
+            <span className="label">Как оплатили · {money(order.total_amount)}</span>
+            <div className="flex flex-wrap gap-1.5">
+              {PAYMENTS.map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  aria-pressed={method === p}
+                  onClick={() => setMethod(p)}
+                  className={`rounded-full border px-3 py-1.5 text-sm ${
+                    method === p ? "border-ink bg-ink text-white" : "border-line bg-white"
+                  }`}
+                >
+                  {PAYMENT_LABELS[p]}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block">
+              <span className="label">Когда оплатили</span>
+              <input
+                type="datetime-local"
+                className="input"
+                value={when}
+                max={localInput(new Date())}
+                onChange={(e) => setWhen(e.target.value)}
+              />
+            </label>
+            <label className="block">
+              <span className="label">№ фискального чека (необязательно)</span>
+              <input
+                className="input"
+                maxLength={64}
+                value={fiscal}
+                onChange={(e) => setFiscal(e.target.value)}
+              />
+            </label>
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={busy || !when}
+              onClick={() =>
+                send(
+                  {
+                    method: "POST",
+                    body: {
+                      method,
+                      paid_at: new Date(when).toISOString(),
+                      fiscal_receipt: fiscal.trim() || null,
+                    },
+                  },
+                  `Оплата отмечена: ${PAYMENT_LABELS[method]}`,
+                )
+              }
+            >
+              Оплата получена
+            </button>
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => setOpen(false)}>
+              Отмена
+            </button>
+          </div>
+        </div>
+      )}
+      {error && <ErrorBox>{error}</ErrorBox>}
+    </div>
+  );
+}
+
+/** The number of the cash register's fiscal check (a note, no register link): shown, and typed,
+ * fixed or cleared (an empty field saved) by the owner or a cashier (PATCH fiscal_receipt). */
+function FiscalReceipt({
+  order,
+  editable,
+  onSaved,
+}: {
+  order: AdminOrder;
+  editable: boolean;
+  onSaved: (text: string) => void;
+}) {
+  const [value, setValue] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!editable) {
+    return order.fiscal_receipt ? <div>Фискальный чек № {order.fiscal_receipt}</div> : null;
+  }
+  const text = value ?? order.fiscal_receipt ?? "";
+  const unchanged = text.trim() === (order.fiscal_receipt ?? "");
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      // An empty number clears the one saved (typed on the wrong order, say).
+      const cleared = !text.trim();
+      await api(`/admin/orders/${order.id}`, { method: "PATCH", body: { fiscal_receipt: text.trim() } });
+      setValue(null);
+      onSaved(cleared ? "Номер чека убран" : "Номер чека сохранён");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="mt-2">
+      <label className="block">
+        <span className="label">№ фискального чека</span>
+        <span className="flex gap-2">
+          <input
+            className="input py-1"
+            maxLength={64}
+            value={text}
+            onChange={(e) => setValue(e.target.value)}
+          />
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            disabled={busy || value === null || unchanged}
+            onClick={save}
+          >
+            Сохранить
+          </button>
+        </span>
+      </label>
+      {error && <ErrorBox>{error}</ErrorBox>}
     </div>
   );
 }

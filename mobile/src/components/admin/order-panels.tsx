@@ -4,13 +4,13 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { QuantityStepper } from "@/components/product";
 import { Button, Chip, Field, Muted, Notice, Txt } from "@/components/ui";
 import type { AdminOrder, VariantSearchItem } from "@/lib/admin-types";
-import { ApiError, api, errorText } from "@/lib/api";
+import { ApiError, api, errorText, newNonce, requestKey } from "@/lib/api";
 import { MAX_LINE_QTY, pickVolume } from "@/lib/order-edit";
-import { PAYMENT_LABELS, itemLabel, tenge, volumeLabel } from "@/lib/format";
+import { PAYMENT_LABELS, dateTime, itemLabel, tenge, volumeLabel } from "@/lib/format";
 import { prefs } from "@/lib/storage";
 import type { OrderItem, PaymentMethod } from "@/lib/types";
 import { colors, fonts } from "@/theme";
-import { Block, VariantSearch } from "./kit";
+import { Block, VariantSearch, confirm } from "./kit";
 import { ScanField, type ScanCamera, type ScanResult } from "./scan";
 
 const PAYMENTS: PaymentMethod[] = ["cash", "card", "transfer", "other"];
@@ -431,8 +431,32 @@ export function ReturnPanel({
   const [method, setMethod] = useState<PaymentMethod>(order.payment_method ?? "cash");
   const [reason, setReason] = useState("");
   const { busy, error, run } = useSubmit(onDone);
+  // This panel's return: a retry after a lost answer sends the same key, and the server records
+  // the return once (`request_key`).
+  const nonce = useRef(newNonce());
   const chosen = returnable.filter((i) => qty[i.id] > 0);
   const refund = chosen.reduce((s, i) => s + i.price_applied * qty[i.id], 0);
+  const submit = async () => {
+    // A return can't be taken back: it asks first, with the sum and how the money goes back.
+    const ok = await confirm(
+      "Оформить возврат?",
+      `Вернуть покупателю ${tenge(refund)} (${PAYMENT_LABELS[method].toLowerCase()}). Отменить возврат потом нельзя.`,
+      "Оформить",
+    );
+    if (!ok) return;
+    const body = {
+      items: chosen.map((i) => ({
+        order_item_id: i.id,
+        quantity: qty[i.id],
+        restock: restock[i.id],
+      })),
+      refund_method: method,
+      reason: reason.trim() || null,
+    };
+    await run(`/admin/orders/${order.id}/returns`, {
+      body: { ...body, request_key: requestKey(nonce.current, body) },
+    });
+  };
 
   return (
     <Block
@@ -517,19 +541,7 @@ export function ReturnPanel({
           loading={busy}
           disabled={chosen.length === 0}
           style={{ flex: 1 }}
-          onPress={() =>
-            void run(`/admin/orders/${order.id}/returns`, {
-              body: {
-                items: chosen.map((i) => ({
-                  order_item_id: i.id,
-                  quantity: qty[i.id],
-                  restock: restock[i.id],
-                })),
-                refund_method: method,
-                reason: reason.trim() || null,
-              },
-            })
-          }
+          onPress={() => void submit()}
         />
       </View>
     </Block>
@@ -693,6 +705,190 @@ export function PickingPanel({
         )}
       </View>
       {done && <Notice tone="success">Заказ собран полностью.</Notice>}
+    </Block>
+  );
+}
+
+/**
+ * The money of a site, app or WhatsApp order: «Отметить оплату» when the customer paid (the
+ * owner or a cashier; it counts in «Итоги смены» of the day), the fiscal receipt's number, and
+ * the owner's «Снять отметку». The app marks a payment received now; an earlier time is set on
+ * the website.
+ */
+export function PaymentPanel({
+  order,
+  till,
+  owner,
+  onDone,
+  onStale,
+}: {
+  order: AdminOrder;
+  /** The owner or a cashier: marks payments and types the fiscal number. */
+  till: boolean;
+  owner: boolean;
+  onDone: (o: AdminOrder, text: string) => void;
+  /** A 409: the order is no longer as shown (already marked by a retry whose answer was lost,
+   * unmarked or cancelled meanwhile); the screen reloads it instead of showing an error. */
+  onStale: (text: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [method, setMethod] = useState<PaymentMethod>("transfer");
+  const [fiscal, setFiscal] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const send = async (path: string, init: { method: string; body?: unknown }, text: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const updated = await api<AdminOrder>(path, init);
+      setOpen(false);
+      setFiscal(null);
+      onDone(updated, text);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) {
+        setOpen(false);
+        setFiscal(null);
+        onStale(errorText(e));
+      } else {
+        setError(errorText(e));
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+  const payment = `/admin/orders/${order.id}/payment`;
+
+  if (order.paid_at) {
+    const changed = order.paid_amount != null && order.paid_amount !== order.total_amount;
+    return (
+      <Block title="Оплата">
+        <Txt style={{ fontFamily: fonts.sansSemi, color: colors.ok }}>
+          Оплачено {tenge(order.paid_amount ?? order.total_amount)}
+          {order.payment_method ? ` · ${PAYMENT_LABELS[order.payment_method]}` : ""}
+        </Txt>
+        <Muted style={{ fontSize: 12 }}>
+          {dateTime(order.paid_at)}
+          {order.paid_by_email ? ` · отметил ${order.paid_by_email}` : ""}
+        </Muted>
+        {changed && (
+          <Txt style={{ fontSize: 13, color: colors.warn }}>
+            Сумма заказа изменилась после оплаты: теперь {tenge(order.total_amount)}. Разницу нужно
+            доплатить или вернуть покупателю.
+          </Txt>
+        )}
+        {till ? (
+          <View style={{ gap: 6 }}>
+            <Field
+              label="№ фискального чека"
+              value={fiscal ?? order.fiscal_receipt ?? ""}
+              onChangeText={setFiscal}
+              maxLength={64}
+            />
+            {fiscal !== null && fiscal.trim() !== (order.fiscal_receipt ?? "") && (
+              <Button
+                small
+                kind="outline"
+                title="Сохранить номер"
+                disabled={busy}
+                style={{ alignSelf: "flex-start" }}
+                onPress={() =>
+                  void send(
+                    `/admin/orders/${order.id}`,
+                    // An empty number clears the saved one.
+                    { method: "PATCH", body: { fiscal_receipt: fiscal.trim() } },
+                    fiscal.trim() ? "Номер чека сохранён" : "Номер чека убран",
+                  )
+                }
+              />
+            )}
+          </View>
+        ) : (
+          order.fiscal_receipt && (
+            <Muted style={{ fontSize: 12 }}>Фискальный чек № {order.fiscal_receipt}</Muted>
+          )
+        )}
+        {owner && (
+          <Button
+            small
+            kind="ghost"
+            title="Снять отметку об оплате"
+            disabled={busy}
+            style={{ alignSelf: "flex-start", paddingHorizontal: 0 }}
+            onPress={() =>
+              void confirm(
+                "Снять отметку об оплате?",
+                `Оплата уйдёт из итогов смены за ${dateTime(order.paid_at ?? "")}.`,
+                "Снять",
+              ).then((ok) => {
+                if (ok) void send(payment, { method: "DELETE" }, "Отметка об оплате снята");
+              })
+            }
+          />
+        )}
+        {error && <Notice tone="error">{error}</Notice>}
+      </Block>
+    );
+  }
+  if (order.status === "cancelled") return null;
+  return (
+    <Block title="Оплата">
+      <Muted style={{ fontSize: 13 }}>
+        Оплата не отмечена. Отметьте, когда покупатель заплатил: оплата попадёт в итоги смены.
+      </Muted>
+      {till && !open && (
+        <Button
+          small
+          title="Отметить оплату"
+          style={{ alignSelf: "flex-start" }}
+          onPress={() => setOpen(true)}
+        />
+      )}
+      {open && (
+        <View style={{ gap: 8 }}>
+          <Txt style={styles.label}>Как оплатили · {tenge(order.total_amount)}</Txt>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+            {PAYMENTS.map((p) => (
+              <Chip
+                key={p}
+                label={PAYMENT_LABELS[p]}
+                active={method === p}
+                onPress={() => setMethod(p)}
+              />
+            ))}
+          </View>
+          <Field
+            label="№ фискального чека (необязательно)"
+            value={fiscal ?? ""}
+            onChangeText={setFiscal}
+            maxLength={64}
+          />
+          <Muted style={{ fontSize: 12 }}>
+            Время оплаты — сейчас. Если деньги пришли раньше, отметьте оплату на сайте.
+          </Muted>
+          <View style={styles.buttons}>
+            <Button
+              kind="outline"
+              title="Отмена"
+              onPress={() => setOpen(false)}
+              style={{ flex: 1 }}
+            />
+            <Button
+              title="Оплата получена"
+              loading={busy}
+              style={{ flex: 1 }}
+              onPress={() =>
+                void send(
+                  payment,
+                  { method: "POST", body: { method, fiscal_receipt: fiscal?.trim() || null } },
+                  `Оплата отмечена: ${PAYMENT_LABELS[method]}`,
+                )
+              }
+            />
+          </View>
+        </View>
+      )}
+      {error && <Notice tone="error">{error}</Notice>}
     </Block>
   );
 }

@@ -8,6 +8,8 @@ os.environ["JWT_SECRET"] = "test-secret-with-enough-length-for-hs256"
 os.environ["SMTP_HOST"] = ""
 os.environ["FRAGRANCE_SOURCE_URL"] = ""  # tests replace fragrance_source.fetch
 os.environ["EXPO_PUSH_URL"] = ""  # tests replace push.call; nothing reaches Expo
+# The app starts for every test; a thread sending old notifications would race the test.
+os.environ["RESEND_NOTIFICATIONS_ON_START"] = "false"
 
 from decimal import Decimal  # noqa: E402
 from pathlib import Path  # noqa: E402
@@ -22,7 +24,7 @@ from app.db import Base, SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Brand, Product, ProductVariant, User, UserRole  # noqa: E402
 from app.security import hash_password  # noqa: E402
-from app.services import categories  # noqa: E402
+from app.services import categories, notifications  # noqa: E402
 from app.services.throttle import clear_all as clear_throttles  # noqa: E402
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -38,6 +40,12 @@ def _schema():
     cfg.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
     command.upgrade(cfg, "head")
     yield
+
+
+@pytest.fixture(autouse=True)
+def _no_pauses(monkeypatch):
+    """Notifications are tried again at once: the tests never wait."""
+    monkeypatch.setattr(notifications, "sleep", lambda seconds: None)
 
 
 @pytest.fixture(autouse=True)

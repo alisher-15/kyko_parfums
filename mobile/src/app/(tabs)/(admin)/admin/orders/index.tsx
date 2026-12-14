@@ -8,8 +8,10 @@ import { StatusBadge } from "@/components/shop";
 import { Button, Chip, EmptyState, ErrorState, Loader, Muted, Txt } from "@/components/ui";
 import type { AdminOrderBrief, OrderCounts } from "@/lib/admin-types";
 import { PERIODS, isPeriod, periodDates, shopDate, type Period } from "@/lib/admin-periods";
+import { useAuth } from "@/lib/auth";
 import { ROLE_LABELS, STATUS_LABELS, dateTime, orderSourceLabel, tenge } from "@/lib/format";
 import { useApi, usePages } from "@/lib/queries";
+import { may } from "@/lib/staff";
 import type { OrderChannel, OrderStatus } from "@/lib/types";
 import { colors, fonts, radius } from "@/theme";
 
@@ -67,22 +69,35 @@ function Orders() {
   const counts = useApi<OrderCounts>("/admin/orders/counts", filters, { keepPrevious: true });
   const items = useMemo(() => orders.data?.pages.flatMap((p) => p.items) ?? [], [orders.data]);
   const byStatus = counts.data?.by_status;
+  const till = may(useAuth().user?.role, "till");
 
   return (
     <View style={{ flex: 1 }}>
       <View style={{ gap: 8, paddingTop: 12, paddingBottom: 8 }}>
-        <View style={{ paddingHorizontal: 16, flexDirection: "row", gap: 8 }}>
-          <View style={{ flex: 1 }}>
-            <SearchBox value={q} onChange={setQ} placeholder="№, email, имя, телефон" />
-          </View>
-          <Button
-            small
-            icon="add"
-            title="Касса"
-            onPress={() => router.push("/admin/pos")}
-            style={{ minHeight: 46 }}
-          />
+        <View style={{ paddingHorizontal: 16 }}>
+          <SearchBox value={q} onChange={setQ} placeholder="№, email, имя, телефон" />
         </View>
+        {/* «Новый заказ» and «Касса» take money: the owner's and the cashiers' (as on the site). */}
+        {till && (
+          <View style={{ paddingHorizontal: 16, flexDirection: "row", gap: 8 }}>
+            <Button
+              small
+              kind="gold"
+              icon="create-outline"
+              title="Новый заказ"
+              testID="orders-new"
+              onPress={() => router.push("/admin/orders/new")}
+              style={{ flex: 1, minHeight: 44 }}
+            />
+            <Button
+              small
+              icon="add"
+              title="Касса"
+              onPress={() => router.push("/admin/pos")}
+              style={{ flex: 1, minHeight: 44 }}
+            />
+          </View>
+        )}
         <Segmented
           value={channel}
           onChange={setChannel}

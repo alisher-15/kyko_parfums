@@ -31,16 +31,19 @@ export function showActions(title: string, actions: SheetAction[]): void {
     actions.find((a) => globalThis.confirm?.(`${a.label}?`))?.run();
     return;
   }
+  // Android's dialog holds three buttons at most; «Отмена» goes first, on the left, as usual there.
+  if (actions.length > 2)
+    console.warn(`showActions: Android shows only two actions of ${actions.length}`);
   Alert.alert(
     title,
     undefined,
     [
+      { text: "Отмена", style: "cancel" as const },
       ...actions.map((a) => ({
         text: a.label,
         style: a.destructive ? ("destructive" as const) : ("default" as const),
         onPress: a.run,
       })),
-      { text: "Отмена", style: "cancel" as const },
     ],
     { cancelable: true },
   );

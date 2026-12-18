@@ -113,6 +113,7 @@ function ReceiptView({ id }: { id: number }) {
   };
 
   const scan = async (code: string): Promise<ScanResult> => {
+    setPostError(null);
     let r: Receipt;
     try {
       r = await api<Receipt>(`${base}/scan`, { body: { code } });
@@ -171,10 +172,16 @@ function ReceiptView({ id }: { id: number }) {
   };
 
   const post = async () => {
+    // The warning about lines without a purchase price sits at the end of the list, out of sight
+    // of the pinned button: the question repeats it.
+    const noCost = hideCosts ? 0 : receipt.items.filter((i) => i.cost_price === null).length;
     if (
       !(await confirm(
         "Провести приёмку?",
-        `На склад добавится ${receipt.total_quantity} шт. После проведения документ не меняется.`,
+        `На склад добавится ${receipt.total_quantity} шт. После проведения документ не меняется.` +
+          (noCost > 0
+            ? `\nУ ${noCost} поз. нет закупочной цены: их себестоимость не изменится.`
+            : ""),
         "Провести",
       ))
     ) {
@@ -346,6 +353,7 @@ function ReceiptView({ id }: { id: number }) {
             <Button
               testID="receipt-post"
               title={`Провести приёмку · ${receipt.total_quantity} шт.`}
+              loading={busy}
               disabled={busy || receipt.items.length === 0}
               onPress={() => void post()}
               style={[styles.dockButton, { flex: 1 }]}

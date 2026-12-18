@@ -215,7 +215,12 @@ def test_single_variant_id_for_the_catalog_quick_add(client, catalog, db):
         ProductVariant(option="Чёрная", stock=1, retail_price=Decimal("500.00")),
         ProductVariant(option="Белая", stock=1, retail_price=Decimal("500.00"), is_active=False),
     ]
-    db.add_all([with_tester, only_tester, bag])
+    with_decant = Product(brand=catalog["dior"], name="Hypnotic Poison", type="EDT")
+    with_decant.variants = [
+        ProductVariant(volume_ml=100, stock=3, retail_price=Decimal("200.00")),
+        ProductVariant(volume_ml=5, stock=3, retail_price=Decimal("20.00"), is_decant=True),
+    ]
+    db.add_all([with_tester, only_tester, bag, with_decant])
     db.commit()
 
     items = {p["name"]: p for p in client.get("/api/products").json()["items"]}
@@ -223,6 +228,7 @@ def test_single_variant_id_for_the_catalog_quick_add(client, catalog, db):
     assert items["Coco Mademoiselle"]["single_variant_id"] is None  # two volumes
     assert items["Miss Dior"]["single_variant_id"] is None  # bottle + tester
     assert items["Fahrenheit"]["single_variant_id"] is None  # a tester alone
+    assert items["Hypnotic Poison"]["single_variant_id"] is None  # bottle + decant
     assert items["Сумка"]["single_variant_id"] == bag.variants[0].id
     assert items["J'adore"]["single_variant_id"] is None  # nothing on sale
 

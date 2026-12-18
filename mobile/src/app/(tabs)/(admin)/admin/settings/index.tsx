@@ -42,9 +42,11 @@ function SettingsList() {
   const telegramHint = t
     ? !t.enabled
       ? "Бот не подключён"
-      : t.recipients.length
-        ? `${t.recipients.length} ${plural(t.recipients.length, "получатель", "получателя", "получателей")}`
-        : "Никто не получает уведомления"
+      : t.error
+        ? "Telegram не отвечает"
+        : t.recipients.length
+          ? `${t.recipients.length} ${plural(t.recipients.length, "получатель", "получателя", "получателей")}`
+          : "Никто не получает уведомления"
     : "Сообщения о новых заказах";
 
   return (

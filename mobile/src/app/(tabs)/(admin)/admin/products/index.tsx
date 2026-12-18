@@ -290,8 +290,10 @@ function Products() {
             title={active ? `Фильтры · ${active}` : "Фильтры"}
             onPress={() => setOpen(true)}
           />
+          {/* One filled button in the row: with filters on, «Фильтры» is the filled one. */}
           <Button
             small
+            kind={active ? "outline" : "primary"}
             icon="add"
             title="Товар"
             testID="product-new"

@@ -27,16 +27,24 @@ export function useStaffLanding(ready: boolean, user: User | null, pathname: str
     if (handled.current === userId) return;
     // The sign-in sheet is still closing (`afterAuth`): decide on the screen under it.
     if (AUTH_SCREENS.includes(pathname)) return;
-    handled.current = userId;
     const justSignedIn = signedOut.current;
-    signedOut.current = false;
     const target = staffLanding(role);
-    if (!target || !landsFrom(pathname, justSignedIn)) return;
-    // The splash waits for the home screen's banners, which this screen doesn't show.
-    splashContentReady();
+    if (!target || !landsFrom(pathname, justSignedIn)) {
+      handled.current = userId;
+      signedOut.current = false;
+      return;
+    }
     // After the navigators have mounted and `afterAuth` has settled. Moving on elsewhere first
-    // (a `next` after sign-in) cancels it.
-    const timer = setTimeout(() => router.navigate(target), 0);
+    // (a `next` after sign-in) or a role read afresh cancels it, and the effect decides again.
+    const timer = setTimeout(() => {
+      handled.current = userId;
+      signedOut.current = false;
+      // With the anchor: the admin tab's stack is made as «Админка» with the till on top, even
+      // when the tab hasn't been opened yet (Android's tabs mount lazily), so Back leads there.
+      router.navigate(target, { withAnchor: true });
+      // The splash waits for the home screen's banners, which this screen doesn't show.
+      splashContentReady();
+    }, 0);
     return () => clearTimeout(timer);
   }, [ready, userId, role, pathname]);
 }

@@ -511,8 +511,8 @@ export function TestersAndDecants({
   const testerItems = useTryout("testers");
   const decantItems = useTryout("decants");
   if (!testerItems || !decantItems) return null;
-  if (!decantItems.length) return <Testers {...testers} />;
-  if (!testerItems.length) return <Decants {...decants} />;
+  if (!decantItems.length) return <Testers title={testers.title} subtitle={testers.subtitle} />;
+  if (!testerItems.length) return <Decants title={decants.title} subtitle={decants.subtitle} />;
   const heading = active === "testers" ? testers : decants;
   return (
     <LinearGradient colors={[colors.deep, colors.velvet]} style={styles.band} testID="tryouts">
@@ -530,6 +530,7 @@ export function TestersAndDecants({
               testID={`tryouts-${kind}`}
               accessibilityRole="tab"
               accessibilityState={{ selected: on }}
+              hitSlop={6}
               onPress={() => {
                 if (on) return;
                 haptic.select();

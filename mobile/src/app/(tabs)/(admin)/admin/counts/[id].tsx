@@ -102,6 +102,7 @@ function CountView({ id }: { id: number }) {
   };
 
   const scan = async (code: string): Promise<ScanResult> => {
+    setPostError(null);
     const before = latest.current ?? count;
     let c: StockCount;
     try {
@@ -157,7 +158,7 @@ function CountView({ id }: { id: number }) {
     if (
       !(await confirm(
         "Провести пересчёт?",
-        `Остатки ${count.items.length} поз. станут равны посчитанному.`,
+        `Остатки ${count.items.length} поз. станут равны посчитанному минус отложенное под неотправленные заказы.`,
         "Провести",
       ))
     ) {
@@ -362,6 +363,7 @@ function CountView({ id }: { id: number }) {
             <Button
               testID="count-post"
               title="Провести пересчёт"
+              loading={busy}
               disabled={busy || count.items.length === 0}
               onPress={() => void post()}
               style={[styles.dockButton, { flex: 1 }]}

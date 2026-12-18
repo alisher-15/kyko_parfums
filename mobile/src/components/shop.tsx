@@ -3,7 +3,7 @@ import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
 import { useState } from "react";
-import { FlatList, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { FlatList, Keyboard, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { api, errorText } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { openPage } from "@/lib/browser";
@@ -392,7 +392,11 @@ export function Consent({
       testID="consent"
       accessibilityRole="checkbox"
       accessibilityState={{ checked }}
-      onPress={() => onChange(!checked)}
+      onPress={() => {
+        // The consent is the last step before the form's button: the keyboard goes, the button shows.
+        Keyboard.dismiss();
+        onChange(!checked);
+      }}
       style={styles.consent}
     >
       <Ionicons

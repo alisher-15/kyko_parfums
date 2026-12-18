@@ -1,7 +1,7 @@
 import { router } from "expo-router";
-import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
+import { ScrollView, View } from "react-native";
 import { UpgradeForm } from "@/components/shop";
-import { Button, Card, Eyebrow, Muted, Notice, Title, Txt } from "@/components/ui";
+import { Button, Card, Eyebrow, FormScroll, Muted, Notice, Title, Txt } from "@/components/ui";
 import { useAuth } from "@/lib/auth";
 import { useApi } from "@/lib/queries";
 import { isStaff } from "@/lib/staff";
@@ -50,30 +50,22 @@ export default function WholesaleScreen() {
 
   const bulk = user.role === "wholesale";
   return (
-    <KeyboardAvoidingView
-      style={{ flex: 1 }}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-    >
-      <ScrollView
-        contentContainerStyle={{ padding: 16, gap: 16 }}
-        keyboardShouldPersistTaps="handled"
-      >
-        {bulk ? (
-          <View style={{ gap: 6 }}>
-            <Eyebrow>Крупный опт</Eyebrow>
-            <Title>Ещё ниже цены для больших закупок</Title>
-            <Muted>
-              {rules?.next_tier_terms || "Условия перехода на крупный опт уточнит менеджер."}
-            </Muted>
-          </View>
-        ) : (
-          <Intro />
-        )}
-        <Card>
-          <UpgradeForm />
-        </Card>
-      </ScrollView>
-    </KeyboardAvoidingView>
+    <FormScroll contentContainerStyle={{ padding: 16, gap: 16 }}>
+      {bulk ? (
+        <View style={{ gap: 6 }}>
+          <Eyebrow>Крупный опт</Eyebrow>
+          <Title>Ещё ниже цены для больших закупок</Title>
+          <Muted>
+            {rules?.next_tier_terms || "Условия перехода на крупный опт уточнит менеджер."}
+          </Muted>
+        </View>
+      ) : (
+        <Intro />
+      )}
+      <Card>
+        <UpgradeForm />
+      </Card>
+    </FormScroll>
   );
 }
 

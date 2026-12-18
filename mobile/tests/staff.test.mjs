@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   ADMIN_GROUPS,
   ADMIN_SECTIONS,
+  AUTH_SCREENS,
   CUSTOMER_ROLES,
   groupedSections,
   hireNote,
@@ -101,4 +102,29 @@ test("the landing leaves a deep link alone and follows a sign-in from «Проф
   assert.equal(landsFrom("/product/5", true), false);
   assert.equal(landsFrom("/account", false), false);
   assert.equal(landsFrom("/account", true), true);
+});
+
+test("the landing never fires from another tab or a sign-in sheet, even right after sign-in", () => {
+  for (const path of [
+    "/cart",
+    "/favorites",
+    "/catalog",
+    "/admin",
+    "/admin/pos",
+    "/account/orders",
+  ]) {
+    assert.equal(landsFrom(path, true), false, path);
+    assert.equal(landsFrom(path, false), false, path);
+  }
+  for (const path of AUTH_SCREENS) assert.equal(landsFrom(path, true), false, path);
+  assert.deepEqual(AUTH_SCREENS, ["/login", "/register", "/forgot-password"]);
+});
+
+test("only the cashier and the warehouse are taken anywhere: the owner keeps «Главная»", () => {
+  const moved = ALL.filter((role) => staffLanding(role) !== null);
+  assert.deepEqual(moved.sort(), ["cashier", "warehouse"]);
+  // A cashier lands on a section of their own admin menu (the till), not on one they can't open.
+  const cashierHrefs = groupedSections("cashier").flatMap((g) => g.sections.map((s) => s.href));
+  assert.ok(cashierHrefs.includes(staffLanding("cashier")));
+  assert.equal(staffLanding("warehouse"), "/admin");
 });

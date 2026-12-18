@@ -163,7 +163,7 @@ const styles = StyleSheet.create({
     right: 8,
     bottom: -4,
     fontFamily: fonts.serif,
-    fontSize: 56,
+    fontSize: 49,
     color: colors.gold,
     opacity: 0.4,
   },

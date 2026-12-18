@@ -53,6 +53,8 @@ export const fonts = {
   sansBold: "Montserrat_700Bold",
 } as const;
 
+const LINING: "lining-nums"[] = ["lining-nums"];
+
 /** Small, precise corners: luxury retail draws edges, it doesn't round them off. */
 export const radius = { sm: 4, md: 6, lg: 8, pill: 999 } as const;
 
@@ -65,10 +67,11 @@ export const space = { xs: 4, s: 8, m: 12, l: 16, xl: 24, xxl: 32, section: 40 }
  * an eighth smaller, with room above for Й and Ё (line height 1.25).
  */
 export const type = {
-  display: { fontFamily: fonts.serif, fontSize: 34, lineHeight: 42 },
-  h1: { fontFamily: fonts.serif, fontSize: 27, lineHeight: 34 },
-  h2: { fontFamily: fonts.serif, fontSize: 21, lineHeight: 26 },
-  name: { fontFamily: fonts.serif, fontSize: 16, lineHeight: 20 },
+  // Playfair's figures hang below the line by default: in titles and names they stand on it.
+  display: { fontFamily: fonts.serif, fontSize: 34, lineHeight: 42, fontVariant: LINING },
+  h1: { fontFamily: fonts.serif, fontSize: 27, lineHeight: 34, fontVariant: LINING },
+  h2: { fontFamily: fonts.serif, fontSize: 21, lineHeight: 26, fontVariant: LINING },
+  name: { fontFamily: fonts.serif, fontSize: 16, lineHeight: 20, fontVariant: LINING },
   body: { fontFamily: fonts.sans, fontSize: 15, lineHeight: 22 },
   small: { fontFamily: fonts.sans, fontSize: 13, lineHeight: 18 },
   // Uppercase labels: brand names, sections, buttons. Montserrat's capitals are wide: less tracking.

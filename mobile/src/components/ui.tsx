@@ -111,6 +111,24 @@ export function FormScroll({ children, ...props }: ScrollViewProps) {
   );
 }
 
+/**
+ * Playfair has no tenge sign: «до 30 000 ₸» in a serif line takes the sign from the UI font, not
+ * from whatever the phone falls back to.
+ */
+export function withTenge(text: string): ReactNode {
+  if (!text.includes("₸")) return text;
+  return text.split("₸").flatMap((part, i) =>
+    i === 0
+      ? [part]
+      : [
+          <Text key={i} style={{ fontFamily: fonts.sans }}>
+            ₸
+          </Text>,
+          part,
+        ],
+  );
+}
+
 export function Muted({ style, ...props }: TextProps) {
   return <Text {...props} style={[styles.text, styles.muted, fitLineHeight(style)]} />;
 }
@@ -223,7 +241,8 @@ export function Button({
       <Text
         numberOfLines={1}
         adjustsFontSizeToFit
-        minimumFontScale={0.8}
+        // Montserrat is wide: two buttons in a row («Оплата получена») shrink a little further.
+        minimumFontScale={0.7}
         style={[styles.buttonText, small && styles.buttonTextSmall, { color: k.fg }]}
       >
         {title}

@@ -31,7 +31,7 @@ export default function AddedSheet() {
   return (
     <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 16) + 8 }]}>
       <View style={styles.head}>
-        <Title style={{ flex: 1, fontSize: 23 }}>Вы выбрали</Title>
+        <Title style={{ flex: 1, fontSize: 23, lineHeight: 29 }}>Вы выбрали</Title>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Закрыть"

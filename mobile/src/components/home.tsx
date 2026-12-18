@@ -27,7 +27,7 @@ import type { Brand, Page, ProductListItem } from "@/lib/types";
 import { colors, fonts, radius, space, type } from "@/theme";
 import { openCatalogSections } from "./jewel";
 import { ProductCard } from "./product";
-import { Eyebrow, Muted, Pearl, PressScale, Title, Txt } from "./ui";
+import { Eyebrow, Muted, Pearl, PressScale, Title, Txt, withTenge } from "./ui";
 
 // The home screen's blocks, as on the website (frontend/src/app/home-sections.tsx): trust,
 // «С чего начнём?», «Хиты продаж», «Тестеры», «Распивы», «Выбор Kyko», «Подарок по бюджету»,
@@ -209,7 +209,7 @@ export function titleFit(titles: string[], width: number, fontScale: number) {
     12,
     Math.min(16, Math.floor(width / (longest * SERIF_LETTER * fontScale))),
   );
-  return { fontSize, lineHeight: Math.round(fontSize * 1.2) };
+  return { fontSize, lineHeight: Math.ceil(fontSize * 1.2) };
 }
 
 /**
@@ -490,7 +490,7 @@ function BudgetTile({ label, amount, params, dark }: (typeof BUDGETS)[number]) {
       style={[styles.budget, dark && { backgroundColor: colors.velvet }]}
     >
       <Eyebrow style={dark && { color: colors.onVelvetMuted }}>{label}</Eyebrow>
-      <Text style={[styles.budgetValue, dark && { color: colors.white }]}>{value}</Text>
+      <Text style={[styles.budgetValue, dark && { color: colors.white }]}>{withTenge(value)}</Text>
       <Text style={[styles.budgetCount, dark && { color: colors.champagne }]}>
         {data.total} {plural(data.total, "аромат", "аромата", "ароматов")} →
       </Text>
@@ -585,7 +585,7 @@ export function BrandsLine({ brands, title, subtitle }: { brands: Brand[] } & He
   return (
     <View style={{ marginTop: space.xxl }}>
       <View style={styles.brandsLine}>
-        <Title style={{ fontSize: 20, paddingLeft: 16 }}>{title || "Бренды"}</Title>
+        <Title style={{ fontSize: 20, lineHeight: 25, paddingLeft: 16 }}>{title || "Бренды"}</Title>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -700,7 +700,13 @@ const styles = StyleSheet.create({
     padding: 14,
     overflow: "hidden",
   },
-  budgetValue: { fontFamily: fonts.serif, fontSize: 25, color: colors.ink, lineHeight: 31 },
+  budgetValue: {
+    fontFamily: fonts.serif,
+    fontSize: 25,
+    color: colors.ink,
+    lineHeight: 31,
+    fontVariant: ["lining-nums"],
+  },
   budgetCount: { fontFamily: fonts.sansMedium, fontSize: 12, color: colors.gold, marginTop: 4 },
   budgetPic: {
     position: "absolute",

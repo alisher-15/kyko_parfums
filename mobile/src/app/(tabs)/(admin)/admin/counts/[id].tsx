@@ -2,15 +2,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { useQueryClient } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  TextInput,
-  View,
-} from "react-native";
+import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import {
   AdminScreen,
   Block,
@@ -20,12 +12,13 @@ import {
   VariantSearch,
   confirm,
 } from "@/components/admin/kit";
-import { ScanButton, ScanField, useScanCamera, type ScanResult } from "@/components/admin/scan";
+import { ScanField, useScanCamera, type ScanResult } from "@/components/admin/scan";
 import { UnknownBarcode } from "@/components/admin/unknown";
 import {
   Button,
   ErrorState,
   Field,
+  KeyboardAvoid,
   Loader,
   Muted,
   Notice,
@@ -34,7 +27,7 @@ import {
 } from "@/components/ui";
 import type { CountLine, MissingLine, MissingScopes, StockCount } from "@/lib/admin-types";
 import { ApiError, api, errorText } from "@/lib/api";
-import { bigDifferences, dateTime, itemLabel } from "@/lib/format";
+import { bigDifferences, dateTime, itemLabel, plural } from "@/lib/format";
 import { sectionPaths } from "@/lib/count-missing";
 import { useApi } from "@/lib/queries";
 import { colors, fonts, radius } from "@/theme";
@@ -61,6 +54,8 @@ function CountView({ id }: { id: number }) {
   const [unknown, setUnknown] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  // A failed «Провести» is said in the dock, beside the button.
+  const [postError, setPostError] = useState<string | null>(null);
   const [onlyDiff, setOnlyDiff] = useState(false);
   // The line just scanned stays in «Только расхождения» a moment even when it now matches, so
   // the scan is seen; the next scan or a few seconds let it go.
@@ -94,6 +89,7 @@ function CountView({ id }: { id: number }) {
   const run = async (fn: () => Promise<StockCount | void>, okText?: string) => {
     setBusy(true);
     setMsg(null);
+    setPostError(null);
     try {
       const c = await fn();
       if (c) apply(c);
@@ -183,10 +179,17 @@ function CountView({ id }: { id: number }) {
       );
       if (!ok) return;
     }
-    await run(
-      () => api<StockCount>(`${base}/post`, { method: "POST" }),
-      "Пересчёт проведён, остатки исправлены",
-    );
+    setBusy(true);
+    setMsg(null);
+    setPostError(null);
+    try {
+      apply(await api<StockCount>(`${base}/post`, { method: "POST" }));
+      setMsg({ ok: true, text: "Пересчёт проведён, остатки исправлены" });
+    } catch (e) {
+      setPostError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
     void queryClient.invalidateQueries({ queryKey: ["/admin/stats"] });
   };
   const remove = async () => {
@@ -208,10 +211,7 @@ function CountView({ id }: { id: number }) {
     count.difference < 0 ? colors.danger : count.difference > 0 ? colors.ok : colors.ink;
 
   return (
-    <KeyboardAvoidingView
-      style={{ flex: 1 }}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-    >
+    <KeyboardAvoid>
       <ScrollView
         contentContainerStyle={{ padding: 16, gap: 14 }}
         keyboardShouldPersistTaps="handled"
@@ -324,12 +324,6 @@ function CountView({ id }: { id: number }) {
               отложенный под неотправленные заказы. Считайте и отложенное: после проведения остаток
               станет «посчитано минус отложенное». Проводите документ сразу после подсчёта.
             </Muted>
-            <Button
-              testID="count-post"
-              title="Провести пересчёт"
-              disabled={busy || count.items.length === 0}
-              onPress={() => void post()}
-            />
             <Button kind="danger" title="Удалить" disabled={busy} onPress={() => void remove()} />
           </View>
         ) : (
@@ -340,8 +334,42 @@ function CountView({ id }: { id: number }) {
           </Muted>
         )}
       </ScrollView>
-      {draft && <ScanButton camera={camera} />}
-    </KeyboardAvoidingView>
+      {/* Pinned at the bottom, as on the till: the totals, the camera and «Провести» stay in
+          sight however long the count. Only a draft is posted. No bottom inset of its own: the
+          tab's stack already ends the screen above the tab bar. */}
+      {draft && (
+        <View style={styles.dock}>
+          {postError && <Notice tone="error">{postError}</Notice>}
+          <View style={styles.dockTotal}>
+            <Txt style={styles.dockLabel} testID="count-counter">
+              {count.items.length} {plural(count.items.length, "позиция", "позиции", "позиций")} ·
+              расхождений {mismatches.length}
+            </Txt>
+            <Txt style={{ fontFamily: fonts.sansBold, fontSize: 16, color: diffColor }}>
+              {count.difference > 0 ? `+${count.difference}` : count.difference} шт.
+            </Txt>
+          </View>
+          <View style={{ flexDirection: "row", gap: 10 }}>
+            <Button
+              testID="scan-camera"
+              kind="outline"
+              icon="scan-outline"
+              title="Скан"
+              accessibilityLabel="Сканировать камерой"
+              onPress={() => camera.setOpen(true)}
+              style={styles.dockButton}
+            />
+            <Button
+              testID="count-post"
+              title="Провести пересчёт"
+              disabled={busy || count.items.length === 0}
+              onPress={() => void post()}
+              style={[styles.dockButton, { flex: 1 }]}
+            />
+          </View>
+        </View>
+      )}
+    </KeyboardAvoid>
   );
 }
 
@@ -600,6 +628,18 @@ function CountRow({
 }
 
 const styles = StyleSheet.create({
+  // As the till's dock (admin/pos.tsx).
+  dock: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    gap: 8,
+    backgroundColor: colors.white,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.line,
+  },
+  dockTotal: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between" },
+  dockLabel: { fontFamily: fonts.sansSemi, fontSize: 14, color: colors.muted },
+  dockButton: { minHeight: 56 },
   missing: {
     flexDirection: "row",
     alignItems: "center",

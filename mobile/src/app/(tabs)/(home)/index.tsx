@@ -16,12 +16,14 @@ import {
   Recent,
   StartGrid,
   Testers,
+  TestersAndDecants,
   TrustRow,
 } from "@/components/home";
 import { Stage } from "@/components/jewel";
 import { PromotionRail } from "@/components/shop";
 import { useTabBarInset } from "@/components/tab-stack";
 import { useHomeBlocks, type HomeBlock } from "@/lib/home-blocks";
+import { homePlan } from "@/lib/home-model";
 import { useApi } from "@/lib/queries";
 import { splashContentReady } from "@/lib/splash";
 import { Button, Notice } from "@/components/ui";
@@ -31,8 +33,9 @@ import { colors } from "@/theme";
 // The home screen, as the website's (frontend/src/app/page.tsx), set in a jewel box: the compact
 // velvet stage with the logo, the currency and the search stays pinned at the top, and the
 // blocks of components/home.tsx scroll under it in the order the owner set in «Главная страница»
-// (GET /api/home; the default order until it answers, and when it can't be read). Pulling down to
-// refresh shows the spinner under the stage.
+// (GET /api/home; the default order until it answers, and when it can't be read), «Тестеры» and
+// «Распивы» drawn as one row with a switch when both are shown. Pulling down to refresh shows the
+// spinner under the stage.
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
@@ -150,8 +153,15 @@ export default function HomeScreen() {
         {/* The default order until /home answers, then the owner's, drawn here with the same
             keys: React moves the blocks already shown rather than mounting them again, so none
             reloads; a hidden one just goes. */}
-        {blocks.map((b) => (
-          <Fragment key={b.key}>{block(b)}</Fragment>
+        {homePlan(blocks).map((item) => (
+          <Fragment key={item.key}>
+            {item.kind === "block" ? (
+              block(item.block)
+            ) : (
+              // «Тестеры» and «Распивы» both shown: one row with a switch (lib/home-model.ts).
+              <TestersAndDecants testers={item.testers} decants={item.decants} first={item.first} />
+            )}
+          </Fragment>
         ))}
       </ScrollView>
     </View>

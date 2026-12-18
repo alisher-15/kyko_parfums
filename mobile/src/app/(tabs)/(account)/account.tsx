@@ -1,5 +1,6 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { router } from "expo-router";
+import type { ReactNode } from "react";
 import {
   Alert,
   Linking,
@@ -65,57 +66,7 @@ export default function AccountScreen() {
     >
       {user ? <StatusCard user={user} /> : <GuestCard />}
 
-      {!user && guestOrders.length > 0 && (
-        <Card style={styles.menu}>
-          <MenuRow
-            icon="receipt-outline"
-            title="Мои заказы"
-            subtitle={`Без регистрации: ${guestOrders.length}`}
-            onPress={() => router.push("/orders")}
-            testID="menu-orders"
-          />
-        </Card>
-      )}
-
-      {user && (
-        <Card style={styles.menu}>
-          <MenuRow
-            icon="receipt-outline"
-            title="Мои заказы"
-            onPress={() => router.push("/orders")}
-            testID="menu-orders"
-          />
-          <Divider style={{ marginLeft: 50 }} />
-          <MenuRow
-            icon="person-circle-outline"
-            title="Личные данные"
-            subtitle={
-              [user.full_name, user.phone].filter(Boolean).join(" · ") || "Имя, телефон, компания"
-            }
-            onPress={() => router.push("/profile")}
-          />
-          {(user.role === "retail" || user.role === "wholesale") && (
-            <>
-              <Divider style={{ marginLeft: 50 }} />
-              <MenuRow
-                icon="briefcase-outline"
-                title={user.role === "retail" ? "Оптовые цены" : "Крупный опт"}
-                subtitle={user.wholesale_requested ? "Заявка отправлена" : "Оставить заявку"}
-                onPress={() => router.push("/wholesale")}
-              />
-            </>
-          )}
-          <Divider style={{ marginLeft: 50 }} />
-          <MenuRow
-            icon="key-outline"
-            title="Сменить пароль"
-            onPress={() => router.push("/change-password")}
-          />
-          <PushRow />
-          <BiometricRow email={user.email} />
-        </Card>
-      )}
-
+      {/* Under the status: how prices are shown is the first thing a buyer may want to change. */}
       {!!rate && (
         <Card style={styles.currency}>
           <View style={{ flex: 1 }}>
@@ -128,13 +79,65 @@ export default function AccountScreen() {
         </Card>
       )}
 
-      <Card style={styles.menu}>
-        <MenuRow
-          icon="pricetags-outline"
-          title="Все бренды"
-          onPress={() => router.push("/brands")}
-        />
-        <Divider style={{ marginLeft: 50 }} />
+      {/* A guest's orders placed without an account, kept on this phone. */}
+      {!user && guestOrders.length > 0 && (
+        <MenuGroup title="Покупки">
+          <MenuRow
+            icon="receipt-outline"
+            title="Мои заказы"
+            subtitle={`Без регистрации: ${guestOrders.length}`}
+            onPress={() => router.push("/orders")}
+            testID="menu-orders"
+          />
+        </MenuGroup>
+      )}
+
+      {user && (
+        <MenuGroup title="Покупки">
+          <MenuRow
+            icon="receipt-outline"
+            title="Мои заказы"
+            onPress={() => router.push("/orders")}
+            testID="menu-orders"
+          />
+          {(user.role === "retail" || user.role === "wholesale") && (
+            <>
+              <Divider style={{ marginLeft: 50 }} />
+              <MenuRow
+                icon="briefcase-outline"
+                title={user.role === "retail" ? "Оптовые цены" : "Крупный опт"}
+                subtitle={user.wholesale_requested ? "Заявка отправлена" : "Оставить заявку"}
+                onPress={() => router.push("/wholesale")}
+              />
+            </>
+          )}
+        </MenuGroup>
+      )}
+
+      {user && (
+        <MenuGroup title="Аккаунт">
+          <MenuRow
+            icon="person-circle-outline"
+            title="Личные данные"
+            subtitle={
+              [user.full_name, user.phone].filter(Boolean).join(" · ") || "Имя, телефон, компания"
+            }
+            onPress={() => router.push("/profile")}
+          />
+          <Divider style={{ marginLeft: 50 }} />
+          <MenuRow
+            icon="key-outline"
+            title="Сменить пароль"
+            onPress={() => router.push("/change-password")}
+          />
+          {/* Each draws its own divider above it, and nothing when the phone can't. */}
+          <PushRow />
+          <BiometricRow email={user.email} />
+        </MenuGroup>
+      )}
+
+      {/* The brands are on the home screen and in the catalog, so the profile doesn't list them. */}
+      <MenuGroup title="Помощь">
         <MenuRow
           icon="help-circle-outline"
           title="Помощь и контакты"
@@ -164,7 +167,7 @@ export default function AccountScreen() {
           title="Политика конфиденциальности"
           onPress={() => void openPage(PRIVACY_URL)}
         />
-      </Card>
+      </MenuGroup>
 
       {user && (
         <Card style={styles.menu}>
@@ -186,6 +189,18 @@ export default function AccountScreen() {
         </Card>
       )}
     </ScrollView>
+  );
+}
+
+/** A card of menu rows under a small caption in capitals («Покупки», «Аккаунт», «Помощь»). */
+function MenuGroup({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <View style={styles.group}>
+      <Eyebrow accessibilityRole="header" style={styles.groupTitle}>
+        {title}
+      </Eyebrow>
+      <Card style={styles.menu}>{children}</Card>
+    </View>
   );
 }
 
@@ -269,6 +284,9 @@ function StatusCard({ user }: { user: User }) {
 
 const styles = StyleSheet.create({
   menu: { padding: 0, overflow: "hidden" },
+  group: { gap: 8 },
+  // In line with the rows' text, not the card's edge.
+  groupTitle: { paddingHorizontal: 4 },
   currency: { flexDirection: "row", alignItems: "center", gap: 12 },
   avatar: {
     width: 52,

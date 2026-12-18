@@ -8,7 +8,9 @@ import {
   hireNote,
   isPriceSwitch,
   isStaff,
+  landsFrom,
   roleChoices,
+  staffLanding,
 } from "../src/lib/staff.ts";
 
 const ALL = ["retail", "wholesale", "bulk_wholesale", "admin", "cashier", "warehouse"];
@@ -81,4 +83,22 @@ test("taking a customer on as staff says what happens to their prices and reques
   assert.match(wholesale, /Оптовые цены для этого аккаунта больше не действуют/);
   assert.match(wholesale, /Заявка на опт закроется/);
   assert.match(hireNote("bulk_wholesale", false), /Оптовые цены/);
+});
+
+test("the warehouse lands on the admin home, a cashier on the till, the owner stays", () => {
+  assert.equal(staffLanding("warehouse"), "/admin");
+  assert.equal(staffLanding("cashier"), "/admin/pos");
+  assert.equal(staffLanding("admin"), null);
+  for (const role of CUSTOMER_ROLES) assert.equal(staffLanding(role), null);
+  assert.equal(staffLanding(null), null);
+  assert.equal(staffLanding(undefined), null);
+});
+
+test("the landing leaves a deep link alone and follows a sign-in from «Профиль»", () => {
+  assert.equal(landsFrom("/", false), true);
+  assert.equal(landsFrom("/", true), true);
+  assert.equal(landsFrom("/admin/orders/12", false), false);
+  assert.equal(landsFrom("/product/5", true), false);
+  assert.equal(landsFrom("/account", false), false);
+  assert.equal(landsFrom("/account", true), true);
 });

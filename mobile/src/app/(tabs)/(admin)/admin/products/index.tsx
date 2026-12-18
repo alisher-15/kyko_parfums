@@ -1,7 +1,8 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { router, useLocalSearchParams } from "expo-router";
+import { Stack, router, useLocalSearchParams } from "expo-router";
 import { useMemo, useState } from "react";
 import {
+  ActivityIndicator,
   FlatList,
   Pressable,
   RefreshControl,
@@ -11,10 +12,21 @@ import {
   View,
 } from "react-native";
 import { Sheet } from "@/components/catalog";
+import { showActions } from "@/components/admin/action-sheet";
 import { AdminScreen, ChipPicker, Pill, SearchBox, confirm } from "@/components/admin/kit";
 import { CameraScanner, normalizeScan, type ScanResult } from "@/components/admin/scan";
 import { ProductImage } from "@/components/product";
-import { Button, Chip, EmptyState, ErrorState, Loader, Muted, Notice, Txt } from "@/components/ui";
+import {
+  Button,
+  Chip,
+  EmptyState,
+  ErrorState,
+  IconButton,
+  Loader,
+  Muted,
+  Notice,
+  Txt,
+} from "@/components/ui";
 import type {
   AdminCategory,
   AdminProduct,
@@ -220,6 +232,32 @@ function Products() {
 
   return (
     <View style={{ flex: 1 }}>
+      <Stack.Screen
+        options={{
+          headerRight: () =>
+            exporting ? (
+              <ActivityIndicator color={colors.ink} style={{ width: 40 }} />
+            ) : (
+              <IconButton
+                name="ellipsis-horizontal-circle-outline"
+                label="Ещё"
+                testID="products-more"
+                onPress={() =>
+                  showActions("Товары", [
+                    {
+                      label: active || q ? "Выгрузить найденное в Excel" : "Выгрузить в Excel",
+                      run: () => void exportList(),
+                    },
+                    {
+                      label: "Цены распивов",
+                      run: () => router.push("/admin/products/decants"),
+                    },
+                  ])
+                }
+              />
+            ),
+        }}
+      />
       <View style={{ padding: 16, paddingBottom: 8, gap: 8 }}>
         <View style={{ flexDirection: "row", gap: 8 }}>
           <View style={{ flex: 1 }}>
@@ -243,30 +281,14 @@ function Products() {
             <Ionicons name="barcode-outline" size={22} color={colors.white} />
           </Pressable>
         </View>
-        {/* Wraps onto a second line: four buttons don't fit a phone's width in one row. */}
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+        {/* «Excel» and «Распивы» are under «Ещё» in the header: four buttons didn't fit a row. */}
+        <View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
           <Button
             small
             kind={active ? "primary" : "outline"}
             icon="options-outline"
             title={active ? `Фильтры · ${active}` : "Фильтры"}
             onPress={() => setOpen(true)}
-          />
-          <Button
-            small
-            kind="outline"
-            icon="share-outline"
-            title="Excel"
-            loading={exporting}
-            onPress={() => void exportList()}
-          />
-          <Button
-            small
-            kind="outline"
-            icon="water-outline"
-            title="Распивы"
-            accessibilityLabel="Цены распивов"
-            onPress={() => router.push("/admin/products/decants")}
           />
           <Button
             small

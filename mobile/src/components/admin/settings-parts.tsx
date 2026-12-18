@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
   Linking,
@@ -11,7 +11,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { AdminScreen, Block, Toggle, confirm } from "@/components/admin/kit";
+import { Block, Toggle, confirm } from "@/components/admin/kit";
 import { Button, Chip, Field, Loader, Muted, Notice, Txt } from "@/components/ui";
 import type {
   PricingSettings,
@@ -28,23 +28,23 @@ import { useApi } from "@/lib/queries";
 import type { PricingMode } from "@/lib/types";
 import { colors, fonts, radius } from "@/theme";
 
-export default function SettingsScreen() {
+/**
+ * A settings screen's body: scrolls, and keeps the field being typed in above the keyboard.
+ * Each section of «Настройки» has a screen of its own (admin/settings/*).
+ */
+export function SettingsPage({ children }: { children: ReactNode }) {
   return (
-    <AdminScreen title="Настройки" area={null}>
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
+    <KeyboardAvoidingView
+      style={{ flex: 1 }}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+    >
+      <ScrollView
+        contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 40 }}
+        keyboardShouldPersistTaps="handled"
       >
-        <ScrollView
-          contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 40 }}
-          keyboardShouldPersistTaps="handled"
-        >
-          <Pricing />
-          <Rate />
-          <Telegram />
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </AdminScreen>
+        {children}
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -63,7 +63,7 @@ function refreshShop(queryClient: ReturnType<typeof useQueryClient>) {
   });
 }
 
-function Pricing() {
+export function Pricing() {
   const settings = useApi<PricingSettings>("/admin/settings/pricing");
   // Lives here: the form starts over with fresh data after its own «Сохранить» (not after the
   // decants switch, so half-typed prices survive it).
@@ -346,7 +346,7 @@ type Message = { ok: boolean; text: string };
  * The rate behind the ₸ / $ switch: the mig.kz rate plus the admin's shift of a few tenge. A rate
  * typed by hand only stands in while mig.kz has never answered.
  */
-function Rate() {
+export function Rate() {
   const rate = useApi<RateInfo>("/admin/currency");
   // Kept out here: the form starts over with the new rate, which would wipe the message.
   const [msg, setMsg] = useState<Message | null>(null);
@@ -400,7 +400,7 @@ function RateForm({
   };
 
   return (
-    <Block title="Курс доллара">
+    <Block>
       <Muted style={{ fontSize: 13 }}>
         Покупатели могут смотреть цены в долларах (₸ / $). Только для просмотра: заказ оформляется в
         тенге. Курс берётся с mig.kz раз в 3 часа, к нему прибавляется ваша поправка.
@@ -506,10 +506,10 @@ const addedMessage = (added: TelegramRecipient[]): TgMessage => ({
 });
 
 /** Who gets a Telegram message about each new online order. */
-function Telegram() {
+export function Telegram() {
   const state = useApi<TelegramState>("/admin/telegram");
   return (
-    <Block title="Уведомления в Telegram">
+    <Block>
       <Muted style={{ fontSize: 13 }}>
         О каждом новом заказе с сайта и из приложения бот пишет в Telegram: что заказали, сумма,
         контакты и ссылка на заказ. Продажи в магазине не присылаются.

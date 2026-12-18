@@ -115,6 +115,9 @@ class ProductListItem(BaseModel):
     tester: TesterOffer | None = None
     # The cheapest decant (распив) this viewer can buy; None when none is on sale.
     decant: DecantOffer | None = None
+    # The id of the product's only sellable variant when it is neither a tester nor a decant
+    # (a bag, a cosmetic): the app's catalog card adds it to the cart with a «+». Else None.
+    single_variant_id: int | None = None
     # Units sold in the last POPULAR_DAYS days, only with sort=popular («Купили 41 раз»).
     sold: int | None = None
 

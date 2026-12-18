@@ -1,12 +1,15 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
+import * as Haptics from "expo-haptics";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
-import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import { Platform, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import { useCart } from "@/lib/cart";
 import { assetUrl } from "@/lib/config";
 import { useCurrency } from "@/lib/currency";
 import { useFavorites } from "@/lib/favorites";
 import { GENDER_LABELS, decantsLine, percentOff, variantsLine, volumeLabel } from "@/lib/format";
+import { quickAddVariant } from "@/lib/quick-add";
 import { useShopping } from "@/lib/shopping";
 import type { ProductListItem } from "@/lib/types";
 import { colors, fonts, placeholderTints, radius, studioTints, type } from "@/theme";
@@ -100,7 +103,9 @@ export function ProductImage({
  * brand, name, price and volumes only. `note`: one more badge («Купили 41 раз»). `tester`: the
  * card of the home page's «Тестеры»: the tester's price next to the bottle's, struck through.
  * `decant`: the card of «Распивы» (the home page, the catalog's filter): the cheapest decant's
- * price and the sizes on sale. `dark`: the words on a velvet band (light text).
+ * price and the sizes on sale. `dark`: the words on a velvet band (light text). A product with one
+ * variant (a bag, a cosmetic) has a «+» on its photo that puts it in the cart (lib/quick-add.ts);
+ * a perfume opens its page, where the volume is chosen.
  */
 export function ProductCard({
   product,
@@ -130,6 +135,30 @@ export function ProductCard({
   const favorites = useFavorites();
   const shopping = useShopping();
   const liked = favorites.has(product.id);
+  const { add } = useCart();
+  const quick = quickAddVariant(product, shopping, !!offer || !!pour);
+  const quickAdd = () => {
+    if (quick === null) return;
+    // The same line as the product screen's «В корзину» (product/[id].tsx), one unit.
+    add({
+      variantId: quick,
+      productId: product.id,
+      productName: product.name,
+      brandName: product.brand.name,
+      volumeMl: product.volumes[0] ?? null,
+      option: product.options?.[0] ?? "",
+      isTester: false,
+      isDecant: false,
+      imageUrl: product.image_url,
+    });
+    if (Platform.OS !== "web")
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    // «Вы выбрали» (app/added.tsx) loads the product itself: the id and the variant are enough.
+    router.push({
+      pathname: "/added",
+      params: { product: String(product.id), variant: String(quick) },
+    });
+  };
   const meta = [product.gender && GENDER_LABELS[product.gender], product.category]
     .filter(Boolean)
     .join(" · ");
@@ -189,6 +218,23 @@ export function ProductCard({
               size={compact ? 17 : 19}
               color={liked ? colors.gold : colors.ink}
             />
+          </PressScale>
+        )}
+        {quick !== null && (
+          // Its own pressable over the photo: a tap here adds to the cart, never opens the card.
+          <PressScale
+            testID={`card-add-${product.id}`}
+            accessibilityRole="button"
+            accessibilityLabel={`В корзину: ${product.name}`}
+            hitSlop={8}
+            onPress={(e) => {
+              e.stopPropagation();
+              quickAdd();
+            }}
+            scaleTo={0.9}
+            style={[styles.add, compact && styles.addCompact]}
+          >
+            <Ionicons name="add" size={compact ? 18 : 20} color={colors.white} />
           </PressScale>
         )}
       </View>
@@ -314,6 +360,19 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   heartCompact: { width: 34, height: 34 },
+  // The quick «+»: a velvet disc in the photo's bottom-right corner, clear of the badge and heart.
+  add: {
+    position: "absolute",
+    right: 8,
+    bottom: 8,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: colors.velvet,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  addCompact: { right: 6, bottom: 6, width: 28, height: 28, borderRadius: 14 },
   body: { paddingTop: 10, paddingHorizontal: 2, gap: 3, flex: 1 },
   bodyCompact: { paddingTop: 8, gap: 2 },
   name: { ...type.name, color: colors.ink },

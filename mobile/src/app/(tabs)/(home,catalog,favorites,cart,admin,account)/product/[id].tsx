@@ -189,14 +189,6 @@ function mainVariant(variants: VariantPublic[]): VariantPublic | undefined {
     );
 }
 
-/**
- * A perfume is spoken of as a scent in a bottle («Флакон», «об аромате»); make-up and bags as a
- * product («Товар», «о товаре»). A shop too old to send the section's kind sells perfume.
- */
-function isPerfume(product: ProductDetail): boolean {
-  return (product.kind ?? "perfume") === "perfume";
-}
-
 function ProductBody({
   product,
   variant,
@@ -227,7 +219,6 @@ function ProductBody({
   const { add, count } = useCart();
   const { money } = useCurrency();
   const [qty, setQty] = useState(1);
-  const perfume = isPerfume(product);
 
   const choose = (v: VariantPublic) => {
     onSelect(v.id);
@@ -366,34 +357,6 @@ function ProductBody({
             </View>
           )}
 
-          <PressScale
-            accessibilityRole="link"
-            onPress={() => {
-              track({ kind: "whatsapp_click", context: "product" });
-              void Linking.openURL(
-                whatsappAbout(
-                  `Здравствуйте! Вопрос про ${product.brand.name} ${product.name}${variant ? `, ${volumeLabel(variant.volume_ml, variant.is_tester, variant.option, variant.is_decant)}` : ""}: ${siteUrl(`/products/${product.id}`)}`,
-                ),
-              );
-            }}
-            style={styles.ask}
-          >
-            <Ionicons name="logo-whatsapp" size={20} color="#1fa855" />
-            <Txt style={{ flex: 1, fontFamily: fonts.sansMedium }}>
-              {perfume ? "Спросить об аромате в WhatsApp" : "Спросить о товаре в WhatsApp"}
-            </Txt>
-            <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-          </PressScale>
-
-          <NotesPyramid product={product} />
-
-          {product.description && (
-            <View style={{ marginTop: 24, gap: 6 }}>
-              <Txt style={styles.label}>Описание</Txt>
-              <Txt style={{ color: "#44403c", lineHeight: 23 }}>{product.description}</Txt>
-            </View>
-          )}
-
           {(!user || user.role === "retail") && (
             <PressScale
               accessibilityRole="link"
@@ -418,6 +381,34 @@ function ProductBody({
               <Ionicons name="chevron-forward" size={18} color={colors.muted} />
             </PressScale>
           )}
+
+          <NotesPyramid product={product} />
+
+          {product.description && (
+            <View style={{ marginTop: 24, gap: 6 }}>
+              <Txt style={styles.label}>Описание</Txt>
+              <Txt style={{ color: "#44403c", lineHeight: 23 }}>{product.description}</Txt>
+            </View>
+          )}
+
+          <PressScale
+            accessibilityRole="link"
+            onPress={() => {
+              track({ kind: "whatsapp_click", context: "product" });
+              void Linking.openURL(
+                whatsappAbout(
+                  `Здравствуйте! Вопрос про ${product.brand.name} ${product.name}${variant ? `, ${volumeLabel(variant.volume_ml, variant.is_tester, variant.option, variant.is_decant)}` : ""}: ${siteUrl(`/products/${product.id}`)}`,
+                ),
+              );
+            }}
+            style={styles.ask}
+          >
+            <Ionicons name="logo-whatsapp" size={20} color="#1fa855" />
+            <Txt style={{ flex: 1, fontFamily: fonts.sansMedium }}>
+              Спросить об аромате в WhatsApp
+            </Txt>
+            <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+          </PressScale>
         </View>
       </ScrollView>
 
@@ -483,7 +474,7 @@ function Purchase({
           <View style={styles.kinds} accessibilityRole="radiogroup">
             {bottles.length > 0 && (
               <KindButton
-                title={isPerfume(product) ? "Флакон" : "Товар"}
+                title="Товар"
                 active={!variant.is_tester && !variant.is_decant}
                 onPress={() => onSelect(target(bottles))}
               />
@@ -790,7 +781,7 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
     color: colors.muted,
   },
-  // «Флакон | Тестер | Распив» as words with an underline, like a printed tab.
+  // «Товар | Тестер» as two words with an underline, like a printed tab.
   kinds: { flexDirection: "row", alignSelf: "flex-start", gap: 20 },
   kind: {
     paddingVertical: 4,

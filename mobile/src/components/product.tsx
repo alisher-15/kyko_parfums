@@ -1,16 +1,12 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import * as Haptics from "expo-haptics";
 import { Image } from "expo-image";
-import { useEffect, useRef } from "react";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
-import { Platform, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
-import { useCart } from "@/lib/cart";
+import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import { assetUrl } from "@/lib/config";
 import { useCurrency } from "@/lib/currency";
 import { useFavorites } from "@/lib/favorites";
 import { GENDER_LABELS, decantsLine, percentOff, variantsLine, volumeLabel } from "@/lib/format";
-import { quickAddVariant } from "@/lib/quick-add";
 import { useShopping } from "@/lib/shopping";
 import type { ProductListItem } from "@/lib/types";
 import { colors, fonts, placeholderTints, radius, studioTints, type } from "@/theme";
@@ -100,76 +96,11 @@ export function ProductImage({
 }
 
 /**
- * The catalog card's «+» (lib/quick-add.ts): one unit of the product's only variant, the same line
- * as the product screen's «В корзину», then «Вы выбрали». A second tap while the sheet opens adds
- * nothing. Its own component, so only the cards with a «+» redraw when the cart changes; `bind`
- * hands the card the same act for VoiceOver, which reads the card as one element.
- */
-function QuickAddButton({
-  product,
-  variantId,
-  compact,
-  bind,
-}: {
-  product: ProductListItem;
-  variantId: number;
-  compact: boolean;
-  bind: (add: () => void) => void;
-}) {
-  const { add } = useCart();
-  const last = useRef(0);
-  const quickAdd = () => {
-    const now = Date.now();
-    if (now - last.current < 1500) return;
-    last.current = now;
-    add({
-      variantId,
-      productId: product.id,
-      productName: product.name,
-      brandName: product.brand.name,
-      volumeMl: product.volumes[0] ?? null,
-      option: product.options?.[0] ?? "",
-      isTester: false,
-      isDecant: false,
-      imageUrl: product.image_url,
-    });
-    if (Platform.OS !== "web")
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    // «Вы выбрали» (app/added.tsx) loads the product itself: the id and the variant are enough.
-    router.push({
-      pathname: "/added",
-      params: { product: String(product.id), variant: String(variantId) },
-    });
-  };
-  // After the render, never during it: the card's VoiceOver action reads it only on a tap.
-  useEffect(() => bind(quickAdd));
-  return (
-    // Its own pressable over the photo: a tap here adds to the cart, never opens the card.
-    <PressScale
-      testID={`card-add-${product.id}`}
-      accessibilityRole="button"
-      accessibilityLabel={`В корзину: ${product.name}`}
-      hitSlop={8}
-      onPress={(e) => {
-        e.stopPropagation();
-        quickAdd();
-      }}
-      scaleTo={0.9}
-      style={[styles.add, compact && styles.addCompact]}
-    >
-      <Ionicons name="add" size={compact ? 18 : 20} color={colors.white} />
-    </PressScale>
-  );
-}
-
-/**
  * A product in a grid or a sideways row. `compact`: the home page's rows, a smaller card with
  * brand, name, price and volumes only. `note`: one more badge («Купили 41 раз»). `tester`: the
  * card of the home page's «Тестеры»: the tester's price next to the bottle's, struck through.
  * `decant`: the card of «Распивы» (the home page, the catalog's filter): the cheapest decant's
- * price and the sizes on sale. `dark`: the words on a velvet band (light text). A product with one
- * variant (a bag, a cosmetic) has a «+» on its photo that puts it in the cart (lib/quick-add.ts);
- * a perfume opens its page, where the volume is chosen.
+ * price and the sizes on sale. `dark`: the words on a velvet band (light text).
  */
 export function ProductCard({
   product,
@@ -199,8 +130,6 @@ export function ProductCard({
   const favorites = useFavorites();
   const shopping = useShopping();
   const liked = favorites.has(product.id);
-  const quick = quickAddVariant(product, shopping, !!offer || !!pour);
-  const quickAdd = useRef<(() => void) | null>(null);
   const meta = [product.gender && GENDER_LABELS[product.gender], product.category]
     .filter(Boolean)
     .join(" · ");
@@ -224,11 +153,6 @@ export function ProductCard({
       testID={`product-${product.id}`}
       accessibilityRole="link"
       accessibilityLabel={`${product.brand.name} ${product.name}`}
-      // VoiceOver reads the card as one element, so the «+» is offered as its action too.
-      accessibilityActions={quick !== null ? [{ name: "add", label: "В корзину" }] : undefined}
-      onAccessibilityAction={(e) => {
-        if (e.nativeEvent.actionName === "add") quickAdd.current?.();
-      }}
       onPress={() => router.push({ pathname: "/product/[id]", params: { id: product.id } })}
       // A big card moves less than a button: 0.98 is felt, 0.97 would look like a jump.
       scaleTo={0.98}
@@ -266,14 +190,6 @@ export function ProductCard({
               color={liked ? colors.gold : colors.ink}
             />
           </PressScale>
-        )}
-        {quick !== null && (
-          <QuickAddButton
-            product={product}
-            variantId={quick}
-            compact={compact}
-            bind={(fn) => (quickAdd.current = fn)}
-          />
         )}
       </View>
       <View style={[styles.body, compact && styles.bodyCompact]}>
@@ -398,19 +314,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   heartCompact: { width: 34, height: 34 },
-  // The quick «+»: a velvet disc in the photo's bottom-right corner, clear of the badge and heart.
-  add: {
-    position: "absolute",
-    right: 8,
-    bottom: 8,
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: colors.velvet,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  addCompact: { right: 6, bottom: 6, width: 28, height: 28, borderRadius: 14 },
   body: { paddingTop: 10, paddingHorizontal: 2, gap: 3, flex: 1 },
   bodyCompact: { paddingTop: 8, gap: 2 },
   name: { ...type.name, color: colors.ink },

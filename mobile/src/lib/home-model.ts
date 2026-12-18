@@ -76,56 +76,6 @@ export function homeBlocks(answer: HomeAnswer | undefined): HomeBlock[] {
   return DEFAULT_ORDER.map((key) => ({ key, title: null, subtitle: null }));
 }
 
-// ---------- «Тестеры» and «Распивы» in one row ----------
-
-/** The two blocks drawn as one row with a «Тестеры | Распивы» switch when both are shown. */
-export type Tryout = "testers" | "decants";
-
-/** The React key of that row: the same whichever of the two comes first. */
-export const TRYOUTS_KEY = "testers+decants";
-
-/** One thing the home screen draws, in order: a block, or the two tryouts in one row. */
-export type HomePlanItem<B extends { key: string } = HomeBlock> =
-  | { kind: "block"; key: string; block: B }
-  | {
-      kind: "tryouts";
-      key: typeof TRYOUTS_KEY;
-      testers: B;
-      decants: B;
-      /** The one higher in the owner's order: the row opens on it. */
-      first: Tryout;
-    };
-
-/**
- * The home screen's blocks as it draws them. When both «Тестеры» and «Распивы» are shown today,
- * they become one row with a switch, where the higher of the two stands (the other one draws
- * nothing); with only one of them, it is drawn alone as before. Every other block is as given.
- * The owner's constructor and the shop know nothing of this: it is how the app lays them out.
- */
-export function homePlan<B extends { key: string }>(blocks: B[]): HomePlanItem<B>[] {
-  const testers = blocks.find((b) => b.key === "testers");
-  const decants = blocks.find((b) => b.key === "decants");
-  const out: HomePlanItem<B>[] = [];
-  let placed = false;
-  for (const block of blocks) {
-    if (testers && decants && (block.key === "testers" || block.key === "decants")) {
-      if (!placed) {
-        out.push({
-          kind: "tryouts",
-          key: TRYOUTS_KEY,
-          testers,
-          decants,
-          first: block.key === "testers" ? "testers" : "decants",
-        });
-        placed = true;
-      }
-      continue;
-    }
-    out.push({ kind: "block", key: block.key, block });
-  }
-  return out;
-}
-
 // ---------- The admin's «Главная страница» ----------
 
 export type HomeAudience = "all" | "retail" | "wholesale";

@@ -246,26 +246,3 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     group: "settings",
   },
 ];
-
-/**
- * Where a staff member lands when the app starts or right after sign-in, instead of the shop's
- * «Главная» they don't need: the warehouse on the admin home, a cashier straight on the till (with
- * the admin home under it, so Back leads there). The owner keeps the shop's home; null: stay.
- */
-export function staffLanding(role: UserRole | null | undefined): "/admin" | "/admin/pos" | null {
-  if (role === "warehouse") return "/admin";
-  if (role === "cashier") return "/admin/pos";
-  return null;
-}
-
-/** The sign-in sheets: the landing waits until they have closed. */
-export const AUTH_SCREENS = ["/login", "/register", "/forgot-password"];
-
-/**
- * Whether the landing may take the staff member away from `pathname`. On app start only from the
- * shop's home (a link or a notification tap that opened another screen is left alone); right
- * after sign-in also from «Профиль», where the sign-in starts.
- */
-export function landsFrom(pathname: string, justSignedIn: boolean): boolean {
-  return pathname === "/" || (justSignedIn && pathname === "/account");
-}

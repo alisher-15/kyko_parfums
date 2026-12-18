@@ -1,6 +1,4 @@
-from decimal import Decimal
-
-from app.models import Product, ProductVariant, UserRole
+from app.models import UserRole
 
 
 def _names(resp) -> list[str]:
@@ -195,42 +193,3 @@ def test_customers_see_stock_only_when_few_are_left(client, catalog, auth):
         assert volumes("sauvage", headers) == {100: None}
     variant = client.get(f"/api/products/{catalog['coco'].id}").json()["variants"][0]
     assert "availability" not in variant
-
-
-def test_single_variant_id_for_the_catalog_quick_add(client, catalog, db):
-    """The app's «+» on a catalog card: only a product with exactly one sellable variant that is
-    neither a tester nor a decant reports its id."""
-    with_tester = Product(brand=catalog["dior"], name="Miss Dior", type="EDP")
-    with_tester.variants = [
-        ProductVariant(volume_ml=100, stock=3, retail_price=Decimal("200.00")),
-        ProductVariant(volume_ml=100, stock=3, retail_price=Decimal("150.00"), is_tester=True),
-    ]
-    only_tester = Product(brand=catalog["dior"], name="Fahrenheit", type="EDT")
-    only_tester.variants = [
-        ProductVariant(volume_ml=100, stock=3, retail_price=Decimal("150.00"), is_tester=True)
-    ]
-    # A hidden second variant does not count: the visible one is the only sellable one.
-    bag = Product(brand=catalog["chanel"], name="Сумка")
-    bag.variants = [
-        ProductVariant(option="Чёрная", stock=1, retail_price=Decimal("500.00")),
-        ProductVariant(option="Белая", stock=1, retail_price=Decimal("500.00"), is_active=False),
-    ]
-    with_decant = Product(brand=catalog["dior"], name="Hypnotic Poison", type="EDT")
-    with_decant.variants = [
-        ProductVariant(volume_ml=100, stock=3, retail_price=Decimal("200.00")),
-        ProductVariant(volume_ml=5, stock=3, retail_price=Decimal("20.00"), is_decant=True),
-    ]
-    db.add_all([with_tester, only_tester, bag, with_decant])
-    db.commit()
-
-    items = {p["name"]: p for p in client.get("/api/products").json()["items"]}
-    assert items["Sauvage"]["single_variant_id"] == catalog["sauvage100"].id
-    assert items["Coco Mademoiselle"]["single_variant_id"] is None  # two volumes
-    assert items["Miss Dior"]["single_variant_id"] is None  # bottle + tester
-    assert items["Fahrenheit"]["single_variant_id"] is None  # a tester alone
-    assert items["Hypnotic Poison"]["single_variant_id"] is None  # bottle + decant
-    assert items["Сумка"]["single_variant_id"] == bag.variants[0].id
-    assert items["J'adore"]["single_variant_id"] is None  # nothing on sale
-
-    detail = client.get(f"/api/products/{catalog['sauvage'].id}").json()
-    assert detail["single_variant_id"] == catalog["sauvage100"].id

@@ -23,7 +23,6 @@ import { CurrencyProvider } from "@/lib/currency";
 import { FavoritesProvider } from "@/lib/favorites";
 import { askStaffOnce, useNotificationTaps } from "@/lib/notifications";
 import { isStaff } from "@/lib/staff";
-import { useStaffLanding } from "@/lib/staff-landing";
 import { splashContentReady, splashSessionReady } from "@/lib/splash";
 import { useOtaUpdates } from "@/lib/updates";
 import { ApiError } from "@/lib/api";
@@ -92,8 +91,6 @@ function Navigation() {
     return () => clearTimeout(timer);
   }, [ready, staff]);
   useNotificationTaps(ready);
-  // The cashier and the warehouse start on their own screens, not the shop's home.
-  useStaffLanding(ready, user, pathname);
   useOtaUpdates();
   if (!ready) return null;
 

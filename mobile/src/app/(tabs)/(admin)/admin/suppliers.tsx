@@ -928,6 +928,7 @@ function ReportView({
       <PriceListWarnings report={report} />
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
         <Button
+          kind="gold"
           title="Применить"
           style={{ flexGrow: 1 }}
           loading={busy}

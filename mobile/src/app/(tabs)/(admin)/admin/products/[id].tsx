@@ -351,6 +351,7 @@ function EditProduct({ id }: { id: number }) {
         >
           {saveError && <Notice tone="error">{saveError}</Notice>}
           <Button
+            kind="gold"
             icon="save-outline"
             title={`Сохранить всё (${edits.count})`}
             testID="product-save-all"

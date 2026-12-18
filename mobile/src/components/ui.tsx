@@ -2,7 +2,6 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { LinearGradient } from "expo-linear-gradient";
 import {
   Children,
-  useId,
   useRef,
   useState,
   type ComponentProps,
@@ -12,8 +11,6 @@ import {
 import {
   ActivityIndicator,
   Animated,
-  InputAccessoryView,
-  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -100,7 +97,12 @@ export function FormScroll({ children, ...props }: ScrollViewProps) {
   return (
     <ScrollView
       keyboardShouldPersistTaps="handled"
-      keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+      // The web's on-drag would close the keyboard as the browser scrolls to the focused field.
+      keyboardDismissMode={Platform.select({
+        ios: "interactive",
+        android: "on-drag",
+        default: "none",
+      })}
       automaticallyAdjustKeyboardInsets
       {...props}
     >
@@ -464,11 +466,6 @@ export function Field({
   style?: StyleProp<ViewStyle>;
   inputStyle?: StyleProp<TextStyle>;
 }) {
-  // The phone and number keyboards on iPhone have no Return key: without a bar above them the
-  // keyboard can't be closed, and it hides the button under the form.
-  const accessoryId = `field-done-${useId()}`;
-  const done =
-    Platform.OS === "ios" && !input.multiline && NUMERIC_KEYBOARDS.has(input.keyboardType);
   return (
     <View style={[{ gap: 6 }, style]}>
       <Text style={styles.label}>{label}</Text>
@@ -476,7 +473,9 @@ export function Field({
         placeholderTextColor={colors.muted}
         accessibilityLabel={label}
         accessibilityHint={invalid ? hint : undefined}
-        inputAccessoryViewID={done ? accessoryId : undefined}
+        // The phone and number keyboards on iPhone have no Return key: iOS draws a bar above them
+        // with «Готово», which closes the keyboard (and submits, where the field submits).
+        inputAccessoryViewButtonLabel={KEYBOARD_DONE}
         {...input}
         style={[
           styles.input,
@@ -488,35 +487,12 @@ export function Field({
       {hint && (
         <Muted style={[{ fontSize: 12 }, invalid && { color: colors.danger }]}>{hint}</Muted>
       )}
-      {done && <KeyboardDone nativeID={accessoryId} />}
     </View>
   );
 }
 
-const NUMERIC_KEYBOARDS = new Set<TextInputProps["keyboardType"]>([
-  "phone-pad",
-  "number-pad",
-  "decimal-pad",
-  "numeric",
-]);
-
-/** «Готово» above the iPhone's number keyboard: closes it, and the form's button is in view. */
-function KeyboardDone({ nativeID }: { nativeID: string }) {
-  return (
-    <InputAccessoryView nativeID={nativeID}>
-      <View style={styles.keyboardBar}>
-        <Pressable
-          accessibilityRole="button"
-          hitSlop={10}
-          onPress={() => Keyboard.dismiss()}
-          testID="keyboard-done"
-        >
-          <Text style={styles.keyboardDone}>Готово</Text>
-        </Pressable>
-      </View>
-    </InputAccessoryView>
-  );
-}
+/** The label of the bar above the iPhone's number keyboards (Field, and bare number inputs). */
+export const KEYBOARD_DONE = "Готово";
 
 /** A row of the profile menu. */
 export function MenuRow({
@@ -552,16 +528,6 @@ export function MenuRow({
 }
 
 export const styles = StyleSheet.create({
-  keyboardBar: {
-    flexDirection: "row",
-    justifyContent: "flex-end",
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    backgroundColor: colors.cream,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.line,
-  },
-  keyboardDone: { fontFamily: fonts.sansSemi, fontSize: 17, color: colors.gold },
   text: { fontFamily: fonts.sans, fontSize: 15, lineHeight: 21, color: colors.ink },
   muted: { color: colors.muted },
   title: { ...type.h1, color: colors.ink },

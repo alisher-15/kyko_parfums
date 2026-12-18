@@ -22,7 +22,16 @@ import {
 } from "@/components/admin/kit";
 import { ScanButton, ScanField, useScanCamera, type ScanResult } from "@/components/admin/scan";
 import { UnknownBarcode } from "@/components/admin/unknown";
-import { Button, ErrorState, Field, Loader, Muted, Notice, Txt } from "@/components/ui";
+import {
+  Button,
+  ErrorState,
+  Field,
+  Loader,
+  Muted,
+  Notice,
+  Txt,
+  KEYBOARD_DONE,
+} from "@/components/ui";
 import type { CountLine, MissingLine, MissingScopes, StockCount } from "@/lib/admin-types";
 import { ApiError, api, errorText } from "@/lib/api";
 import { bigDifferences, dateTime, itemLabel } from "@/lib/format";
@@ -559,6 +568,7 @@ function CountRow({
           <View style={styles.inline}>
             <Muted style={{ fontSize: 12 }}>Посчитано</Muted>
             <TextInput
+              inputAccessoryViewButtonLabel={KEYBOARD_DONE}
               value={value}
               editable={!disabled}
               keyboardType="number-pad"

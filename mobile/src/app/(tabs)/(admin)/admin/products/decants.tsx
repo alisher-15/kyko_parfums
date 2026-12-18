@@ -186,6 +186,7 @@ function DecantPrices() {
         data={preview?.rows ?? []}
         keyExtractor={(r) => String(r.product_id)}
         contentContainerStyle={{ padding: 16, gap: 8 }}
+        automaticallyAdjustKeyboardInsets
         keyboardShouldPersistTaps="handled"
         ListHeaderComponent={form}
         renderItem={({ item }) => (

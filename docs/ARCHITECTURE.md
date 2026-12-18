@@ -164,7 +164,7 @@ flowchart TB
 | **Яндекс Метрика, GA4** | Источники трафика | браузер | `components/Analytics.tsx` | `NEXT_PUBLIC_YM_ID`, `NEXT_PUBLIC_GA_ID` (build args) |
 | **Своя аналитика** | Визиты и их источник (utm, сайт-источник), просмотры, поиски, «искали, но не нашли», нажатия WhatsApp; заказы по платформам | сайт и приложение → `POST /api/events`; оформление заказа → `orders.platform/source` | `services/analytics.py`, `lib/analytics.ts` | — |
 | **WhatsApp** | Заказы, оплата, доставка, консультации | покупатель по ссылке | `WhatsAppButton.tsx`, `lib/contacts.ts`, `lib/order-messages.ts` | номер в коде (`contacts.ts`) |
-| **Expo / EAS** | Облачные сборки, OTA-обновления, подпись | разработчик вручную | `mobile/eas.json`, `mobile/app.json` | проект EAS `1be8691a-…`; каналы `preview`, `production` |
+| **Expo / EAS** | Облачные сборки, OTA-обновления, подпись | сборки вручную, OTA iOS — workflow «App update» (`EXPO_TOKEN`) | `mobile/eas.json`, `mobile/app.json` | проект EAS `1be8691a-…`; каналы `preview`, `production` |
 | **Google Play Console** | Публикация Android | разработчик | — | аккаунт «Kyko»; закрытый тест 14 дней с 12 тестерами |
 | **App Store Connect** | Публикация iOS | разработчик | — | индивидуальный аккаунт Apple Developer; только iPhone |
 | **Android App Links** | Ссылки `kyko.kz/products/…` открываются в приложении | Android при установке | `frontend/public/.well-known/assetlinks.json`, `app.json` `intentFilters`, `mobile/src/app/+native-intent.tsx` | SHA-256 ключа EAS (и ключа Google Play после публикации) |
@@ -336,9 +336,10 @@ flowchart LR
   br["ветка + PR в main"] --> ci["CI: 4 задачи зелёные"] --> merge["merge в main"]
   merge --> dep["Deploy VPS (автоматически):<br/>ssh с SHA, прошедшим CI → backup →<br/>ровно этот коммит → compose up --build<br/>→ ждёт /api/health → откат, если не поднялся"]
   dep --> site["kyko.kz обновлён<br/>миграции на старте контейнера"]
-  merge --> q{"изменился только JS<br/>приложения?"}
-  q -- да --> ota["вручную: eas update<br/>--channel preview"]
-  q -- "нет, нативное<br/>(пакет, app.json, плагин)" --> build["вручную: eas build<br/>→ Play / App Store"]
+  site --> q{"изменился mobile/?"}
+  q -- да --> fp{"fingerprint совпал<br/>с установленной сборкой?"}
+  fp -- да --> ota["App update (автоматически):<br/>eas update iOS production"]
+  fp -- "нет, нативное<br/>(пакет, app.json, плагин)" --> build["вручную: eas build<br/>→ Play / App Store"]
 ```
 
 - **Сайт и API** выкатываются сами после зелёного CI на `main` (проверка «Deploy to the VPS» на
@@ -349,11 +350,16 @@ flowchart LR
   Перед обновлением `deploy.sh` делает дамп базы; ночные копии — `backup.sh` (раз в неделю ещё и
   папка фото `media`, если в ней есть файлы), зашифрованные копии уходят на Google Диск и в R2.
   Откат и восстановление — в [deploy/vps/README.md](../deploy/vps/README.md).
-- **Приложение** само не выкатывается. Только JS → OTA из `mobile/`:
-  `EXPO_PUBLIC_SITE_URL=https://kyko.kz npx eas-cli@latest update --channel preview --environment preview --platform android --message "…"`
-  (сначала сверить `npx expo-updates fingerprint:generate --platform android` с runtime version
-  установленной сборки). Нативные изменения → новая сборка `eas build`.
-  OTA публикуется **после** выката API: новые экраны админки зовут новые адреса
+- **Приложение (iOS)** обновляется по воздуху само: после того как коммит `main`, менявший
+  `mobile/`, прошёл CI и «Deploy VPS» выложил его на сервер, workflow «App update»
+  (`.github/workflows/app-update.yml`, секрет `EXPO_TOKEN`) публикует JS на канал `production`
+  (сборка из App Store). Перед публикацией он сверяет `npx expo-updates fingerprint:generate
+  --platform ios` с runtime version установленной сборки (`INSTALLED_RUNTIMES` в workflow, сейчас
+  `964e085…`) или готовых сборок канала; не совпало (нативные изменения) → ничего не публикует,
+  задача красная, нужна новая сборка `eas build`. Вручную — кнопка «Run workflow» у «App update»
+  или из `mobile/`: `EXPO_PUBLIC_SITE_URL=https://kyko.kz npx eas-cli@latest update --channel production --environment production --platform ios --message "…"`.
+  Android workflow пока не публикует.
+  OTA публикуется **после** выката API (поэтому workflow ждёт «Deploy VPS»): новые экраны админки зовут новые адреса
   (`/admin/orders/counts`, `/admin/store/summary`, `PATCH /admin/promotions/{id}`,
   `/admin/analytics/sales`, `dry_run` правки заказа), на старом API они только покажут ошибку.
 - **Старые сборки приложения до OTA** (админка заказов и отчётов): «Продажи в магазине сегодня»

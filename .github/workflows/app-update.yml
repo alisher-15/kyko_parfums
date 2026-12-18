@@ -1,0 +1,162 @@
+# Publishes the app's JS to installed iPhones over the air (EAS Update, channel `production`, the
+# App Store build kz.kyko.shop) once a commit of `main` that changed `mobile/` has passed CI and
+# been deployed to the VPS (new admin screens call new API addresses, so the app goes out after
+# the API), or by hand («Run workflow»). Before publishing it checks the runtime version (the
+# fingerprint of the native code) of the commit: it must be the installed build's
+# (INSTALLED_RUNTIMES below) or that of a finished build on the channel. Otherwise the update
+# would reach nobody, so the job publishes nothing and says that a new store build is needed.
+# Android is not published here yet. Needs the EXPO_TOKEN secret (expo.dev → Access tokens);
+# without it the job says so and does nothing.
+name: App update
+
+on:
+  workflow_run:
+    workflows: [Deploy VPS]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      message:
+        description: Описание обновления (видно на expo.dev)
+        required: false
+        default: ""
+
+# One publish at a time; a newer run waits for the running one.
+concurrency:
+  group: app-update
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  # Reading CI's runs: the commit must have passed CI on main.
+  actions: read
+
+jobs:
+  publish:
+    name: Publish ios (production)
+    # Deploy VPS runs after CI (event workflow_run); a manual deploy doesn't publish the app.
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'workflow_run')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      EXPO_PUBLIC_SITE_URL: https://kyko.kz
+      PLATFORM: ios
+      CHANNEL: production
+      # Runtime versions of the iOS builds installed from the App Store (1.0.1 (3)). Add the new
+      # one after a new store build.
+      INSTALLED_RUNTIMES: 964e0850ec940087da94de88a7d089d701431b29
+    steps:
+      - name: Check the Expo token
+        id: token
+        working-directory: .
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::warning::EXPO_TOKEN is not set: no app update published (see the comment at the top of this workflow)."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Pick the commit
+        id: commit
+        if: steps.token.outputs.ready == 'true'
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -eu
+          if [ "$EVENT" = "workflow_run" ]; then
+            sha=$RUN_SHA
+            if ! printf '%s' "$sha" | grep -Eq '^[0-9a-f]{40}$'; then
+              echo "::error::Unexpected commit id '$sha'."
+              exit 1
+            fi
+            found=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&head_sha=$sha&per_page=1" \
+              --jq '.workflow_runs[0].head_sha // ""')
+            if [ "$found" != "$sha" ]; then
+              echo "::warning::CI has not passed on $sha on main: no app update published."
+              echo "sha=" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          else
+            sha=$GITHUB_SHA
+          fi
+          echo "Commit: $sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        if: steps.commit.outputs.sha != ''
+        with:
+          ref: ${{ steps.commit.outputs.sha }}
+          fetch-depth: 2
+
+      # After a merge, publish only when the commit changed the app (main gets one squashed commit
+      # per PR). The button always publishes.
+      - name: Did the app change
+        id: changed
+        if: steps.commit.outputs.sha != ''
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          elif git diff --quiet HEAD~1 HEAD -- . ':!*.md'; then
+            echo "This commit doesn't change mobile/: nothing to publish."
+            echo "### Приложение не менялось: обновление по воздуху не нужно" >> "$GITHUB_STEP_SUMMARY"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.changed.outputs.publish == 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - if: steps.changed.outputs.publish == 'true'
+        run: npm ci
+
+      - name: Match the fingerprint with an installed build
+        if: steps.changed.outputs.publish == 'true'
+        run: |
+          set -eu
+          fp=$(npx expo-updates fingerprint:generate --platform "$PLATFORM" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).hash))')
+          echo "Runtime version (fingerprint) of this commit: $fp"
+          for known in $INSTALLED_RUNTIMES; do
+            if [ "$fp" = "$known" ]; then
+              echo "It is the installed build's runtime version."
+              exit 0
+            fi
+          done
+          builds=$(npx --yes eas-cli@latest build:list --platform "$PLATFORM" --channel "$CHANNEL" \
+            --status finished --runtime-version "$fp" --limit 1 --json --non-interactive)
+          count=$(echo "$builds" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).length))')
+          if [ "$count" = "0" ]; then
+            {
+              echo "### iOS: нужна новая сборка"
+              echo "Нативная часть приложения изменилась (fingerprint \`$fp\`): ни одна сборка на канале \`$CHANNEL\` её не содержит, поэтому обновление по воздуху никому не придёт и не опубликовано."
+              echo "Нужна новая сборка: \`eas build --profile $CHANNEL --platform $PLATFORM\`, потом добавить её runtime version в INSTALLED_RUNTIMES."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::$PLATFORM: no $CHANNEL build has runtime version $fp. A new build is needed; nothing published."
+            exit 1
+          fi
+          echo "A $CHANNEL build with this runtime version exists."
+
+      - name: Publish the update
+        if: steps.changed.outputs.publish == 'true'
+        env:
+          MESSAGE: ${{ inputs.message }}
+        run: |
+          set -eu
+          msg="${MESSAGE:-}"
+          [ -n "$msg" ] || msg=$(git log -1 --format=%s)
+          npx --yes eas-cli@latest update --channel "$CHANNEL" --environment "$CHANNEL" \
+            --platform "$PLATFORM" --message "$msg" --non-interactive
+          echo "### iOS: обновление опубликовано на канал \`$CHANNEL\`" >> "$GITHUB_STEP_SUMMARY"

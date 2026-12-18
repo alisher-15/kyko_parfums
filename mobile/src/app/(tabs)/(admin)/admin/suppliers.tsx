@@ -422,7 +422,9 @@ function SupplierCard({ supplier }: { supplier: Supplier }) {
   const [lastIgnored, setLastIgnored] = useState<string | null>(null);
   const last = supplier.last_list;
 
-  useEffect(() => saveReview(supplier.id, file, review), [supplier.id, file, review]);
+  useEffect(() => {
+    saveReview(supplier.id, file, review);
+  }, [supplier.id, file, review]);
 
   // The list of suppliers and this one's «не наш товар».
   const refreshSuppliers = () =>

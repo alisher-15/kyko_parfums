@@ -98,13 +98,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [reload]);
 
-  useEffect(() => onSignedOut(() => applyUser(null)), [applyUser]);
+  // Returns the unsubscribe: the effect's cleanup.
+  useEffect(() => {
+    return onSignedOut(() => applyUser(null));
+  }, [applyUser]);
 
   // Signed in (or registered, or back with a saved session): orders this phone placed as a
   // guest join the account, and «Мои заказы» reloads to show them.
   // The shop's own statistics leave staff out.
   const staffRole = isStaff(user?.role);
-  useEffect(() => setAnalyticsStaff(staffRole), [staffRole]);
+  useEffect(() => {
+    setAnalyticsStaff(staffRole);
+  }, [staffRole]);
 
   // Staff take none: the owner trying the shop as a guest keeps those orders guests'.
   const claimer = user && !isStaff(user.role) ? user.id : undefined;

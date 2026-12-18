@@ -6,7 +6,7 @@ Both documents are drafts while they are filled by scanning; posting changes the
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload, object_session, selectinload
 
 from app.db import get_db
@@ -35,6 +35,9 @@ from app.schemas.warehouse import (
     CountLineUpdate,
     CountOut,
     LineSupplierPrice,
+    MissingLineOut,
+    MissingScope,
+    MissingScopesOut,
     ReceiptBrief,
     ReceiptIn,
     ReceiptLineIn,
@@ -42,11 +45,21 @@ from app.schemas.warehouse import (
     ReceiptLineUpdate,
     ReceiptOut,
     ScanIn,
+    ZeroLinesIn,
 )
 from app.services.barcodes import attach, find_variant, normalize
-from app.services.warehouse import post_count, post_receipt, reserved
+from app.services.warehouse import (
+    count_baseline,
+    missing_from_count,
+    missing_scopes,
+    post_count,
+    post_receipt,
+    reserved,
+)
 
 router = APIRouter()
+# The barcode lookup alone: the till reads it too (a cashier's scan), not only the warehouse.
+lookup_router = APIRouter()
 
 VARIANT_LABEL = joinedload(ProductVariant.product).joinedload(Product.brand)
 
@@ -92,7 +105,7 @@ def _owners_variant(db: Session, variant_id: int, user: User) -> AdminVariantOut
     )
 
 
-@router.get("/barcodes/{code}", response_model=VariantSearchItem)
+@lookup_router.get("/barcodes/{code}", response_model=VariantSearchItem)
 def lookup_barcode(code: str, db: Session = Depends(get_db), user: User = Depends(require_staff)):
     """The volume a scanned barcode (or SKU) belongs to."""
     item = variant_item(_scanned(db, code))
@@ -160,17 +173,24 @@ def _draft_receipt(db: Session, receipt_id: int) -> StockReceipt:
     return receipt
 
 
-def _receipt_brief(r: StockReceipt) -> dict:
+def _owner(user: User) -> bool:
+    """Purchase prices, costs and the suppliers' prices are the owner's alone: the warehouse
+    receives and counts goods without them (README, «Сотрудники: кассир и склад»)."""
+    return user.role == UserRole.admin
+
+
+def _receipt_brief(r: StockReceipt, owner: bool) -> dict:
     return {
         "id": r.id,
         "status": r.status,
         "supplier": r.supplier,
         "number": r.number,
         "total_quantity": r.total_quantity,
-        "total_cost": r.total_cost,
+        "total_cost": r.total_cost if owner else None,
         "lines": len(r.items),
         "created_at": r.created_at,
         "posted_at": r.posted_at,
+        "costs_hidden": not owner,
     }
 
 
@@ -189,15 +209,16 @@ def _supplier_prices(db: Session, variant_ids: list[int]) -> dict[int, list[Line
     }
 
 
-def _receipt_out(r: StockReceipt, touched: int | None = None) -> ReceiptOut:
+def _receipt_out(r: StockReceipt, user: User, touched: int | None = None) -> ReceiptOut:
     draft = r.status == DocumentStatus.draft
+    owner = _owner(user)
     prices = (
         _supplier_prices(object_session(r), [i.variant_id for i in r.items if i.variant_id])
-        if draft
+        if draft and owner
         else {}
     )
     return ReceiptOut(
-        **_receipt_brief(r),
+        **_receipt_brief(r, owner),
         note=r.note,
         created_by_email=_email(r.created_by),
         posted_by_email=_email(r.posted_by),
@@ -208,9 +229,9 @@ def _receipt_out(r: StockReceipt, touched: int | None = None) -> ReceiptOut:
                 label=i.label,
                 sku=i.variant.sku if i.variant else None,
                 quantity=i.quantity,
-                cost_price=i.cost_price,
+                cost_price=i.cost_price if owner else None,
                 stock=i.variant.stock if draft and i.variant else None,
-                current_cost=i.variant.cost_price if draft and i.variant else None,
+                current_cost=i.variant.cost_price if draft and owner and i.variant else None,
                 supplier_prices=prices.get(i.variant_id, []),
             )
             for i in r.items
@@ -288,24 +309,53 @@ def _receipt_line(receipt: StockReceipt, line_id: int) -> StockReceiptItem:
     return line
 
 
+def _document_number(q: str) -> int | None:
+    """«12», «№12», «№ 12»: a document's number typed into a search."""
+    digits = q.strip().lstrip("№#").strip()
+    # ASCII only: «²» or «١» pass str.isdigit() and int() refuses some of them.
+    ok = digits.isascii() and digits.isdigit() and len(digits) < 10
+    return int(digits) if ok else None
+
+
 @router.get("/receipts", response_model=list[ReceiptBrief])
 def list_receipts(
     status_: DocumentStatus | None = Query(default=None, alias="status"),
+    q: str | None = Query(default=None, max_length=100),
     limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
+    user: User = Depends(require_staff),
 ):
+    """Newest first. ``q``: the supplier, the invoice number or the receipt's own number.
+    Paging: ask for one more than a page (``limit``) from ``offset``; a full answer means more."""
     stmt = select(StockReceipt).options(selectinload(StockReceipt.items))
     if status_ is not None:
         stmt = stmt.where(StockReceipt.status == status_)
-    stmt = stmt.order_by(StockReceipt.id.desc()).limit(limit)
-    return [ReceiptBrief(**_receipt_brief(r)) for r in db.scalars(stmt)]
+    if q and q.strip():
+        text = q.strip()
+        found = [
+            StockReceipt.supplier.icontains(text, autoescape=True),
+            StockReceipt.number.icontains(text, autoescape=True),
+        ]
+        number = _document_number(text)
+        if number is not None:
+            found.append(StockReceipt.id == number)
+        stmt = stmt.where(or_(*found))
+    stmt = stmt.order_by(StockReceipt.id.desc()).offset(offset).limit(limit)
+    return [ReceiptBrief(**_receipt_brief(r, _owner(user))) for r in db.scalars(stmt)]
 
 
 @router.get("/receipts/suppliers", response_model=list[str])
-def receipt_suppliers(db: Session = Depends(get_db)):
+def receipt_suppliers(
+    registered: bool = Query(default=False),
+    db: Session = Depends(get_db),
+):
     """For autocomplete: the suppliers with price lists (their prices fill in the purchase price),
-    then the suppliers of earlier receipts, most recent first."""
+    then the suppliers of earlier receipts, most recent first. ``registered``: the suppliers
+    alone, for the receipt's supplier select («Другой…» is typed)."""
     names = list(db.scalars(select(Supplier.name).order_by(Supplier.is_main.desc(), Supplier.name)))
+    if registered:
+        return names
     seen = {n.casefold() for n in names}
     earlier = db.scalars(
         select(StockReceipt.supplier)
@@ -324,21 +374,28 @@ def create_receipt(
     receipt = StockReceipt(**data.model_dump(), created_by=admin)
     db.add(receipt)
     db.commit()
-    return _receipt_out(_receipt(db, receipt.id))
+    return _receipt_out(_receipt(db, receipt.id), admin)
 
 
 @router.get("/receipts/{receipt_id}", response_model=ReceiptOut)
-def get_receipt(receipt_id: int, db: Session = Depends(get_db)):
-    return _receipt_out(_receipt(db, receipt_id))
+def get_receipt(
+    receipt_id: int, db: Session = Depends(get_db), user: User = Depends(require_staff)
+):
+    return _receipt_out(_receipt(db, receipt_id), user)
 
 
 @router.patch("/receipts/{receipt_id}", response_model=ReceiptOut)
-def update_receipt(receipt_id: int, data: ReceiptIn, db: Session = Depends(get_db)):
+def update_receipt(
+    receipt_id: int,
+    data: ReceiptIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_staff),
+):
     receipt = _draft_receipt(db, receipt_id)
     for field, value in data.model_dump(exclude_unset=True).items():
         setattr(receipt, field, value)
     db.commit()
-    return _receipt_out(_receipt(db, receipt_id))
+    return _receipt_out(_receipt(db, receipt_id), user)
 
 
 @router.delete("/receipts/{receipt_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -348,43 +405,75 @@ def delete_receipt(receipt_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/receipts/{receipt_id}/scan", response_model=ReceiptOut)
-def scan_into_receipt(receipt_id: int, data: ScanIn, db: Session = Depends(get_db)):
+def scan_into_receipt(
+    receipt_id: int,
+    data: ScanIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_staff),
+):
     receipt = _draft_receipt(db, receipt_id)
     line = _add_receipt_line(db, receipt, _scanned(db, data.code), data.quantity)
     db.commit()
-    return _receipt_out(_receipt(db, receipt_id), touched=line.id)
+    return _receipt_out(_receipt(db, receipt_id), user, touched=line.id)
+
+
+def _only_owner_prices(user: User) -> None:
+    # A new line still gets its purchase price from the supplier's list or the last receipt
+    # (_purchase_price); typing one in is the owner's.
+    if not _owner(user):
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "Закупочную цену в приёмке указывает только владелец"
+        )
 
 
 @router.post("/receipts/{receipt_id}/lines", response_model=ReceiptOut)
-def add_receipt_line(receipt_id: int, data: ReceiptLineIn, db: Session = Depends(get_db)):
+def add_receipt_line(
+    receipt_id: int,
+    data: ReceiptLineIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_staff),
+):
+    if data.cost_price is not None:
+        _only_owner_prices(user)
     receipt = _draft_receipt(db, receipt_id)
     variant = _variant(db, data.variant_id)
     line = _add_receipt_line(db, receipt, variant, data.quantity, data.cost_price)
     db.commit()
-    return _receipt_out(_receipt(db, receipt_id), touched=line.id)
+    return _receipt_out(_receipt(db, receipt_id), user, touched=line.id)
 
 
 @router.patch("/receipts/{receipt_id}/lines/{line_id}", response_model=ReceiptOut)
 def update_receipt_line(
-    receipt_id: int, line_id: int, data: ReceiptLineUpdate, db: Session = Depends(get_db)
+    receipt_id: int,
+    line_id: int,
+    data: ReceiptLineUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_staff),
 ):
+    changes = data.model_dump(exclude_unset=True)
+    if "cost_price" in changes:
+        _only_owner_prices(user)
     receipt = _draft_receipt(db, receipt_id)
     line = _receipt_line(receipt, line_id)
-    changes = data.model_dump(exclude_unset=True)
     if changes.get("quantity") is not None:
         line.quantity = changes["quantity"]
     if "cost_price" in changes:
         line.cost_price = changes["cost_price"]
     db.commit()
-    return _receipt_out(_receipt(db, receipt_id), touched=line.id)
+    return _receipt_out(_receipt(db, receipt_id), user, touched=line.id)
 
 
 @router.delete("/receipts/{receipt_id}/lines/{line_id}", response_model=ReceiptOut)
-def delete_receipt_line(receipt_id: int, line_id: int, db: Session = Depends(get_db)):
+def delete_receipt_line(
+    receipt_id: int,
+    line_id: int,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_staff),
+):
     receipt = _draft_receipt(db, receipt_id)
     receipt.items.remove(_receipt_line(receipt, line_id))
     db.commit()
-    return _receipt_out(_receipt(db, receipt_id))
+    return _receipt_out(_receipt(db, receipt_id), user)
 
 
 @router.post("/receipts/{receipt_id}/post", response_model=ReceiptOut)
@@ -402,7 +491,7 @@ def post_receipt_route(
         )
     post_receipt(db, receipt, admin)
     db.commit()
-    return _receipt_out(_receipt(db, receipt_id))
+    return _receipt_out(_receipt(db, receipt_id), admin)
 
 
 # ---------- Stock counts ----------
@@ -425,16 +514,14 @@ def _count(db: Session, count_id: int, *, lock: bool = False) -> StockCount:
         stmt = stmt.with_for_update(of=StockCount)
     count = db.scalar(stmt)
     if count is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Инвентаризация не найдена")
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Пересчёт не найден")
     return count
 
 
 def _draft_count(db: Session, count_id: int) -> StockCount:
     count = _count(db, count_id, lock=True)
     if count.status != DocumentStatus.draft:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT, "Инвентаризация уже проведена, изменить её нельзя"
-        )
+        raise HTTPException(status.HTTP_409_CONFLICT, "Пересчёт уже проведён, изменить его нельзя")
     return count
 
 
@@ -443,9 +530,15 @@ def _reserved(db: Session, c: StockCount) -> dict[int, int]:
 
 
 def _expected(c: StockCount, item: StockCountItem, held: dict[int, int]) -> int | None:
+    """What the line is compared with: at posting, else what the shop expected when the line was
+    counted (a sale after the scan is not a shortage); a line from before the baselines, now."""
     if c.status == DocumentStatus.posted:
         return item.expected
-    return item.variant.stock + held.get(item.variant.id, 0) if item.variant else None
+    if item.variant is None:
+        return None
+    if item.baseline is not None:
+        return item.baseline
+    return item.variant.stock + held.get(item.variant.id, 0)
 
 
 def _count_brief(db: Session, c: StockCount, held: dict[int, int] | None = None) -> dict:
@@ -484,12 +577,19 @@ def _count_out(db: Session, c: StockCount, touched: int | None = None) -> CountO
     )
 
 
-def _add_count_line(count: StockCount, variant: ProductVariant, quantity: int) -> StockCountItem:
+def _add_count_line(
+    db: Session, count: StockCount, variant: ProductVariant, quantity: int
+) -> StockCountItem:
     line = next((i for i in count.items if i.variant_id == variant.id), None)
     if line is None:
         line = StockCountItem(variant=variant, label=variant.label, counted=0)
         count.items.append(line)
     line.counted += quantity
+    # A scan (or an added quantity) counts the shelf now: the line's total is what is there at
+    # this moment, so the posting applies the difference from what the shop expects now. A sale
+    # between two scans of the same volume is thus not a shortage (the second scan's baseline
+    # already holds it). A typed correction (update_count_line) and «Добавить их с 0» keep it.
+    line.baseline = count_baseline(db, variant)
     return line
 
 
@@ -503,15 +603,25 @@ def _count_line(count: StockCount, line_id: int) -> StockCountItem:
 @router.get("/counts", response_model=list[CountBrief])
 def list_counts(
     status_: DocumentStatus | None = Query(default=None, alias="status"),
+    q: str | None = Query(default=None, max_length=100),
     limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
 ):
+    """Newest first. ``q``: the note or the count's number; paging as ``GET /receipts``."""
     stmt = select(StockCount).options(
         selectinload(StockCount.items).joinedload(StockCountItem.variant)
     )
     if status_ is not None:
         stmt = stmt.where(StockCount.status == status_)
-    stmt = stmt.order_by(StockCount.id.desc()).limit(limit)
+    if q and q.strip():
+        text = q.strip()
+        found = [StockCount.note.icontains(text, autoescape=True)]
+        number = _document_number(text)
+        if number is not None:
+            found.append(StockCount.id == number)
+        stmt = stmt.where(or_(*found))
+    stmt = stmt.order_by(StockCount.id.desc()).offset(offset).limit(limit)
     return [CountBrief(**_count_brief(db, c)) for c in db.scalars(stmt)]
 
 
@@ -548,7 +658,7 @@ def delete_count(count_id: int, db: Session = Depends(get_db)):
 @router.post("/counts/{count_id}/scan", response_model=CountOut)
 def scan_into_count(count_id: int, data: ScanIn, db: Session = Depends(get_db)):
     count = _draft_count(db, count_id)
-    line = _add_count_line(count, _scanned(db, data.code), data.quantity)
+    line = _add_count_line(db, count, _scanned(db, data.code), data.quantity)
     db.commit()
     return _count_out(db, _count(db, count_id), touched=line.id)
 
@@ -556,7 +666,7 @@ def scan_into_count(count_id: int, data: ScanIn, db: Session = Depends(get_db)):
 @router.post("/counts/{count_id}/lines", response_model=CountOut)
 def add_count_line(count_id: int, data: CountLineIn, db: Session = Depends(get_db)):
     count = _draft_count(db, count_id)
-    line = _add_count_line(count, _variant(db, data.variant_id), data.quantity)
+    line = _add_count_line(db, count, _variant(db, data.variant_id), data.quantity)
     db.commit()
     return _count_out(db, _count(db, count_id), touched=line.id)
 
@@ -567,6 +677,8 @@ def update_count_line(
 ):
     count = _draft_count(db, count_id)
     line = _count_line(count, line_id)
+    # A typed number fixes what was counted then (a miscount), not a new count of the shelf: the
+    # baseline stays the scan's, so a sale since the scan is still applied once at posting.
     line.counted = data.counted
     db.commit()
     return _count_out(db, _count(db, count_id), touched=line.id)
@@ -580,13 +692,89 @@ def delete_count_line(count_id: int, line_id: int, db: Session = Depends(get_db)
     return _count_out(db, _count(db, count_id))
 
 
+def _missing_line(v: ProductVariant, expected: int) -> MissingLineOut:
+    return MissingLineOut(
+        variant_id=v.id,
+        product_id=v.product_id,
+        label=v.label,
+        sku=v.sku,
+        expected=expected,
+    )
+
+
+@router.get("/counts/{count_id}/missing", response_model=list[MissingLineOut])
+def count_missing(
+    count_id: int,
+    brand_id: int | None = Query(default=None),
+    category_id: int | None = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    """«Что не отсканировано»: the brand's or section's active volumes that should be on the
+    shelf (stock plus units in orders not shipped yet above 0) and have no line in the count."""
+    if brand_id is None and category_id is None:
+        raise HTTPException(422, "Выберите бренд или раздел")
+    count = _count(db, count_id)
+    return [
+        _missing_line(v, expected)
+        for v, expected in missing_from_count(db, count, brand_id, category_id)
+    ]
+
+
+@router.get("/counts/{count_id}/missing/scopes", response_model=MissingScopesOut)
+def count_missing_scopes(count_id: int, db: Session = Depends(get_db)):
+    """The brands and sections that have volumes not scanned yet, with how many."""
+    count = _count(db, count_id)
+    brands, sections = missing_scopes(db, count)
+    return MissingScopesOut(
+        brands=[MissingScope(id=b.id, name=b.name, missing=n) for b, n in brands],
+        categories=[
+            MissingScope(id=c.id, name=c.name, parent_id=c.parent_id, missing=n)
+            for c, n in sections
+        ],
+    )
+
+
+@router.post("/counts/{count_id}/zero-lines", response_model=CountOut)
+def add_zero_lines(count_id: int, data: ZeroLinesIn, db: Session = Depends(get_db)):
+    """«Добавить их с 0»: the listed volumes as counted 0 (not found on the shelf). A volume the
+    count already has keeps its line untouched (its count and baseline: a list on screen may be
+    older than the scan)."""
+    count = _draft_count(db, count_id)
+    ids = list(dict.fromkeys(data.variant_ids))
+    variants = {
+        v.id: v
+        for v in db.scalars(
+            select(ProductVariant).where(ProductVariant.id.in_(ids)).options(VARIANT_LABEL)
+        )
+    }
+    if len(variants) != len(ids):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Объём не найден")
+    # Checked again here: the list on screen may be old. A volume below zero (stock plus units
+    # in open orders) is owed to customers, and a 0 line would erase that at posting.
+    held = reserved(db, ids)
+    had = {i.variant_id for i in count.items}
+    added = skipped = 0
+    for variant_id in ids:
+        if variant_id in had:
+            continue
+        if variants[variant_id].stock + held.get(variant_id, 0) < 0:
+            skipped += 1
+            continue
+        added += 1
+        _add_count_line(db, count, variants[variant_id], 0)
+    db.commit()
+    out = _count_out(db, _count(db, count_id))
+    out.zero_added, out.zero_skipped = added, skipped
+    return out
+
+
 @router.post("/counts/{count_id}/post", response_model=CountOut)
 def post_count_route(
     count_id: int, db: Session = Depends(get_db), admin: User = Depends(require_staff)
 ):
     count = _draft_count(db, count_id)
     if not count.items:
-        raise HTTPException(422, "В инвентаризации нет товаров")
+        raise HTTPException(422, "В пересчёте нет товаров")
     gone = next((i for i in count.items if i.variant_id is None), None)
     if gone is not None:
         raise HTTPException(

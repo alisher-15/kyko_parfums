@@ -45,7 +45,14 @@ test.describe("Оптовые цены и тизер крупного опта",
       await adminPage.goto("/admin/users?wholesale_requested=true");
       const row = adminPage.locator("tr", { hasText: buyer.email });
       await expect(row.getByText("Заявка: крупный опт")).toBeVisible();
+      // Another price level is asked about first.
+      let asked = "";
+      adminPage.once("dialog", (d) => {
+        asked = d.message();
+        void d.accept();
+      });
       await row.locator("select").selectOption("bulk_wholesale");
+      await expect.poll(() => asked).toContain("будет видеть цены «Крупный опт»");
       await expect
         .poll(async () => (await api("GET", `/admin/users/${buyer.id}`, admin)).role)
         .toBe("bulk_wholesale");

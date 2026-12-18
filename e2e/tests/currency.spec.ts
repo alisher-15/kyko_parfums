@@ -88,6 +88,14 @@ test("доллар: курс в админке, переключатель ₸ /
       await expect(shopper.getByText(/курс 1 \$ = 500 ₸/)).toBeVisible();
     });
 
+    await test.step("плитки «Подарок по бюджету» на главной тоже в долларах", async () => {
+      await shopper.goto("/");
+      const budget = shopper.getByRole("navigation", { name: "Подарок по бюджету" });
+      // 60 000 ₸ at 500 ₸ per dollar; the product at 50 000 ₸ is under it, so the tile shows.
+      await expect(budget.getByText("$120", { exact: true })).toBeVisible();
+      await expect(budget.getByText(/60\s000\s₸/)).toHaveCount(0);
+    });
+
     await test.step("заказы остаются в тенге, переключатель возвращает цены", async () => {
       const buyer = await newCustomer("dollar");
       const order = await placeOrder(buyer.token, [{ variant_id: v50.id, quantity: 1 }]);

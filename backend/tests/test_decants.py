@@ -412,3 +412,33 @@ def test_a_decant_only_perfume_is_priced_alike_on_every_price_path(client, auth,
     assert client.get(f"/api/products/{pid}").json()["min_price"] is None
     rng = client.get("/api/filters").json()
     assert (rng["price_min"], rng["price_max"]) == (90000, 90000)
+
+
+def test_patch_switches_decants_alone(client, auth):
+    """The app's «Показывать распивы» saves only itself: it never resends thresholds or the
+    till's discount read before another save."""
+    h = auth(UserRole.admin)
+    body = client.get("/api/admin/settings/pricing", headers=h).json()
+    body.pop("updated_at")
+    saved = {**body, "max_store_discount_percent": 15, "show_decants": True}
+    assert client.put("/api/admin/settings/pricing", json=saved, headers=h).status_code == 200
+
+    r = client.patch("/api/admin/settings/pricing", json={"show_decants": False}, headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["show_decants"] is False
+    assert r.json()["max_store_discount_percent"] == 15
+    assert client.get("/api/admin/settings/pricing", headers=h).json()["show_decants"] is False
+
+    # Nothing else is taken, and the switch must be given.
+    assert client.patch("/api/admin/settings/pricing", json={}, headers=h).status_code == 422
+    r = client.patch(
+        "/api/admin/settings/pricing",
+        json={"show_decants": True, "max_store_discount_percent": 50},
+        headers=h,
+    )
+    assert r.status_code == 200 and r.json()["max_store_discount_percent"] == 15
+    for role in (UserRole.cashier, UserRole.warehouse, UserRole.retail):
+        r = client.patch(
+            "/api/admin/settings/pricing", json={"show_decants": False}, headers=auth(role)
+        )
+        assert r.status_code in (401, 403)

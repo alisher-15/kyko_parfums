@@ -1,7 +1,8 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
+from enum import StrEnum
 
-from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, EmailStr, Field, field_validator, model_validator
 
 from app.models import (
     CategoryKind,
@@ -13,9 +14,10 @@ from app.models import (
     PriceTier,
     PricingMode,
     StockReason,
+    TakenVia,
     UserRole,
 )
-from app.schemas.auth import Password, UserOut
+from app.schemas.auth import NewPassword, OptionalNewPassword, UserOut
 from app.schemas.common import Money, MoneyIn, ORMModel
 from app.schemas.orders import OrderItemOut, OrderOut
 
@@ -175,6 +177,9 @@ class ProductIn(BaseModel):
     is_new: bool = False
     variants: list[VariantIn] = Field(default_factory=list)
 
+    # One spelling per group: «Цветочные » is «Цветочные», a blank one is none.
+    _trim = field_validator("category", "longevity", mode="before")(_blank_to_none)
+
 
 class ProductUpdate(BaseModel):
     brand_id: int | None = None
@@ -193,6 +198,8 @@ class ProductUpdate(BaseModel):
     image_url: str | None = Field(default=None, max_length=1024)
     is_active: bool | None = None
     is_new: bool | None = None
+
+    _trim = field_validator("category", "longevity", mode="before")(_blank_to_none)
 
 
 class AdminBrandBrief(ORMModel):
@@ -225,6 +232,104 @@ class AdminProductOut(ORMModel):
     created_at: datetime
     updated_at: datetime
     variants: list[AdminVariantOut]
+    # Why customers can't buy it («скрыт», «нет цены», «цена 0», «все объёмы скрыты», «распивы
+    # выключены»: services/decants.not_sold_reason); null: it is on sale.
+    not_sold_reason: str | None = None
+
+
+class DecantPricesIn(BaseModel):
+    """The prices of a product's decants: one of «₸ за мл», a multiplier of the bottle's price
+    per ml, or the prices by size (ml → retail price)."""
+
+    per_ml: MoneyIn | None = Field(default=None, gt=0)
+    multiplier: Decimal | None = Field(default=None, gt=0, le=20)
+    prices: dict[int, MoneyIn] | None = None
+    # Also tick them «На сайте».
+    show: bool = False
+
+    @model_validator(mode="after")
+    def one_way(self):
+        given = [x for x in (self.per_ml, self.multiplier, self.prices) if x is not None]
+        if len(given) != 1:
+            raise ValueError("Укажите цену за мл, множитель или цены распивов")
+        if self.prices is not None and not self.prices:
+            raise ValueError("Укажите цены распивов")
+        return self
+
+
+class DecantPricesOut(BaseModel):
+    product: AdminProductOut
+    # Decants whose price or tick changed.
+    changed: int
+    # The shop's «Показывать распивы»: off, customers see no decant whatever their prices.
+    show_decants: bool
+
+
+class DecantBulkIn(BaseModel):
+    multiplier: Decimal = Field(default=Decimal("1.5"), gt=0, le=20)
+    brand_id: int | None = None
+    category_id: int | None = None
+    # Only products none of whose decants has a price yet.
+    only_empty: bool = False
+    # The rows chosen in the preview; given, the filters above are not used.
+    product_ids: list[int] | None = Field(default=None, max_length=2000)
+    # Also tick the priced decants «На сайте».
+    show: bool = True
+    dry_run: bool = True
+
+
+class DecantBulkPrice(BaseModel):
+    variant_id: int
+    volume_ml: int
+    current: Money
+    price: Money | None
+    is_active: bool
+
+
+class DecantBulkRow(BaseModel):
+    product_id: int
+    brand: str
+    name: str
+    bottle_ml: int | None = None
+    bottle_price: Money | None = None
+    per_ml: Money | None = None
+    decants: list[DecantBulkPrice]
+    # Why this product gets no prices: «нет флакона с ценой», «нет распивов», …
+    problem: str | None = None
+
+
+class DecantBulkOut(BaseModel):
+    dry_run: bool
+    rows: list[DecantBulkRow]
+    # Products that would get (or got) prices; decants that changed when applied.
+    ready: int
+    changed: int = 0
+    show_decants: bool
+
+
+class ProductsBulkAction(StrEnum):
+    show = "show"
+    hide = "hide"
+    category = "category"
+    gender = "gender"
+    is_new = "is_new"
+
+
+class ProductsBulkIn(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=500)
+    action: ProductsBulkAction
+    # category: the section's id; gender: a Gender or null; is_new: true / false.
+    value: int | str | bool | None = None
+
+
+class ProductsBulkOut(BaseModel):
+    updated: int
+    # Of the products just shown, those customers still can't buy (no price, hidden volumes…).
+    not_sold: int = 0
+
+
+class BrandMergeIn(BaseModel):
+    into_id: int
 
 
 # ---------- Users ----------
@@ -237,7 +342,7 @@ class AdminUserOut(UserOut):
 
 class AdminUserCreate(BaseModel):
     email: EmailStr
-    password: str = Password
+    password: NewPassword
     role: UserRole = UserRole.retail
     full_name: str | None = Field(default=None, max_length=255)
     phone: str | None = Field(default=None, max_length=64)
@@ -256,7 +361,7 @@ class AdminUserUpdate(BaseModel):
     phone: str | None = Field(default=None, max_length=64)
     company_name: str | None = Field(default=None, max_length=255)
     wholesale_requested: bool | None = None
-    password: str | None = Field(default=None, min_length=8, max_length=128)
+    password: OptionalNewPassword = None
 
 
 # ---------- Orders ----------
@@ -276,6 +381,14 @@ class AdminOrderOut(OrderOut):
     user_email: str | None
     created_by_email: str | None
     admin_note: str | None
+    # An order the staff entered for a customer: where it was taken (None: placed by them).
+    taken_via: TakenVia | None = None
+    # The payment of an order not sold at the till, as marked (method in payment_method).
+    paid_at: datetime | None = None
+    paid_amount: Money | None = None
+    paid_by_email: str | None = None
+    # The number of the cash register's fiscal check, as typed.
+    fiscal_receipt: str | None = None
     # Current stock of the order's volumes: below zero, backordered units have not arrived yet.
     variant_stock: dict[int, int] = {}
 
@@ -295,21 +408,71 @@ class AdminOrderBrief(ORMModel):
     # Some units were not in stock at checkout.
     has_backorder: bool = False
     created_at: datetime
+    # The buyer's account (None: a guest or a walk-in customer).
+    user_id: int | None = None
+    taken_via: TakenVia | None = None
+    # When the payment of an order not sold at the till was marked (None: not marked).
+    paid_at: datetime | None = None
+
+
+class OrderCountsOut(BaseModel):
+    # Orders per status with the list's other filters (the status buttons' numbers).
+    total: int
+    by_status: dict[str, int]
 
 
 class OrderStatusUpdate(BaseModel):
     status: OrderStatus | None = None
     admin_note: str | None = Field(default=None, max_length=5000)
+    # The buyer's contacts and the delivery address, fixed by the manager (left out = no change).
+    contact_name: str | None = Field(default=None, max_length=255)
+    contact_phone: str | None = Field(default=None, max_length=64)
+    delivery_city: str | None = Field(default=None, max_length=128)
+    delivery_address: str | None = Field(default=None, max_length=2000)
+    # The fiscal check's number, typed after the cash register printed it (owner and cashier).
+    # Unlike the contacts, a blank (or null) number sent is a clear; left out = no change.
+    fiscal_receipt: str | None = Field(default=None, max_length=64)
+
+    _blank = field_validator(
+        "contact_name",
+        "contact_phone",
+        "delivery_city",
+        "delivery_address",
+        "fiscal_receipt",
+        mode="before",
+    )(_blank_to_none)
 
 
 class OrderItemQty(BaseModel):
     order_item_id: int
-    quantity: int = Field(ge=0)
+    # As many as a new line may hold (OrderItemAdd); older apps only lower.
+    quantity: int = Field(ge=0, le=10_000)
+
+
+class OrderItemAdd(BaseModel):
+    variant_id: int
+    quantity: int = Field(ge=1, le=10_000)
 
 
 class OrderItemsEditIn(BaseModel):
-    items: list[OrderItemQty] = Field(min_length=1, max_length=200)
+    # New quantities of the order's lines (0 removes a line). Older apps only lower them.
+    items: list[OrderItemQty] = Field(default_factory=list, max_length=200)
+    # Volumes added to the order, priced as its buyer would be priced now.
+    add: list[OrderItemAdd] = Field(default_factory=list, max_length=200)
     reason: str | None = Field(default=None, max_length=500)
+    # Work the edit out and answer the order as it would be, without saving anything: the edit
+    # panel's preview of new prices, backorders and the total.
+    dry_run: bool = False
+
+    @model_validator(mode="after")
+    def check(self):
+        if not self.items and not self.add:
+            raise ValueError("Нечего менять")
+        if len({i.order_item_id for i in self.items}) != len(self.items):
+            raise ValueError("Позиция указана несколько раз")
+        if len({a.variant_id for a in self.add}) != len(self.add):
+            raise ValueError("Один и тот же товар добавлен несколько раз")
+        return self
 
     _blank = field_validator("reason", mode="before")(_blank_to_none)
 
@@ -322,8 +485,13 @@ class ReturnItemIn(BaseModel):
 
 class ReturnIn(BaseModel):
     items: list[ReturnItemIn] = Field(min_length=1, max_length=200)
-    refund_method: PaymentMethod | None = None
+    # How the money was given back: the drawer's «Итоги смены» count it by this (every client
+    # has always sent it).
+    refund_method: PaymentMethod
     reason: str | None = Field(default=None, max_length=1000)
+    # Made by the site or app for one «Оформить возврат»: a retry with it returns the order with
+    # the return already recorded. Optional: older apps send none.
+    request_key: str | None = Field(default=None, min_length=8, max_length=64)
 
     _blank = field_validator("reason", mode="before")(_blank_to_none)
 
@@ -336,7 +504,109 @@ class ReturnIn(BaseModel):
         return v
 
 
+class OrderPaymentIn(BaseModel):
+    """«Отметить оплату» of an order not sold at the till."""
+
+    method: PaymentMethod
+    # When the money came (a transfer seen later); none = now. Not in the future, at most
+    # services/orders.PAYMENT_DAYS_BACK days ago.
+    paid_at: AwareDatetime | None = None
+    fiscal_receipt: str | None = Field(default=None, max_length=64)
+
+    _blank = field_validator("fiscal_receipt", mode="before")(_blank_to_none)
+
+
+class NewOrderItemIn(BaseModel):
+    variant_id: int
+    quantity: int = Field(ge=1, le=10_000)
+
+
+def _unique_lines(v: list[NewOrderItemIn]) -> list[NewOrderItemIn]:
+    ids = [i.variant_id for i in v]
+    if len(ids) != len(set(ids)):
+        raise ValueError("Один и тот же вариант товара указан несколько раз")
+    return v
+
+
+class NewOrderQuoteIn(BaseModel):
+    """The prices of an order the staff are entering, for the chosen customer (none = retail)."""
+
+    customer_id: int | None = None
+    items: list[NewOrderItemIn] = Field(default_factory=list, max_length=200)
+
+    _unique = field_validator("items")(_unique_lines)
+
+
+class NewOrderIn(BaseModel):
+    """«Новый заказ»: an order a customer made in WhatsApp, Instagram or by phone, entered by the
+    owner or a cashier. Priced and stocked like a checkout by the customer (their role; none =
+    retail), status «Новый»."""
+
+    customer_id: int | None = None
+    # A guest's name and phone (required without a customer; with one, they replace the
+    # account's for this order).
+    contact_name: str | None = Field(default=None, max_length=255)
+    contact_phone: str | None = Field(default=None, max_length=64)
+    delivery_city: str | None = Field(default=None, max_length=128)
+    delivery_address: str | None = Field(default=None, max_length=2000)
+    items: list[NewOrderItemIn] = Field(min_length=1, max_length=200)
+    taken_via: TakenVia
+    # The manager's note (admin_note: the customer doesn't see it).
+    admin_note: str | None = Field(default=None, max_length=5000)
+    # The total the form showed: an order that came to another total is refused (409).
+    expected_total: Decimal | None = None
+    # Made by the form for this order: a retry with it returns the order already placed.
+    request_key: str | None = Field(default=None, min_length=8, max_length=64)
+
+    _blank = field_validator(
+        "contact_name",
+        "contact_phone",
+        "delivery_city",
+        "delivery_address",
+        "admin_note",
+        mode="before",
+    )(_blank_to_none)
+    _unique = field_validator("items")(_unique_lines)
+
+
 # ---------- Store sales ----------
+
+
+class PaymentSummary(BaseModel):
+    # None: sales or refunds recorded without a payment method.
+    method: PaymentMethod | None
+    sales: int = 0
+    sales_total: Money = 0
+    refunds: int = 0
+    refunds_total: Money = 0
+    net_total: Money = 0
+
+
+class ShiftSummary(BaseModel):
+    sales: int
+    sales_total: Money
+    refunds: int
+    refunds_total: Money
+    net_total: Money
+    by_payment: list[PaymentSummary]
+    # Of the refunds: money given back for orders placed on the site or in the app (a parcel
+    # brought back to the shop), counted in the totals above as well.
+    online_refunds: int = 0
+    online_refunds_total: Money = 0
+    # Of the sales: payments of orders not sold at the till (a site order or one taken in
+    # WhatsApp, paid in the shop or by transfer), on the day they were marked as paid.
+    online_payments: int = 0
+    online_payments_total: Money = 0
+
+
+class StoreSummaryOut(BaseModel):
+    """«Итоги смены»: a day's store sales and refunds (shop time zone)."""
+
+    date: date
+    # Sales the user rang up and refunds they gave.
+    mine: ShiftSummary
+    # Everyone's: the owner only (None for a cashier).
+    everyone: ShiftSummary | None = None
 
 
 class StoreSaleItemIn(BaseModel):
@@ -354,15 +624,17 @@ class StoreSaleIn(BaseModel):
     customer_phone: str | None = Field(default=None, max_length=64)
     payment_method: PaymentMethod = PaymentMethod.cash
     comment: str | None = Field(default=None, max_length=2000)
+    # The number of the fiscal check the cash register printed for this sale (a note).
+    fiscal_receipt: str | None = Field(default=None, max_length=64)
     # The total the till showed on its button: a sale whose total came out different is refused
     # (409) instead of being recorded at a sum the customer didn't pay.
     expected_total: Decimal | None = None
     # Made by the till for this sale: a retry with it returns the sale already recorded.
     request_key: str | None = Field(default=None, min_length=8, max_length=64)
 
-    _blank = field_validator("customer_name", "customer_phone", "comment", mode="before")(
-        _blank_to_none
-    )
+    _blank = field_validator(
+        "customer_name", "customer_phone", "comment", "fiscal_receipt", mode="before"
+    )(_blank_to_none)
 
     @field_validator("items")
     @classmethod
@@ -492,6 +764,13 @@ class PricingSettingsIO(ORMModel):
         return self
 
 
+class PricingSettingsPatch(BaseModel):
+    """PATCH /admin/settings/pricing: one switch, the rest of the settings as they are (the app's
+    «Показывать распивы» saves on its own, so it must not resend thresholds it read earlier)."""
+
+    show_decants: bool
+
+
 class PricingSettingsOut(BaseModel):
     mode: PricingMode
     wholesale_min_order_amount: Money
@@ -526,6 +805,11 @@ class ImportReport(BaseModel):
     tester_rows: int = 0
     # Barcodes added to variants (a barcode alone doesn't count as an updated variant).
     barcodes_added: int = 0
+    # The file has a stock column («Остаток»), how many volumes' stock it would change (new ones
+    # with stock included; a minus is never changed), and whether this run writes it.
+    stock_column: bool = False
+    stock_changes: int = 0
+    stock_written: bool = False
     errors: list[ImportRowError]
     unmapped_columns: list[str]
 
@@ -547,6 +831,8 @@ class StatsOut(BaseModel):
     refunds_total: Money
     revenue_by_channel: dict[str, Money]
     store_sales_today: int
+    # Today's store sales less every refund given today for store sales (as before; installed
+    # apps show it as «Продажи в магазине сегодня»).
     store_revenue_today: Money
     # Volumes with stock below zero: customers ordered them, the shop must get them.
     variants_backordered: int
@@ -568,3 +854,29 @@ class StatsOut(BaseModel):
     # with none; each tile of the overview opens the products list filtered the same way.
     variants_few: int = 0
     variants_out: int = 0
+    # Products switched on for the site that customers can't buy (the `not_sold` filter).
+    products_not_sold: int = 0
+    # The money figures' period: days back from today, shop time zone (None = all time).
+    period_days: int | None = None
+    # Delivered orders in the period (store sales included).
+    delivered_orders: int = 0
+    # Today's store sales less returns of those very sales (today's selling), and the money given
+    # back today for store sales of earlier days: the two add up to store_revenue_today.
+    store_sales_net_today: Money = 0
+    store_refunds_today_older: Money = 0
+    # Drafts not posted yet: «Нужно сделать».
+    receipts_draft: int = 0
+    counts_draft: int = 0
+
+
+class FieldValue(BaseModel):
+    name: str
+    count: int
+
+
+class FieldValuesOut(BaseModel):
+    """What the product form suggests: values the catalog already has, the commonest first."""
+
+    # Olfactory groups (Product.category).
+    groups: list[FieldValue]
+    longevity: list[FieldValue]

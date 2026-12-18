@@ -94,8 +94,8 @@ def test_status_change_notifies_the_customers_phones(client, db, catalog, auth, 
     assert len(sent) == 1
     assert {m["to"] for m in sent[0]} == {TOKEN, OTHER}
     message = sent[0][0]
-    assert message["title"] == f"Заказ №{order['id']} принят в работу"
-    assert message["body"] == "Мы собираем ваш заказ."
+    assert message["title"] == "Kyko"
+    assert message["body"] == f"Заказ №{order['id']} принят в работу. Мы его собираем."
     assert message["data"] == {"order_id": order["id"]}
     assert message["channelId"] == "orders"
 
@@ -104,7 +104,12 @@ def test_status_change_notifies_the_customers_phones(client, db, catalog, auth, 
     assert len(sent) == 1
 
     _patch(client, order, admin, {"status": "shipped"})
-    assert sent[-1][0]["title"] == f"Заказ №{order['id']} отправлен"
+    assert sent[-1][0]["title"] == "Kyko"
+    assert sent[-1][0]["body"] == f"Заказ №{order['id']} отправлен. Он уже в доставке."
+
+    _patch(client, order, admin, {"status": "delivered"})
+    assert sent[-1][0]["body"] == f"Заказ №{order['id']} доставлен. Спасибо за покупку!"
+    assert sent[-1][0]["data"] == {"order_id": order["id"]}
 
 
 def test_no_push_without_phones_or_for_other_customers(client, db, catalog, auth, sent):
@@ -181,14 +186,16 @@ def test_a_new_online_order_reaches_the_staffs_phones(client, db, catalog, sent)
     assert len(sent) == 1
     (message,) = sent[0]
     assert message["to"] == STAFF_PHONE
-    assert message["title"] == f"Новый заказ №{order['id']}"
-    assert message["body"] == "100 ₸ · Алматы · Анна"
+    assert message["title"] == "Kyko"
+    assert message["body"] == f"Новый заказ №{order['id']}: 100 ₸ · Алматы · Анна"
     assert message["data"] == {"admin_order_id": order["id"]}
 
     # A guest's order too, and it says so.
     item = {"variant_id": catalog["coco50"].id, "quantity": 1}
     guest = client.post("/api/orders", json={**CHECKOUT, "items": [item]}).json()
-    assert sent[-1][0]["body"] == "100 ₸ · Алматы · Анна, без регистрации"
+    assert sent[-1][0]["body"] == (
+        f"Новый заказ №{guest['id']}: 100 ₸ · Алматы · Анна, без регистрации"
+    )
     assert sent[-1][0]["data"] == {"admin_order_id": guest["id"]}
 
     # The owner ordering for themselves is not told about it.

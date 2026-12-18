@@ -27,16 +27,14 @@ from app.models import (
     Category,
     CategoryKind,
     Gender,
-    OrderItem,
     Product,
     ProductVariant,
-    StockCountItem,
-    StockReceiptItem,
     Supplier,
     User,
     volume_label,
 )
-from app.services import barcodes, categories, decants, markups, price_history
+from app.schemas.admin import check_price_order
+from app.services import barcodes, categories, decants, markups, price_history, stock
 from app.services.importer import normalize_type
 from app.services.search import product_name_match
 from app.services.suppliers import link_line
@@ -132,6 +130,8 @@ class SimilarProduct:
     product_id: int
     label: str
     volumes: list[str] = field(default_factory=list)
+    # (variant id, volume label) in the order of `volumes`: «Привязать к нему» picks one.
+    variants: list[tuple[int, str]] = field(default_factory=list)
 
 
 @dataclass
@@ -157,12 +157,16 @@ def _similar(product: Product) -> SimilarProduct:
         ),
         key=lambda v: (v.is_decant, v.volume_ml or 0),
     )
+    labels = [
+        volume_label(v.volume_ml, v.is_tester, v.option, v.is_decant) or "вариант" for v in variants
+    ]
     return SimilarProduct(
         product_id=product.id,
         label=f"{product.brand.name} {product.name}" + (f" {product.type}" if product.type else ""),
-        volumes=[
-            volume_label(v.volume_ml, v.is_tester, v.option, v.is_decant) or "вариант"
-            for v in variants
+        volumes=labels,
+        # Decants are poured, never bought: a price list line is not linked to one.
+        variants=[
+            (v.id, label) for v, label in zip(variants, labels, strict=True) if not v.is_decant
         ],
     )
 
@@ -240,6 +244,9 @@ class NewCard:
     tester: bool = False
     barcode: str | None = None
     retail_price: Decimal | None = None
+    # Only with a retail price (a card without one is hidden and priced later).
+    wholesale_price: Decimal | None = None
+    bulk_price: Decimal | None = None
     # A suggested card's facts (services/card_suggestions.py): the photo already in the shop's
     # storage, the notes, the olfactory group and the description in the shop's words.
     image_url: str | None = None
@@ -293,6 +300,14 @@ def create(
         raise HTTPException(422, "Укажите бренд и название")
     ptype = normalize_type(card.type) if card.type else None
     price = card.retail_price if card.retail_price and card.retail_price > 0 else Decimal(0)
+    wholesale = card.wholesale_price if card.wholesale_price and card.wholesale_price > 0 else None
+    bulk = card.bulk_price if card.bulk_price and card.bulk_price > 0 else None
+    if price == 0 and (wholesale is not None or bulk is not None):
+        raise HTTPException(422, "Оптовые цены указываются вместе с розничной")
+    try:
+        check_price_order(price if price > 0 else None, wholesale, bulk)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from e
     category = (
         db.get(Category, card.category_id)
         if card.category_id is not None
@@ -314,7 +329,13 @@ def create(
                 "привяжите строку к нему",
             )
 
-    brand = db.scalar(select(Brand).where(func.lower(Brand.name) == _fold(brand_name)))
+    # Held until the commit, so a merge of this brand waits for the card (or has already moved
+    # its products: then the brand is made again, never a foreign-key error).
+    brand = db.scalar(
+        select(Brand)
+        .where(func.lower(Brand.name) == _fold(brand_name))
+        .with_for_update(key_share=True)
+    )
     brand_created = brand is None
     if brand is None:
         brand = Brand(name=brand_name)
@@ -362,6 +383,8 @@ def create(
         option=card.option,
         is_tester=card.tester,
         retail_price=price,
+        wholesale_price=wholesale,
+        bulk_price=bulk,
         # Hidden until it has a price: the owner prices it and ticks «На сайте».
         is_active=price > 0,
         stock=0,
@@ -396,25 +419,19 @@ def undo(
 ) -> None:
     """Take back a card made from a line: the volume (its links and supplier prices go with it),
     the product when it was made with it and has no other volume, the brand when it was made with
-    it and has no other product. Refused once an order, a receipt or a count uses the volume."""
-    variant = db.get(ProductVariant, variant_id, with_for_update=True)
+    it and has no other product. Refused once the volume has stock or history
+    (`stock.variant_history`)."""
+    variant = db.get(ProductVariant, variant_id, with_for_update=True, populate_existing=True)
     if variant is None:
         raise HTTPException(404, "Вариант не найден")
-    used = (
-        variant.stock != 0
-        or db.scalar(select(OrderItem.id).where(OrderItem.variant_id == variant.id).limit(1))
-        or db.scalar(
-            select(StockReceiptItem.id).where(StockReceiptItem.variant_id == variant.id).limit(1)
-        )
-        or db.scalar(
-            select(StockCountItem.id).where(StockCountItem.variant_id == variant.id).limit(1)
-        )
-    )
-    if used:
+    # The same rule as the admin's delete of a volume (stock, stock movements, order, receipt
+    # and count lines): undoing must not erase what deleting would refuse to.
+    if stock.variant_history(db, [variant])[variant.id]:
         raise HTTPException(
             status.HTTP_409_CONFLICT,
-            "Товар уже в заказе, приёмке или пересчёте, или у него есть остаток: "
-            "отменить нельзя, удалите его в карточке товара",
+            "У товара уже есть остаток, движения склада, заказ, приёмка или пересчёт: "
+            "отменить нельзя. Чтобы скрыть его, отключите «Показывать на сайте» в карточке "
+            "товара",
         )
     product = db.get(Product, variant.product_id)
     db.delete(variant)

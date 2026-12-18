@@ -2,17 +2,29 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import {
+  startTransition,
+  useEffect,
+  useMemo,
+  useOptimistic,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { FilterIcon } from "@/components/icons";
 import { ProductCard } from "@/components/ProductCard";
 import { Empty, ErrorBox, Pagination, Spinner } from "@/components/ui";
 import { trackSearch } from "@/lib/analytics";
 import { childrenOf, pathOf, useCategories } from "@/lib/categories";
 import { CURRENCY, GENDER_LABELS, dayMonth, money, percentOff, plural } from "@/lib/format";
+import { catalogHeading, type CatalogNames } from "@/lib/catalog-heading";
 import type { Filters, ProductPage, PromotionPublic } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 
 const PAGE_SIZE = 24;
+// «Группа ароматов» shows the commonest groups, the rest behind «Ещё».
+const GROUPS_SHOWN = 8;
 
 const SORTS = [
   { value: "default", label: "По умолчанию" },
@@ -23,8 +35,14 @@ const SORTS = [
   { value: "popular", label: "Популярные" },
 ];
 
-export function CatalogView() {
-  const params = useSearchParams();
+/** `names`: the list's name the server read (a section's, a brand's, a promotion's), for the
+ *  heading until the browser has its own lists. */
+export function CatalogView({ names = {} }: { names?: CatalogNames }) {
+  const committed = useSearchParams().toString();
+  // A ticked filter shows at once (and its products start loading); the URL catches up when the
+  // navigation completes, so a box doesn't untick itself in between.
+  const [search, setOptimisticSearch] = useOptimistic(committed);
+  const params = useMemo(() => new URLSearchParams(search), [search]);
   const router = useRouter();
   const pathname = usePathname();
   const [showFilters, setShowFilters] = useState(false);
@@ -35,6 +53,8 @@ export function CatalogView() {
       brand_id: params.getAll("brand_id"),
       gender: params.getAll("gender"),
       type: params.getAll("type"),
+      // The olfactory group («Группа ароматов»), Product.category.
+      category: params.getAll("category"),
       min_price: params.get("min_price") ?? undefined,
       max_price: params.get("max_price") ?? undefined,
       is_new: params.get("is_new") === "true" || undefined,
@@ -72,23 +92,29 @@ export function CatalogView() {
     ? tree?.find((c) => String(c.id) === query.category_id)
     : undefined;
   const path = node && tree ? pathOf(tree, node.id) : [];
-  // Chips under the title: a section's groups; on a group, its own groups or its siblings.
+  // Chips under the title: a node's groups; on a group without groups of its own, its siblings
+  // (the other groups of its section). A section without groups has none: its siblings are
+  // other sections («Наборы», «Аксессуары»), not its subsections.
   const chipParent = node
     ? childrenOf(tree ?? [], node.id).length
       ? node.id
       : node.parent_id
     : null;
   const chips =
-    tree && !query.q && !query.promotion_id ? childrenOf(tree, chipParent) : [];
+    tree && node && chipParent !== null && !query.q && !query.promotion_id ? childrenOf(tree, chipParent) : [];
   const promotion = useApi<PromotionPublic>(
     query.promotion_id ? `/promotions/${encodeURIComponent(query.promotion_id)}` : null,
   );
 
   const update = (mutate: (p: URLSearchParams) => void, resetPage = true) => {
-    const next = new URLSearchParams(params.toString());
+    const next = new URLSearchParams(search);
     mutate(next);
     if (resetPage) next.delete("page");
-    router.replace(`${pathname}?${next.toString()}`, { scroll: false });
+    const qs = next.toString();
+    startTransition(() => {
+      setOptimisticSearch(qs);
+      router.replace(`${pathname}?${qs}`, { scroll: false });
+    });
   };
 
   const toggle = (key: string, value: string) =>
@@ -105,6 +131,7 @@ export function CatalogView() {
     query.brand_id.length +
     query.gender.length +
     query.type.length +
+    query.category.length +
     (query.min_price ? 1 : 0) +
     (query.max_price ? 1 : 0) +
     (query.is_new ? 1 : 0) +
@@ -125,7 +152,8 @@ export function CatalogView() {
               aria-label="Разделы"
               className="mb-1 flex flex-wrap items-center gap-1 text-sm text-muted"
             >
-              <Link href="/catalog" className="hover:text-ink">
+              {/* The trail starts at the catalog's sections, where «Каталог» in the header leads. */}
+              <Link href="/categories" className="hover:text-ink">
                 Каталог
               </Link>
               {path.slice(0, -1).map((c) => (
@@ -142,23 +170,11 @@ export function CatalogView() {
             </nav>
           )}
           <h1 className="font-serif text-4xl font-bold">
-            {query.q
-              ? `«${query.q}»`
-              : query.promotion_id
-                ? (promotion.data?.title ?? "Акция")
-                : node
-                  ? node.name
-                  : query.on_sale
-                    ? "Акции"
-                    : query.is_new
-                      ? "Выбор Kyko"
-                      : query.tester
-                        ? "Тестеры"
-                        : query.decant
-                          ? "Распивы"
-                        : query.top
-                          ? "Ниша и люкс"
-                      : "Каталог"}
+            {catalogHeading(params, {
+              section: node?.name ?? names.section,
+              brand: filters.data?.brands.find((b) => String(b.id) === query.brand_id[0])?.name ?? names.brand,
+              promotion: promotion.data?.title ?? names.promotion,
+            })}
           </h1>
           {promotion.data && (
             <p className="mt-1 max-w-2xl text-sm">
@@ -266,6 +282,14 @@ export function CatalogView() {
               page={query.page}
               total={products.data.total}
               pageSize={PAGE_SIZE}
+              // Real links, so search engines follow the pages; a click still stays in the list.
+              href={(page) => {
+                const next = new URLSearchParams(search);
+                if (page > 1) next.set("page", String(page));
+                else next.delete("page");
+                const qs = next.toString();
+                return qs ? `${pathname}?${qs}` : pathname;
+              }}
               onChange={(page) => {
                 update((p) => p.set("page", String(page)), false);
                 window.scrollTo({ top: 0, behavior: "smooth" });
@@ -316,6 +340,7 @@ function FilterPanel({
     brand_id: string[];
     gender: string[];
     type: string[];
+    category: string[];
     min_price?: string;
     max_price?: string;
     is_new?: boolean;
@@ -329,6 +354,13 @@ function FilterPanel({
   activeCount: number;
 }) {
   const [brandSearch, setBrandSearch] = useState("");
+  const [allGroups, setAllGroups] = useState(false);
+  // The commonest groups first, eight until «Ещё»; an older server sends only the names.
+  const groups = filters.category_counts ?? filters.categories.map((name) => ({ name, count: 0 }));
+  const shownGroups =
+    allGroups || groups.length <= GROUPS_SHOWN
+      ? groups
+      : groups.filter((g, i) => i < GROUPS_SHOWN || query.category.includes(g.name));
   const [minPrice, setMinPrice] = useState(query.min_price ?? "");
   const [maxPrice, setMaxPrice] = useState(query.max_price ?? "");
 
@@ -428,6 +460,28 @@ function FilterPanel({
         </div>
       </FilterGroup>
 
+      {groups.length > 0 && (
+        <FilterGroup title="Группа ароматов">
+          {shownGroups.map((g) => (
+            <Check
+              key={g.name}
+              checked={query.category.includes(g.name)}
+              onChange={() => toggle("category", g.name)}
+            >
+              {g.name} {g.count > 0 && <span className="text-xs text-muted">{g.count}</span>}
+            </Check>
+          ))}
+          {groups.length > GROUPS_SHOWN && (
+            <button
+              type="button"
+              className="mt-1 text-sm text-gold-dark underline-offset-2 hover:underline"
+              onClick={() => setAllGroups(!allGroups)}
+            >
+              {allGroups ? "Свернуть" : `Ещё ${groups.length - shownGroups.length}`}
+            </button>
+          )}
+        </FilterGroup>
+      )}
 
       {filters.types.length > 0 && (
         <FilterGroup title="Тип">
@@ -461,6 +515,7 @@ function FilterPanel({
                   "brand_id",
                   "gender",
                   "type",
+                  "category",
                   "min_price",
                   "max_price",
                   "is_new",

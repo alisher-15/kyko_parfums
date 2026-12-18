@@ -36,6 +36,8 @@ class PromotionIn(BaseModel):
     all_products: bool = False
     brand_ids: list[int] = Field(default_factory=list, max_length=1000)
     product_ids: list[int] = Field(default_factory=list, max_length=10_000)
+    # Catalog sections, each with everything under it. Left out (older apps) = as they are.
+    category_ids: list[int] | None = Field(default=None, max_length=1000)
 
     _blank = field_validator("description", "image_url", mode="before")(_blank_to_none)
 
@@ -50,17 +52,32 @@ class PromotionIn(BaseModel):
     def check(self):
         if self.starts_on and self.ends_on and self.ends_on < self.starts_on:
             raise ValueError("Акция не может закончиться раньше, чем начнётся")
+        # Without category_ids (an older app) the sections kept decide: checked when saving.
         if (
             self.discount_percent is not None
+            and self.category_ids is not None
             and not self.all_products
             and not self.brand_ids
             and not self.product_ids
+            and not self.category_ids
         ):
-            raise ValueError("Выберите, на что действует скидка: весь каталог, бренды или товары")
+            raise ValueError(NO_SCOPE)
         return self
 
 
+NO_SCOPE = "Выберите, на что действует скидка: весь каталог, бренды, разделы или товары"
+
+
+class PromotionSwitchIn(BaseModel):
+    is_active: bool
+
+
 class PromotionBrand(ORMModel):
+    id: int
+    name: str
+
+
+class PromotionCategory(ORMModel):
     id: int
     name: str
 
@@ -86,6 +103,7 @@ class PromotionBrief(ORMModel):
     all_products: bool
     brands_count: int = 0
     products_count: int = 0
+    categories_count: int = 0
     status: PromotionStatus
 
 
@@ -93,5 +111,6 @@ class PromotionOut(PromotionBrief):
     description: str | None
     brands: list[PromotionBrand]
     products: list[PromotionProduct]
+    categories: list[PromotionCategory] = []
     created_at: datetime
     updated_at: datetime

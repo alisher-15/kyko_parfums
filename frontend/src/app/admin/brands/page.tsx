@@ -14,6 +14,10 @@ export default function AdminBrandsPage() {
   const [name, setName] = useState("");
   const [filter, setFilter] = useState("");
   const [onlyTop, setOnlyTop] = useState(false);
+  const [noLogo, setNoLogo] = useState(false);
+  // Brands with no products (left after a merge or a brand made in place for an abandoned product).
+  const [onlyEmpty, setOnlyEmpty] = useState(false);
+  const [byCount, setByCount] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
   const create = async (e: FormEvent) => {
@@ -28,9 +32,16 @@ export default function AdminBrandsPage() {
     }
   };
 
-  const brands = (data ?? []).filter(
-    (b) => b.name.toLowerCase().includes(filter.toLowerCase()) && (!onlyTop || b.is_top),
-  );
+  const all = data ?? [];
+  const brands = all
+    .filter(
+      (b) =>
+        b.name.toLowerCase().includes(filter.toLowerCase()) &&
+        (!onlyTop || b.is_top) &&
+        (!noLogo || !b.logo_url) &&
+        (!onlyEmpty || b.product_count === 0),
+    )
+    .sort((a, b) => (byCount ? b.product_count - a.product_count : 0) || a.name.localeCompare(b.name, "ru"));
 
   return (
     <>
@@ -61,6 +72,33 @@ export default function AdminBrandsPage() {
           />
           Только на главной
         </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="accent-gold"
+            checked={noLogo}
+            onChange={(e) => setNoLogo(e.target.checked)}
+          />
+          Без логотипа
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="accent-gold"
+            checked={onlyEmpty}
+            onChange={(e) => setOnlyEmpty(e.target.checked)}
+          />
+          Пустые
+        </label>
+        <select
+          className="input w-auto"
+          aria-label="Порядок брендов"
+          value={byCount ? "count" : "name"}
+          onChange={(e) => setByCount(e.target.value === "count")}
+        >
+          <option value="name">По названию</option>
+          <option value="count">По числу товаров</option>
+        </select>
       </div>
       <p className="mb-4 text-sm text-muted">
         «На главной» — бренд в строке «Бренды» на главной и в «Ниша и люкс». Дорогие дома (Creed, Tom
@@ -87,7 +125,7 @@ export default function AdminBrandsPage() {
             </thead>
             <tbody>
               {brands.map((b) => (
-                <BrandRow key={b.id} brand={b} onChanged={reload} onError={setMsg} />
+                <BrandRow key={b.id} brand={b} others={all} onChanged={reload} onError={setMsg} />
               ))}
             </tbody>
           </table>
@@ -99,10 +137,12 @@ export default function AdminBrandsPage() {
 
 function BrandRow({
   brand,
+  others,
   onChanged,
   onError,
 }: {
   brand: Brand;
+  others: Brand[];
   onChanged: () => void;
   onError: (msg: string | null) => void;
 }) {
@@ -110,7 +150,9 @@ function BrandRow({
   const [logo, setLogo] = useState(brand.logo_url);
   // Saved on click; shown at once, put back if the server says no.
   const [top, setTop] = useState(brand.is_top);
-  const dirty = name !== brand.name || logo !== brand.logo_url;
+  const [merging, setMerging] = useState(false);
+  const [into, setInto] = useState("");
+  const dirty = name !== brand.name;
 
   const run = async (fn: () => Promise<unknown>) => {
     onError(null);
@@ -125,7 +167,23 @@ function BrandRow({
   return (
     <tr>
       <td>
-        <ImageUpload compact kind="original" value={logo} onChange={setLogo} seed={brand.id} />
+        {/* The logo is saved as soon as it is uploaded (or removed). */}
+        <ImageUpload
+          compact
+          kind="original"
+          value={logo}
+          onChange={(url) => {
+            const before = logo;
+            setLogo(url);
+            void run(() =>
+              api(`/admin/brands/${brand.id}`, { method: "PATCH", body: { logo_url: url } }).catch((err) => {
+                setLogo(before);
+                throw err;
+              }),
+            );
+          }}
+          seed={brand.id}
+        />
       </td>
       <td>
         <input aria-label="Название бренда" className="input max-w-xs" value={name} onChange={(e) => setName(e.target.value)} />
@@ -160,7 +218,7 @@ function BrandRow({
             disabled={!dirty}
             onClick={() =>
               run(() =>
-                api(`/admin/brands/${brand.id}`, { method: "PATCH", body: { name, logo_url: logo } }),
+                api(`/admin/brands/${brand.id}`, { method: "PATCH", body: { name } }),
               )
             }
           >
@@ -177,7 +235,50 @@ function BrandRow({
           >
             ✕
           </button>
+          <button type="button" className="btn btn-outline btn-sm" onClick={() => setMerging((m) => !m)}>
+            Объединить с…
+          </button>
         </div>
+        {merging && (
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <select
+              className="input w-56"
+              aria-label={`${brand.name}: объединить с брендом`}
+              value={into}
+              onChange={(e) => setInto(e.target.value)}
+            >
+              <option value="">Выберите бренд</option>
+              {others
+                .filter((o) => o.id !== brand.id)
+                .sort((a, b) => a.name.localeCompare(b.name, "ru"))
+                .map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.name} · {o.product_count}
+                  </option>
+                ))}
+            </select>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={!into}
+              onClick={() => {
+                const target = others.find((o) => String(o.id) === into);
+                if (!target) return;
+                if (
+                  !confirm(
+                    `Перенести товары «${brand.name}» (${brand.product_count}) в «${target.name}» и удалить бренд «${brand.name}»?`,
+                  )
+                )
+                  return;
+                void run(() =>
+                  api(`/admin/brands/${brand.id}/merge`, { body: { into_id: target.id } }),
+                );
+              }}
+            >
+              Объединить
+            </button>
+          </div>
+        )}
       </td>
     </tr>
   );

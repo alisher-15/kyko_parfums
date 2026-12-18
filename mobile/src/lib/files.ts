@@ -4,6 +4,7 @@ import * as ImagePicker from "expo-image-picker";
 import * as Sharing from "expo-sharing";
 import { Platform } from "react-native";
 import { apiFile, type Query } from "./api";
+import { safeFileName } from "./file-name";
 
 /** A file the customer or staff picked, ready to go into a FormData. */
 export interface PickedFile {
@@ -87,7 +88,7 @@ export async function saveAndShare(
     setTimeout(() => URL.revokeObjectURL(url), 30_000);
     return;
   }
-  const file = new File(Paths.cache, filename);
+  const file = new File(Paths.cache, safeFileName(filename));
   if (file.exists) file.delete();
   file.create();
   file.write(new Uint8Array(bytes));
@@ -111,7 +112,7 @@ export async function shareDataUrl(dataUrl: string, filename: string): Promise<v
   const bin = atob(b64);
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  const file = new File(Paths.cache, filename);
+  const file = new File(Paths.cache, safeFileName(filename));
   if (file.exists) file.delete();
   file.create();
   file.write(bytes);

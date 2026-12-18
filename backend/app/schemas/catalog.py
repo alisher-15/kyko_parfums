@@ -151,10 +151,18 @@ class FilterBrand(BaseModel):
     product_count: int
 
 
+class FilterCount(BaseModel):
+    name: str
+    count: int
+
+
 class FiltersOut(BaseModel):
     brands: list[FilterBrand]
     genders: list[Gender]
+    # The olfactory groups (Product.category), by name, as installed apps read them.
     categories: list[str]
+    # The same groups with their products, most common first (newer clients show the counts).
+    category_counts: list[FilterCount] = []
     types: list[str]
     price_min: Money | None
     price_max: Money | None

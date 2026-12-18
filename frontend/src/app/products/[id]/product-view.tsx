@@ -21,24 +21,35 @@ import {
   volumeLabel,
 } from "@/lib/format";
 import { rememberViewed } from "@/lib/recent";
-import type { PricingRules, ProductDetail, VariantPublic } from "@/lib/types";
+import { hasTitleText } from "@/lib/promotion-title";
+import type { Deal, PricingRules, ProductDetail, ProductShown, VariantPublic, VariantShown } from "@/lib/types";
 import { useApi } from "@/lib/use-api";
 
-export function ProductView({ id }: { id: number }) {
+/**
+ * The product page. `initial` is the product as a guest sees it, read on the server, so the name,
+ * the brand, the photo, the notes and the description are in the page's HTML (search engines,
+ * link previews, a slow phone). It has no prices, deals or stock (`ProductShown`): they depend on
+ * the viewer's role, so they and «В корзину» appear only with the viewer's own answer from the API.
+ */
+export function ProductView({ id, initial }: { id: number; initial: ProductShown | null }) {
   const valid = Number.isInteger(id) && id > 0;
-  const { data: product, error } = useApi<ProductDetail>(valid ? `/products/${id}` : null);
+  const { data, error } = useApi<ProductDetail>(valid ? `/products/${id}` : null);
+  // The viewer's answer for this product (an earlier product's stays in `data` while loading).
+  const viewer = data?.id === id ? data : undefined;
+  const product: ProductShown | undefined = viewer ?? initial ?? undefined;
   // For «Вы смотрели» on the home page: only a product the shop could show.
   useEffect(() => {
-    if (product) rememberViewed(product.id);
-  }, [product]);
+    if (viewer) rememberViewed(viewer.id);
+  }, [viewer]);
   // The shop's own statistics: one view per product page opened.
-  const viewedId = product?.id;
+  const viewedId = viewer?.id;
   useEffect(() => {
     if (viewedId) track({ kind: "view", product_id: viewedId });
   }, [viewedId]);
   const { data: rules } = useApi<PricingRules>("/pricing/rules");
   const [selectedId, setSelectedId] = useState<number | null>(null);
 
+  // A product hidden while the page was open (the server answers 404 for it before that).
   if (!valid || error?.status === 404) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-16 text-center">
@@ -49,17 +60,21 @@ export function ProductView({ id }: { id: number }) {
       </div>
     );
   }
-  if (error) return <div className="mx-auto max-w-3xl p-8"><ErrorBox>{error.message}</ErrorBox></div>;
+  if (error && !product) return <div className="mx-auto max-w-3xl p-8"><ErrorBox>{error.message}</ErrorBox></div>;
   if (!product) return <Spinner />;
 
-  const variant = product.variants.find((v) => v.id === selectedId) ?? mainVariant(product.variants);
+  const pick = <V extends VariantShown>(variants: V[]) =>
+    variants.find((v) => v.id === selectedId) ?? mainVariant(variants);
+  const variant = pick(product.variants);
+  // The same volume with the viewer's prices (`product` is `viewer` once it has come).
+  const priced = viewer && pick(viewer.variants);
   const gallery = gallerySlides(product, variant);
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
       <Breadcrumbs
         items={[
-          { href: "/catalog", label: "Каталог" },
+          { href: "/categories", label: "Каталог" },
           ...product.category_path.map((c) => ({
             href: `/catalog?category_id=${c.id}`,
             label: c.name,
@@ -112,8 +127,14 @@ export function ProductView({ id }: { id: number }) {
             <div className="card mt-8 p-6 text-sm text-muted">
               Цена и наличие уточняются. Оставьте заказ через менеджера или загляните позже.
             </div>
+          ) : viewer && priced ? (
+            <Purchase product={viewer} variant={priced} rules={rules} onSelect={setSelectedId} />
+          ) : error ? (
+            <div className="mt-8">
+              <ErrorBox>{error.message}</ErrorBox>
+            </div>
           ) : (
-            <Purchase product={product} variant={variant} rules={rules} onSelect={setSelectedId} />
+            <PurchaseLoading product={product} variant={variant} />
           )}
 
           <NotesPyramid product={product} />
@@ -135,8 +156,9 @@ export function ProductView({ id }: { id: number }) {
 /** The variant chosen when the page opens: the bottle most people buy, 100 ml when there is one,
  * else the largest bottle, so nobody adds a 10 ml miniature by accident; with no bottle, a tester
  * by the same rule; with only decants, the cheapest decant (ties: the smaller), so the page opens
- * on «Распив» at the price the card's «от …» showed. The app's product screen picks the same. */
-function mainVariant(variants: VariantPublic[]): VariantPublic | undefined {
+ * on «Распив» at the price the card's «от …» showed. The app's product screen picks the same.
+ * Before the viewer's prices (the server's `ProductShown`) every decant ties: the smallest. */
+function mainVariant<V extends VariantShown & { price?: number }>(variants: V[]): V | undefined {
   // Bottles come first, testers after them (the API orders them so).
   const bottles = variants.filter((v) => !v.is_tester && !v.is_decant);
   const testers = variants.filter((v) => v.is_tester);
@@ -150,11 +172,11 @@ function mainVariant(variants: VariantPublic[]): VariantPublic | undefined {
   // the page says what the card's «от …» says.
   return variants
     .filter((v) => v.is_decant)
-    .reduce<VariantPublic | undefined>(
+    .reduce<V | undefined>(
       (best, v) =>
         !best ||
-        v.price < best.price ||
-        (v.price === best.price && (v.volume_ml ?? 0) < (best.volume_ml ?? 0))
+        (v.price ?? 0) < (best.price ?? 0) ||
+        ((v.price ?? 0) === (best.price ?? 0) && (v.volume_ml ?? 0) < (best.volume_ml ?? 0))
           ? v
           : best,
       undefined,
@@ -311,10 +333,8 @@ function Purchase({
           {variant.is_tester && <span className="chip">Тестер</span>}
           {variant.is_decant && <span className="chip">Распив</span>}
         </div>
-        {variant.deal && (
-          <p className="mt-1 text-sm text-muted">
-            «{variant.deal.title}»{variant.deal.ends_on && ` — до ${dayMonth(variant.deal.ends_on)}`}
-          </p>
+        {variant.deal && dealLine(variant.deal) && (
+          <p className="mt-1 text-sm text-muted">{dealLine(variant.deal)}</p>
         )}
 
         {(variant.wholesale_price !== null || variant.bulk_price !== null) && (
@@ -400,6 +420,41 @@ function Purchase({
         </div>
       )}
 
+    </div>
+  );
+}
+
+/** «Весна» — до 31 декабря; a title with nothing to read («.» of a finished banner) is left out. */
+function dealLine(deal: Deal): string {
+  const ends = deal.ends_on ? `до ${dayMonth(deal.ends_on)}` : "";
+  if (!hasTitleText(deal.title)) return ends && `Действует ${ends}`;
+  return [`«${deal.title.trim()}»`, ends].filter(Boolean).join(" — ");
+}
+
+/** Before the viewer's prices come: the volumes on sale, without prices (the guest's prices the
+ *  server read could be the wrong ones for a wholesale buyer), and the buy box waiting. */
+function PurchaseLoading({ product, variant }: { product: ProductShown; variant: VariantShown }) {
+  const kind = (v: VariantShown) => (v.is_decant ? "decant" : v.is_tester ? "tester" : "bottle");
+  const volumes = product.variants.filter((v) => kind(v) === kind(variant));
+  const labels = volumes.map((v) => volumeLabel(v.volume_ml, false, v.option)).filter(Boolean);
+  return (
+    <div className="mt-8">
+      {labels.length > 0 && (
+        <>
+          <div className="label">{volumes.every((v) => v.volume_ml !== null && !v.option) ? "Объём" : "Вариант"}</div>
+          <ul className="flex flex-wrap gap-2">
+            {labels.map((label, i) => (
+              <li key={i} className="min-w-24 rounded-md border border-line bg-white px-4 py-2 text-sm font-semibold">
+                {label}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <div className="card mt-6 flex items-center gap-3 p-5 text-sm text-muted">
+        <span className="h-5 w-5 animate-spin rounded-full border-2 border-line border-t-gold" />
+        Загружаем цену…
+      </div>
     </div>
   );
 }
@@ -511,7 +566,7 @@ function ShareButton({ title, path }: { title: string; path: string }) {
   );
 }
 
-function NotesPyramid({ product }: { product: ProductDetail }) {
+function NotesPyramid({ product }: { product: Pick<ProductShown, "top_notes" | "mid_notes" | "base_notes"> }) {
   const levels = [
     { title: "Верхние ноты", when: "первые 15 минут", notes: splitNotes(product.top_notes) },
     { title: "Ноты сердца", when: "следующие 2–4 часа", notes: splitNotes(product.mid_notes) },

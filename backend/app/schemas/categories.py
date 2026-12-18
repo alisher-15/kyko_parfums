@@ -54,3 +54,9 @@ class CategoryUpdate(BaseModel):
     kind: CategoryKind | None = None
     # null removes the picture.
     image_url: str | None = Field(default=None, max_length=1024)
+
+
+class MoveProductsIn(BaseModel):
+    """Where «Перенести все товары в…» puts the products of a node and of all its groups."""
+
+    target_id: int

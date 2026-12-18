@@ -187,7 +187,8 @@ def test_telegram_down_does_not_break_checkout(client, auth, catalog, db, tg):
     tg.down = True
     order = place_order(client, auth, catalog)
     assert order["status"] == "new"
-    assert [m for m, _ in tg.calls] == ["sendMessage"]
+    # Tried at once and three more times (services/notifications.py), then kept for the next start.
+    assert [m for m, _ in tg.calls] == ["sendMessage"] * 4
 
 
 def test_store_sales_are_not_sent(client, auth, catalog, db, tg):

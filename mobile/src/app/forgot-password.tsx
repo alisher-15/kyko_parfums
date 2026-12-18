@@ -1,6 +1,5 @@
 import { useState } from "react";
-import { ScrollView } from "react-native";
-import { Button, Field, Muted, Notice, Title } from "@/components/ui";
+import { Button, Field, FormScroll, Muted, Notice, Title } from "@/components/ui";
 import { api, errorText } from "@/lib/api";
 
 /** The server emails a link; the new password is set on the website, which the link opens. */
@@ -28,10 +27,7 @@ export default function ForgotPasswordScreen() {
   };
 
   return (
-    <ScrollView
-      contentContainerStyle={{ padding: 20, gap: 16 }}
-      keyboardShouldPersistTaps="handled"
-    >
+    <FormScroll contentContainerStyle={{ padding: 20, gap: 16 }}>
       <Title>Восстановление пароля</Title>
       <Muted>Пришлём на почту ссылку, по которой можно задать новый пароль.</Muted>
       {sent ? (
@@ -57,6 +53,6 @@ export default function ForgotPasswordScreen() {
           />
         </>
       )}
-    </ScrollView>
+    </FormScroll>
   );
 }

@@ -45,6 +45,9 @@ export interface Suggestions {
   /** Products found (0 when only similar ones came back), null while loading. */
   found: number | null;
   loading: boolean;
+  /** The search didn't answer (no connection): the screen says so and offers a retry. */
+  error: string | null;
+  retry: () => void;
 }
 
 export function useSuggestions(text: string): Suggestions {
@@ -66,6 +69,11 @@ export function useSuggestions(text: string): Suggestions {
     products: fresh ? products.data : undefined,
     found: fresh && products.data ? (products.data.similar ? 0 : products.data.total) : null,
     loading: !!query && (products.isFetching || brands.isFetching),
+    error: query && products.error && !fresh ? products.error.message : null,
+    retry: () => {
+      void products.refetch();
+      void brands.refetch();
+    },
   };
 }
 

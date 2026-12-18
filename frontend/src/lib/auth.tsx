@@ -10,9 +10,10 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { AUTH_EVENT, api, getTokens, setTokens } from "./api";
+import { AUTH_EVENT, api, endSession, getTokens, setTokens } from "./api";
 import { setAnalyticsStaff } from "./analytics";
 import { claimGuestOrders } from "./guest-orders";
+import { clearPosDraft } from "./pos-draft";
 import { isStaff } from "./staff";
 import type { TokenPair, User } from "./types";
 
@@ -118,6 +119,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logoutTarget = useRef<string | null>(null);
   const logout = useCallback((to?: string) => {
     logoutTarget.current = to ?? null;
+    // The till's receipt (with its customer) is not the next staff member's.
+    clearPosDraft();
+    endSession();
     setTokens(null);
     setUser(null);
   }, []);

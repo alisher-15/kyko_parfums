@@ -4,14 +4,18 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { AdminHeader } from "@/components/admin/AdminHeader";
+import { DocListBar } from "@/components/admin/DocListBar";
 import { Empty, ErrorBox, Spinner } from "@/components/ui";
 import { api } from "@/lib/api";
 import { dateTime } from "@/lib/format";
 import type { CountBrief, StockCount } from "@/lib/types";
-import { useApi } from "@/lib/use-api";
+import { useDocList, type DocFilter } from "@/lib/use-doc-list";
 
 export default function InventoryPage() {
-  const { data, error } = useApi<CountBrief[]>("/admin/counts");
+  const [status, setStatus] = useState<DocFilter>("");
+  const [search, setSearch] = useState("");
+  const list = useDocList<CountBrief>("/admin/counts", status, search);
+  const data = list.items;
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
@@ -31,10 +35,10 @@ export default function InventoryPage() {
   return (
     <>
       <AdminHeader
-        title="Инвентаризация"
+        title="Пересчёт"
         actions={
           <button className="btn btn-primary btn-sm" disabled={busy} onClick={create}>
-            + Новая инвентаризация
+            + Новый пересчёт
           </button>
         }
       />
@@ -44,9 +48,23 @@ export default function InventoryPage() {
         не сканировали, не меняются.
       </p>
       {createError && <ErrorBox>{createError}</ErrorBox>}
-      {error && <ErrorBox>{error.message}</ErrorBox>}
-      {!data && !error && <Spinner />}
-      {data && data.length === 0 && <Empty title="Инвентаризаций пока не было" />}
+      <DocListBar
+        status={status}
+        onStatus={setStatus}
+        search={search}
+        onSearch={setSearch}
+        placeholder="Комментарий или номер"
+        draftLabel="Идёт пересчёт"
+      />
+      {list.error && <ErrorBox>{list.error}</ErrorBox>}
+      {!data && !list.error && <Spinner />}
+      {data &&
+        data.length === 0 &&
+        (list.filtered ? (
+          <p className="text-sm text-muted">Таких пересчётов нет.</p>
+        ) : (
+          <Empty title="Пересчётов пока не было" />
+        ))}
       {data && data.length > 0 && (
         <ul className="space-y-2">
           {data.map((c) => (
@@ -55,7 +73,7 @@ export default function InventoryPage() {
                 href={`/admin/inventory/${c.id}`}
                 className="card flex flex-wrap items-center gap-x-4 gap-y-1 p-4 hover:border-ink"
               >
-                <span className="font-semibold">Инвентаризация № {c.id}</span>
+                <span className="font-semibold">Пересчёт № {c.id}</span>
                 <span className={`chip ${c.status === "draft" ? "border-gold text-gold" : ""}`}>
                   {c.status === "draft" ? "Идёт пересчёт" : "Проведена"}
                 </span>
@@ -74,6 +92,11 @@ export default function InventoryPage() {
             </li>
           ))}
         </ul>
+      )}
+      {list.more && (
+        <button type="button" className="btn btn-outline btn-sm mt-3" onClick={list.loadMore}>
+          Показать ещё
+        </button>
       )}
     </>
   );

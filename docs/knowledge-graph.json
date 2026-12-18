@@ -1,15 +1,29 @@
 {
  "name": "Kyko knowledge graph",
  "description": "Components, external systems and data flows of kyko.kz. Human-readable version: docs/ARCHITECTURE.md. No secrets: env var names only.",
- "updated": "2026-12-11",
+ "updated": "2026-12-13",
  "nodes": [
   {
    "id": "backend",
    "type": "component",
    "label": "FastAPI backend",
-   "description": "All data and business rules; /api/*, Swagger at /docs",
+   "description": "All data and business rules; /api/*, Swagger at /docs. Rate limits in process memory (services/throttle.py) keyed by the client address uvicorn --proxy-headers takes from X-Forwarded-For set by Caddy or Render (trusts 127.0.0.1 only); the LIMIT_* settings tune them (the e2e backend raises the per-address ones); new-order messages are stored in order_notifications with the order and retried until sent (services/notifications.py, resent at start)",
    "paths": [
-    "backend/app/"
+    "backend/app/",
+    "backend/app/services/throttle.py"
+   ],
+   "env": [
+    "LIMIT_LOGIN_FAILURES",
+    "LIMIT_LOGIN_FAILURES_PER_IP",
+    "LIMIT_LOGIN_FAILURES_PER_EMAIL",
+    "LIMIT_REGISTRATIONS_PER_IP",
+    "LIMIT_GUEST_ORDERS_PER_PHONE",
+    "LIMIT_GUEST_ORDERS_PER_IP",
+    "LIMIT_GUEST_ORDERS_TOTAL",
+    "LIMIT_ORDERS_PER_USER",
+    "LIMIT_EVENTS_PER_IP",
+    "CORS_ORIGINS",
+    "FORWARDED_ALLOW_IPS"
    ],
    "stack": "Python 3.11, FastAPI, SQLAlchemy 2, Alembic, Pydantic 2"
   },
@@ -17,7 +31,7 @@
    "id": "postgres",
    "type": "datastore",
    "label": "PostgreSQL 16",
-   "description": "Main database; 29 tables; pg_trgm; search_fold function",
+   "description": "Main database; 36 tables (+ schema_compat); pg_trgm; search_fold function; tests run `alembic check` so models and migrations agree",
    "paths": [
     "backend/app/models.py",
     "backend/alembic/versions/"
@@ -105,7 +119,7 @@
    "id": "backup",
    "type": "infra",
    "label": "backup.sh",
-   "description": "Nightly pg_dump (cron 03:15, keeps 14) + dump before each deploy; nightly dump encrypted (gpg) and copied to Google Drive by rclone; second copy to Cloudflare R2; a failed nightly backup alerts the shop's Telegram recipients (when OFFSITE_REMOTE is set) and pings HEALTHCHECK_URL/fail; a good one pings HEALTHCHECK_URL",
+   "description": "Nightly pg_dump (cron 03:15, keeps 14) + dump before each deploy; nightly dump encrypted (gpg) and copied to Google Drive by rclone; second copy to Cloudflare R2; weekly (MEDIA_EVERY_DAYS) tar of the media volume when it holds files, kept 4 locally and copied off-site encrypted the same way; a failed nightly backup alerts the shop's Telegram recipients (when OFFSITE_REMOTE is set) and pings HEALTHCHECK_URL/fail; a good one pings HEALTHCHECK_URL",
    "paths": [
     "deploy/vps/backup.sh",
     "deploy/vps/deploy.sh",
@@ -114,7 +128,8 @@
    "env": [
     "TELEGRAM_BOT_TOKEN",
     "OFFSITE_REMOTE",
-    "HEALTHCHECK_URL"
+    "HEALTHCHECK_URL",
+    "MEDIA_EVERY_DAYS"
    ]
   },
   {
@@ -168,7 +183,7 @@
    "id": "deploy_workflow",
    "type": "service",
    "label": "Deploy VPS workflow",
-   "description": "After green CI on main: ssh with a forced-command deploy key -> deploy.sh",
+   "description": "After green CI on main: ssh with a forced-command deploy key; the ssh command is the exact commit CI passed on (a manual run: only a main commit whose CI passed, checked through the Actions API); deploy.sh reads it from SSH_ORIGINAL_COMMAND, moves to exactly that commit of origin/main, and rolls back to the previous commit when the site doesn't come up and no migration changed",
    "paths": [
     ".github/workflows/deploy.yml",
     "deploy/vps/deploy.sh",
@@ -184,7 +199,7 @@
    "id": "app_update_workflow",
    "type": "service",
    "label": "App update workflow",
-   "description": "After green CI on main on a commit that changed mobile/ (or by hand): checks the fingerprint against finished EAS builds on the channel, then eas update (iOS production, Android preview); no matching build -> publishes nothing and fails",
+   "description": "After Deploy VPS succeeds on a main commit that passed CI and changed mobile/ (or by hand): checks the iOS fingerprint against the installed build (INSTALLED_RUNTIMES) or finished EAS builds on the channel, then eas update iOS production; no match -> publishes nothing and fails. Android not published yet",
    "paths": [
     ".github/workflows/app-update.yml"
    ],
@@ -408,6 +423,16 @@
    ]
   },
   {
+   "id": "supplier_orders",
+   "type": "module",
+   "label": "Supplier orders (what to order, Excel, draft receipt)",
+   "description": "See CLAUDE.md Architecture",
+   "paths": [
+    "backend/app/services/supplier_orders.py",
+    "backend/app/routers/admin/supplier_orders.py"
+   ]
+  },
+  {
    "id": "importer",
    "type": "module",
    "label": "Excel import/export",
@@ -546,12 +571,12 @@
   {
    "source": "backend",
    "target": "telegram",
-   "relation": "new order messages (background task)"
+   "relation": "new order messages (background task; new-order ones stored and retried, services/notifications.py)"
   },
   {
    "source": "backend",
    "target": "expo_push",
-   "relation": "order pushes (background task)"
+   "relation": "order pushes (background task; new-order ones stored and retried, services/notifications.py)"
   },
   {
    "source": "expo_push",
@@ -561,7 +586,7 @@
   {
    "source": "backend",
    "target": "smtp",
-   "relation": "emails (background task)"
+   "relation": "emails (background task; new-order ones stored and retried, services/notifications.py)"
   },
   {
    "source": "backend",
@@ -659,9 +684,9 @@
    "relation": "ssh deploy.sh"
   },
   {
-   "source": "ci",
+   "source": "deploy_workflow",
    "target": "app_update_workflow",
-   "relation": "green main triggers"
+   "relation": "successful deploy triggers"
   },
   {
    "source": "app_update_workflow",
@@ -812,6 +837,21 @@
    "source": "decants_timer",
    "target": "decant_composite",
    "relation": "replaces its pictures with the VPS composite"
+  },
+  {
+   "source": "supplier_orders",
+   "target": "suppliers",
+   "relation": "orders by the cost rule"
+  },
+  {
+   "source": "supplier_orders",
+   "target": "warehouse",
+   "relation": "creates draft receipts"
+  },
+  {
+   "source": "backup",
+   "target": "media_volume",
+   "relation": "archives weekly when it holds files"
   }
  ]
 }

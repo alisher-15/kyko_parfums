@@ -102,6 +102,23 @@ async function refreshTokens(): Promise<Refresh> {
   return refreshing;
 }
 
+/**
+ * «Выйти»: the server ends this session, so its refresh token is useless to anyone who copied it.
+ * Fire and forget: the tokens are dropped here at once whatever the answer (offline included).
+ */
+export function endSession(): void {
+  const tokens = getTokens();
+  if (!tokens) return;
+  void fetch("/api/auth/logout", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ refresh_token: tokens.refresh_token }),
+    keepalive: true,
+  }).catch(() => {
+    // No connection: the session simply expires as before.
+  });
+}
+
 /** Shown when a session ends while sending something: it was not sent as a guest instead. */
 export const SESSION_ENDED = "Вход истёк — войдите снова. Ничего не отправлено.";
 const NO_CONNECTION = "Нет связи с магазином. Проверьте интернет и попробуйте ещё раз.";

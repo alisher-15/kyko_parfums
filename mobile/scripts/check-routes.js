@@ -80,8 +80,19 @@ for (const [group, first] of Object.entries(FIRST)) {
   for (const s of SHARED)
     if (!names.includes(s)) problems.push(`tab (${group}) lacks the shared screen ${s}`);
 }
+// Tabs with a stack of their own, outside the shared screens: the staff's «Скан».
+const OWN = { scan: "scan" };
+for (const [group, first] of Object.entries(OWN)) {
+  const node = tabs.children.find((n) => n.route === `(${group})`);
+  if (!node) {
+    problems.push(`tab (${group}) is missing`);
+    continue;
+  }
+  const names = node.children.map((c) => c.route);
+  if (names[0] !== first) problems.push(`tab (${group}) opens on ${names[0]}, expected ${first}`);
+}
 if (problems.length) {
   console.error(problems.join("\n"));
   process.exit(1);
 }
-console.log(`tabs ok: ${Object.keys(FIRST).join(", ")}`);
+console.log(`tabs ok: ${[...Object.keys(FIRST), ...Object.keys(OWN)].join(", ")}`);

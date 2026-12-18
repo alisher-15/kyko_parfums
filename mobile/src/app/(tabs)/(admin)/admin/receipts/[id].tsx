@@ -1,7 +1,7 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useQueryClient } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
-import { useState } from "react";
+import { type ComponentRef, useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -22,7 +22,17 @@ import {
 } from "@/components/admin/kit";
 import { ScanButton, ScanField, useScanCamera, type ScanResult } from "@/components/admin/scan";
 import { UnknownBarcode } from "@/components/admin/unknown";
-import { Button, Chip, ErrorState, Field, Loader, Muted, Notice, Txt } from "@/components/ui";
+import {
+  Button,
+  Chip,
+  ErrorState,
+  Field,
+  Loader,
+  Muted,
+  Notice,
+  Txt,
+  KEYBOARD_DONE,
+} from "@/components/ui";
 import type { Receipt, ReceiptLine } from "@/lib/admin-types";
 import { ApiError, api, errorText } from "@/lib/api";
 import { dateTime, itemLabel, tenge } from "@/lib/format";
@@ -38,11 +48,15 @@ export default function ReceiptScreen() {
   );
 }
 
-/** «Канат: 9 000 ₸ · Эрик: —»: what each supplier's price list asks for the volume. */
+/** «Канат: 9 000 ₸ · Эрик: 9 500 ₸»: what each supplier's price list asks for the volume. */
 function supplierPrices(line: ReceiptLine): string {
-  return line.supplier_prices
-    .map((p) => `${p.supplier}: ${p.price === null ? "—" : tenge(p.price)}`)
-    .join(" · ");
+  return (
+    line.supplier_prices
+      // Only the suppliers with a price for this volume: a long list of «—» says nothing.
+      .filter((p) => p.price !== null)
+      .map((p) => `${p.supplier}: ${tenge(p.price!)}`)
+      .join(" · ")
+  );
 }
 
 function ReceiptView({ id }: { id: number }) {
@@ -55,6 +69,15 @@ function ReceiptView({ id }: { id: number }) {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const receipt = doc ?? loaded.data;
+  // The line just scanned is scrolled into view once it is laid out (a long receipt).
+  const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
+  const linesTop = useRef(0);
+  const scrollTo = useRef<number | null>(null);
+  const placed = (lineId: number, y: number) => {
+    if (scrollTo.current !== lineId) return;
+    scrollTo.current = null;
+    scroller.current?.scrollTo({ y: Math.max(linesTop.current + y - 120, 0), animated: true });
+  };
 
   if (loaded.error && !receipt)
     return <ErrorState message={loaded.error.message} onRetry={() => void loaded.refetch()} />;
@@ -66,6 +89,19 @@ function ReceiptView({ id }: { id: number }) {
     queryClient.setQueryData([base, null], r);
     void queryClient.invalidateQueries({ queryKey: ["/admin/receipts"] });
   };
+  /** A line is taken out only after asking: a stray tap would lose a counted box. */
+  const removeLine = async (line: { id: number; label: string; quantity: number }) => {
+    if (
+      !(await confirm(
+        "Убрать строку?",
+        `${line.label} (${line.quantity} шт.) уйдёт из приёмки.`,
+        "Убрать",
+      ))
+    )
+      return;
+    await run(() => api<Receipt>(`${base}/lines/${line.id}`, { method: "DELETE" }));
+  };
+
   const run = async (fn: () => Promise<Receipt | void>, okText?: string) => {
     setBusy(true);
     setMsg(null);
@@ -96,6 +132,7 @@ function ReceiptView({ id }: { id: number }) {
       }
       throw e;
     }
+    scrollTo.current = r.touched_line_id;
     keep(r);
     setUnknown(null);
     const line = r.items.find((i) => i.id === r.touched_line_id);
@@ -106,9 +143,12 @@ function ReceiptView({ id }: { id: number }) {
       ok: true,
       title: line.label,
       detail: [
-        line.cost_price !== null
-          ? `Закупочная цена ${tenge(line.cost_price)}`
-          : "Закупочная цена не указана",
+        // The warehouse receives goods without purchase prices: the server leaves them out.
+        r.costs_hidden
+          ? null
+          : line.cost_price !== null
+            ? `Закупочная цена ${tenge(line.cost_price)}`
+            : "Закупочная цена не указана",
         supplierPrices(line),
       ]
         .filter(Boolean)
@@ -161,6 +201,8 @@ function ReceiptView({ id }: { id: number }) {
   };
 
   const withoutCost = receipt.items.filter((i) => i.cost_price === null).length;
+  // The warehouse receives goods without purchase prices: the server leaves them out.
+  const hideCosts = receipt.costs_hidden === true;
 
   return (
     <KeyboardAvoidingView
@@ -168,6 +210,7 @@ function ReceiptView({ id }: { id: number }) {
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
       <ScrollView
+        ref={scroller}
         contentContainerStyle={{ padding: 16, gap: 14 }}
         keyboardShouldPersistTaps="handled"
       >
@@ -212,41 +255,48 @@ function ReceiptView({ id }: { id: number }) {
         )}
         {msg && <Notice tone={msg.ok ? "success" : "error"}>{msg.text}</Notice>}
 
-        <Block title="Товары">
-          <Muted style={{ fontSize: 13 }}>
-            {receipt.items.length} поз. · {receipt.total_quantity} шт. · на сумму{" "}
-            <Txt style={{ fontFamily: fonts.sansBold, fontSize: 13 }}>
-              {tenge(receipt.total_cost)}
-            </Txt>
-          </Muted>
-          {receipt.items.length === 0 ? (
-            <Muted style={{ textAlign: "center", paddingVertical: 8 }}>
-              Отсканируйте первую коробку или найдите товар по названию.
+        <View onLayout={(e) => (linesTop.current = e.nativeEvent.layout.y)}>
+          <Block title="Товары">
+            <Muted style={{ fontSize: 13 }}>
+              {receipt.items.length} поз. · {receipt.total_quantity} шт.
+              {!hideCosts && (
+                <>
+                  {" · на сумму "}
+                  <Txt style={{ fontFamily: fonts.sansBold, fontSize: 13 }}>
+                    {tenge(receipt.total_cost)}
+                  </Txt>
+                </>
+              )}
             </Muted>
-          ) : (
-            receipt.items.map((line) => (
-              <LineRow
-                key={`${line.id}-${line.quantity}-${line.cost_price}`}
-                line={line}
-                draft={draft}
-                highlight={line.id === receipt.touched_line_id}
-                disabled={busy}
-                onChange={(body) =>
-                  void run(() =>
-                    api<Receipt>(`${base}/lines/${line.id}`, { method: "PATCH", body }),
-                  )
-                }
-                onDelete={() =>
-                  void run(() => api<Receipt>(`${base}/lines/${line.id}`, { method: "DELETE" }))
-                }
-              />
-            ))
-          )}
-        </Block>
+            {receipt.items.length === 0 ? (
+              <Muted style={{ textAlign: "center", paddingVertical: 8 }}>
+                Отсканируйте первую коробку или найдите товар по названию.
+              </Muted>
+            ) : (
+              receipt.items.map((line) => (
+                <LineRow
+                  key={`${line.id}-${line.quantity}-${line.cost_price}`}
+                  line={line}
+                  draft={draft}
+                  hideCosts={hideCosts}
+                  highlight={line.id === receipt.touched_line_id}
+                  onPlaced={(y) => placed(line.id, y)}
+                  disabled={busy}
+                  onChange={(body) =>
+                    void run(() =>
+                      api<Receipt>(`${base}/lines/${line.id}`, { method: "PATCH", body }),
+                    )
+                  }
+                  onDelete={() => void removeLine(line)}
+                />
+              ))
+            )}
+          </Block>
+        </View>
 
         {draft ? (
           <View style={{ gap: 10 }}>
-            {withoutCost > 0 && receipt.items.length > 0 && (
+            {!hideCosts && withoutCost > 0 && receipt.items.length > 0 && (
               <Notice tone="warn">
                 {`У ${withoutCost} поз. не указана закупочная цена: их себестоимость не изменится, а маржа по ним не посчитается.`}
               </Notice>
@@ -286,9 +336,16 @@ function ReceiptHeader({ receipt, onSaved }: { receipt: Receipt; onSaved: (r: Re
   const [form, setForm] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The suppliers of «Поставщики»; «Другой…» is typed (its price list, if any, is not known).
   const { data: suppliers } = useApi<string[]>(
     receipt.status === "draft" ? "/admin/receipts/suppliers" : null,
+    { registered: true },
   );
+  const known = suppliers?.find(
+    (n) => n.trim().toLowerCase() === form.supplier.trim().toLowerCase(),
+  );
+  const [other, setOther] = useState(false);
+  const typed = other || (!!form.supplier.trim() && !!suppliers && !known);
   const dirty = JSON.stringify(form) !== JSON.stringify(initial);
 
   if (receipt.status !== "draft") {
@@ -320,24 +377,48 @@ function ReceiptHeader({ receipt, onSaved }: { receipt: Receipt; onSaved: (r: Re
   };
   return (
     <Block>
-      <Field
-        label="Поставщик"
-        value={form.supplier}
-        onChangeText={(t) => setForm({ ...form, supplier: t })}
-        hint="Закупочная цена новых строк — из прайса этого поставщика; поле пустое — из прайса основного."
-      />
-      {!!suppliers?.length && (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-          {suppliers.map((s) => (
-            <Chip
-              key={s}
-              label={s}
-              active={form.supplier === s}
-              onPress={() => setForm({ ...form, supplier: s })}
-            />
-          ))}
-        </View>
+      <Muted style={{ fontSize: 12 }}>Поставщик</Muted>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+        <Chip
+          label="Не указан"
+          active={!typed && !form.supplier.trim()}
+          onPress={() => {
+            setOther(false);
+            setForm({ ...form, supplier: "" });
+          }}
+        />
+        {suppliers?.map((s) => (
+          <Chip
+            key={s}
+            label={s}
+            active={!typed && known === s}
+            onPress={() => {
+              setOther(false);
+              setForm({ ...form, supplier: s });
+            }}
+          />
+        ))}
+        <Chip
+          label="Другой…"
+          active={typed}
+          onPress={() => {
+            setOther(true);
+            if (known) setForm({ ...form, supplier: "" });
+          }}
+        />
+      </View>
+      {typed && (
+        <Field
+          label="Другой поставщик"
+          value={form.supplier}
+          onChangeText={(t) => setForm({ ...form, supplier: t })}
+          autoFocus={other && !form.supplier}
+        />
       )}
+      <Muted style={{ fontSize: 12 }}>
+        Закупочная цена новых строк — из прайса этого поставщика («Поставщики»); не указан — из
+        прайса основного; другой — из прошлой приёмки или себестоимости.
+      </Muted>
       <Field
         label="№ накладной"
         value={form.number}
@@ -367,24 +448,57 @@ function LineRow({
   line,
   draft,
   highlight,
+  onPlaced,
   disabled,
   onChange,
   onDelete,
+  hideCosts,
 }: {
   line: ReceiptLine;
   draft: boolean;
+  /** No purchase price field and no sums (the warehouse role). */
+  hideCosts: boolean;
   highlight: boolean;
+  /** Where the row sits in the block «Товары». */
+  onPlaced: (y: number) => void;
   disabled: boolean;
   onChange: (body: { quantity?: number; cost_price?: number | null }) => void;
   onDelete: () => void;
 }) {
-  const [qty, setQty] = useState(String(line.quantity));
+  const [qty, setQtyText] = useState(String(line.quantity));
   const [cost, setCost] = useState(moneyText(line.cost_price));
-  const commitQty = () => {
-    const n = Number(qty);
-    if (Number.isInteger(n) && n >= 1 && n !== line.quantity) onChange({ quantity: n });
-    else setQty(String(line.quantity));
+  // The latest typed text and the last quantity sent: − / + start from a typed number not saved
+  // yet, and a blur right after a step doesn't send the same change twice.
+  const typed = useRef(qty);
+  const sent = useRef(line.quantity);
+  const setQty = (t: string) => {
+    typed.current = t;
+    setQtyText(t);
   };
+  const typedQty = () => {
+    const n = Number(typed.current);
+    return Number.isInteger(n) && n >= 1 && n <= 100_000 ? n : line.quantity;
+  };
+  const commitQty = () => {
+    const n = Number(typed.current);
+    if (!(Number.isInteger(n) && n >= 1 && n <= 100_000)) setQty(String(line.quantity));
+    else if (n !== line.quantity && n !== sent.current) {
+      sent.current = n;
+      onChange({ quantity: n });
+    }
+  };
+  const step = (by: number) => {
+    const n = Math.min(100_000, Math.max(1, typedQty() + by));
+    setQty(String(n));
+    if (n !== line.quantity) {
+      sent.current = n;
+      onChange({ quantity: n });
+    }
+  };
+  const shownQty = (() => {
+    const n = Number(qty);
+    return Number.isInteger(n) && n >= 1 && n <= 100_000 ? n : line.quantity;
+  })();
   const commitCost = () => {
     const n = parseMoney(cost);
     if (n !== null && n < 0) {
@@ -400,7 +514,10 @@ function LineRow({
       : 0;
 
   return (
-    <View style={[styles.line, highlight && { backgroundColor: colors.okSoft }]}>
+    <View
+      style={[styles.line, highlight && { backgroundColor: colors.okSoft }]}
+      onLayout={(e) => onPlaced(e.nativeEvent.layout.y)}
+    >
       <View style={{ flexDirection: "row", gap: 8 }}>
         <View style={{ flex: 1 }}>
           <Txt style={{ fontFamily: fonts.sansSemi, fontSize: 14 }}>{line.label}</Txt>
@@ -414,9 +531,7 @@ function LineRow({
               </Txt>
             )}
           </Muted>
-          {line.supplier_prices.length > 0 && (
-            <Muted style={{ fontSize: 12 }}>{supplierPrices(line)}</Muted>
-          )}
+          {supplierPrices(line) && <Muted style={{ fontSize: 12 }}>{supplierPrices(line)}</Muted>}
         </View>
         {draft && (
           <Pressable
@@ -434,45 +549,108 @@ function LineRow({
           <>
             <View style={styles.inline}>
               <Muted style={{ fontSize: 12 }}>Кол-во</Muted>
+              <StepButton
+                icon="remove"
+                label="Меньше"
+                disabled={disabled || shownQty <= 1}
+                onPress={() => step(-1)}
+              />
               <TextInput
+                inputAccessoryViewButtonLabel={KEYBOARD_DONE}
                 value={qty}
                 editable={!disabled}
                 keyboardType="number-pad"
                 onChangeText={(t) => setQty(t.replace(/\D/g, ""))}
                 onBlur={commitQty}
                 onSubmitEditing={commitQty}
-                style={[styles.input, { width: 64 }]}
+                style={[styles.input, { width: 56, textAlign: "center" }]}
                 accessibilityLabel="Количество"
               />
-            </View>
-            <View style={styles.inline}>
-              <Muted style={{ fontSize: 12 }}>Цена, ₸</Muted>
-              <TextInput
-                value={cost}
-                editable={!disabled}
-                keyboardType="decimal-pad"
-                placeholder="не указана"
-                placeholderTextColor={colors.faint}
-                onChangeText={(t) => setCost(t.replace(/[^\d.,\s]/g, ""))}
-                onBlur={commitCost}
-                onSubmitEditing={commitCost}
-                style={[styles.input, { width: 100 }]}
-                accessibilityLabel="Закупочная цена"
+              <StepButton
+                icon="add"
+                label="Больше"
+                disabled={disabled || shownQty >= 100_000}
+                onPress={() => step(1)}
               />
             </View>
+            {!hideCosts && (
+              <View style={styles.inline}>
+                <Muted style={{ fontSize: 12 }}>Цена, ₸</Muted>
+                <TextInput
+                  inputAccessoryViewButtonLabel={KEYBOARD_DONE}
+                  value={cost}
+                  editable={!disabled}
+                  keyboardType="decimal-pad"
+                  placeholder="не указана"
+                  placeholderTextColor={colors.faint}
+                  onChangeText={(t) => setCost(t.replace(/[^\d.,\s]/g, ""))}
+                  onBlur={commitCost}
+                  onSubmitEditing={commitCost}
+                  style={[styles.input, { width: 100 }]}
+                  accessibilityLabel="Закупочная цена"
+                />
+              </View>
+            )}
           </>
         ) : (
           <Txt style={{ fontSize: 14 }}>
-            {line.quantity} шт. × {tenge(line.cost_price)}
+            {hideCosts
+              ? `${line.quantity} шт.`
+              : `${line.quantity} шт. × ${tenge(line.cost_price)}`}
           </Txt>
         )}
-        <Txt style={{ marginLeft: "auto", fontFamily: fonts.sansBold }}>{tenge(sum)}</Txt>
+        {!hideCosts && (
+          <Txt style={{ marginLeft: "auto", fontFamily: fonts.sansBold }}>{tenge(sum)}</Txt>
+        )}
       </View>
     </View>
   );
 }
 
+/**
+ * − and + beside the quantity (the shop's QuantityStepper shows the number as text; here it is a
+ * field too, for a box of 24).
+ */
+function StepButton({
+  icon,
+  label,
+  disabled,
+  onPress,
+}: {
+  icon: "add" | "remove";
+  label: string;
+  disabled: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      disabled={disabled}
+      onPress={onPress}
+      hitSlop={4}
+      style={({ pressed }) => [
+        styles.step,
+        disabled && { opacity: 0.35 },
+        pressed && { backgroundColor: colors.cream },
+      ]}
+    >
+      <Ionicons name={icon} size={18} color={colors.ink} />
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
+  step: {
+    width: 36,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: radius.sm,
+    backgroundColor: colors.white,
+  },
   line: {
     gap: 8,
     paddingVertical: 10,

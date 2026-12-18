@@ -513,3 +513,18 @@ def test_price_lists_and_receipts_go_down_in_the_price_history(
     assert client.post(f"/api/admin/receipts/{rid}/post", headers=h).status_code == 200
     receipt = f"Приёмка №{rid}"
     assert _history(client, h, coco100.product_id)[0] == (100, "cost", None, 9000, receipt)
+
+
+def test_price_list_in_the_links_upload_says_where_it_goes(client, auth, suppliers):
+    """The owner picked Канат's price list in «Сопоставление»: the answer names the right button."""
+    h = auth(UserRole.admin)
+    kanat = suppliers["kanat"]
+    files = {"file": ("price.xlsx", kanat_file([("CHANEL Coco EdP 50", 100.0)]), "x")}
+    r = client.post(f"/api/admin/suppliers/{kanat.id}/links/import", files=files, headers=h)
+    assert r.status_code in (400, 422), r.text
+    assert "Это прайс-лист" in r.text and "«Загрузить прайс»" in r.text
+
+    files = {"file": ("other.xlsx", _xlsx([["Что-то"], ["другое"]]), "x")}
+    r = client.post(f"/api/admin/suppliers/{kanat.id}/links/import", files=files, headers=h)
+    assert r.status_code in (400, 422), r.text
+    assert "Не найдена колонка «Строка прайса»" in r.text and "Это прайс-лист" not in r.text

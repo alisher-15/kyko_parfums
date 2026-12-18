@@ -72,3 +72,6 @@ export function openCategory(all: Node[], node: Pick<Category, "id" | "name">) {
     router.push({ pathname: "/collection", params: { category_id: node.id, title: node.name } });
   }
 }
+
+// The admin's pickers: only sections with products, with counts (plain logic, tested by node).
+export { sectionChoices, showAllLabel, subtreeIds, type SectionOption } from "./section-options";

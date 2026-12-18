@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { TIER_LABELS, money, volumeLabel } from "@/lib/format";
+import { promotionLabel } from "@/lib/promotion-title";
 import type { Order } from "@/lib/types";
 
 export function OrderItemsTable({
@@ -57,7 +58,7 @@ export function OrderItemsTable({
                     </div>
                   )}
                   <div className="text-[11px] text-gold">
-                    {i.promotion_title ? `Акция «${i.promotion_title}»` : TIER_LABELS[i.price_tier]}
+                    {i.promotion_title ? promotionLabel(i.promotion_title) : TIER_LABELS[i.price_tier]}
                   </div>
                 </td>
                 <td>

@@ -1,13 +1,15 @@
 """Point of sale: sales made in the physical shop are entered by an admin as store orders."""
 
 from dataclasses import dataclass
-from decimal import ROUND_HALF_UP, Decimal
+from datetime import date
+from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import Date, case, cast, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
+from app.config import get_settings
 from app.db import get_db
 from app.models import (
     Brand,
@@ -15,7 +17,9 @@ from app.models import (
     OrderChannel,
     OrderEventKind,
     OrderItem,
+    OrderReturn,
     OrderStatus,
+    PaymentMethod,
     PriceTier,
     Product,
     ProductVariant,
@@ -25,7 +29,7 @@ from app.models import (
     VariantBarcode,
     item_label,
 )
-from app.permissions import require_staff
+from app.permissions import Area, may, require_staff
 from app.pricing import (
     TIER_RANK,
     Deal,
@@ -33,13 +37,17 @@ from app.pricing import (
     discount_percent,
     max_tier_for_role,
     price_for_tier,
+    promo_price,
 )
 from app.schemas.admin import (
     AdminOrderOut,
+    PaymentSummary,
+    ShiftSummary,
     StoreQuoteIn,
     StoreQuoteLine,
     StoreQuoteOut,
     StoreSaleIn,
+    StoreSummaryOut,
     VariantSearchItem,
 )
 from app.services.orders import add_event, fmt_money, order_load_options, placed_before
@@ -49,8 +57,6 @@ from app.services.settings import get_pricing_settings
 from app.services.stock import move_stock
 
 router = APIRouter(prefix="/store")
-
-CENT = Decimal("0.01")
 
 
 def _image(v: ProductVariant) -> str | None:
@@ -115,6 +121,18 @@ def search_variants(
         # The cost is the owner's to see.
         items = [i.model_copy(update={"cost_price": None}) for i in items]
     return items
+
+
+@router.get("/variants/{variant_id}", response_model=VariantSearchItem)
+def get_variant(
+    variant_id: int, db: Session = Depends(get_db), user: User = Depends(require_staff)
+):
+    """One volume as the till shows it, for a link that opens the till with it («В чек»)."""
+    v = db.get(ProductVariant, variant_id)
+    if v is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Объём не найден")
+    item = variant_item(v)
+    return item if user.role == UserRole.admin else item.model_copy(update={"cost_price": None})
 
 
 @dataclass
@@ -197,7 +215,14 @@ def _price(db: Session, data: StoreQuoteIn | StoreSaleIn, lock: bool, user: User
         if v.stock < item.quantity:
             errors.append(f"{name}: на складе только {max(v.stock, 0)} шт.")
         list_price = price_for_tier(v, tier)
-        unit = (list_price * (100 - item.discount_percent) / 100).quantize(CENT, ROUND_HALF_UP)
+        if list_price <= 0:
+            # A volume at 0 ₸ would be sold for nothing (an old row, or one a file left unpriced).
+            errors.append(f"{name}: цена 0 ₸ — задайте цену в карточке товара, потом продавайте")
+        # The cashier's discount gives whole tenge, rounded as a promotion's (pricing.promo_price):
+        # never 11 979,5 ₸ on a receipt paid in cash.
+        unit = list_price
+        if item.discount_percent:
+            unit = promo_price(list_price, item.discount_percent)
         deal = deals.get(v.id)
         promo = deal_price(v, tier, deal)
         if promo is not None and promo < unit:
@@ -286,6 +311,7 @@ def create_sale(
         contact_phone=data.customer_phone or (customer.phone if customer else None),
         contact_email=customer.email if customer else None,
         comment=data.comment,
+        fiscal_receipt=data.fiscal_receipt,
         request_key=data.request_key,
     )
     db.add(order)
@@ -334,3 +360,101 @@ def _sale_out(db: Session, order_id: int) -> AdminOrderOut:
         .execution_options(populate_existing=True)
     )
     return AdminOrderOut.model_validate(order)
+
+
+def _shift(db: Session, day: date, user_id: int | None) -> ShiftSummary:
+    """Store sales made on `day`, payments of other orders marked that day and money given back
+    that day, by payment method; by one cashier (`user_id`) or by everyone (None). Refunds count
+    whatever the order's channel: cash given back at the till for a site order leaves the same
+    drawer, as the cash paid for one came into it."""
+    sale_day = cast(func.timezone(get_settings().timezone, Order.created_at), Date)
+    return_day = cast(func.timezone(get_settings().timezone, OrderReturn.created_at), Date)
+    by: dict[PaymentMethod | None, PaymentSummary] = {}
+
+    def row(method: PaymentMethod | None) -> PaymentSummary:
+        return by.setdefault(method, PaymentSummary(method=method))
+
+    sales = select(Order.payment_method, func.count(Order.id), func.sum(Order.total_amount)).where(
+        Order.channel == OrderChannel.store,
+        Order.status == OrderStatus.delivered,
+        sale_day == day,
+    )
+    if user_id is not None:
+        sales = sales.where(Order.created_by_id == user_id)
+    for method, cnt, total in db.execute(sales.group_by(Order.payment_method)):
+        r = row(method)
+        r.sales, r.sales_total = cnt, total or Decimal(0)
+    # Orders not sold at the till whose payment was marked that day (by this cashier): the money
+    # came into the same drawer, or the same Kaspi account, as the till's.
+    paid_day = cast(func.timezone(get_settings().timezone, Order.paid_at), Date)
+    payments = select(
+        Order.payment_method, func.count(Order.id), func.sum(Order.paid_amount)
+    ).where(Order.channel != OrderChannel.store, Order.paid_at.is_not(None), paid_day == day)
+    if user_id is not None:
+        payments = payments.where(Order.paid_by_id == user_id)
+    online_payments, online_paid = 0, Decimal(0)
+    for method, cnt, total in db.execute(payments.group_by(Order.payment_method)):
+        r = row(method)
+        r.sales += cnt
+        r.sales_total += total or Decimal(0)
+        online_payments += cnt
+        online_paid += total or Decimal(0)
+    online = Order.channel != OrderChannel.store
+    refunds = (
+        select(
+            OrderReturn.refund_method,
+            func.count(OrderReturn.id),
+            func.sum(OrderReturn.refund_amount),
+            func.count(OrderReturn.id).filter(online),
+            func.sum(OrderReturn.refund_amount).filter(online),
+        )
+        .join(Order, Order.id == OrderReturn.order_id)
+        .where(return_day == day)
+    )
+    if user_id is not None:
+        refunds = refunds.where(OrderReturn.created_by_id == user_id)
+    online_refunds, online_total = 0, Decimal(0)
+    for method, cnt, total, on_cnt, on_total in db.execute(
+        refunds.group_by(OrderReturn.refund_method)
+    ):
+        r = row(method)
+        r.refunds, r.refunds_total = cnt, total or Decimal(0)
+        online_refunds += on_cnt
+        online_total += on_total or Decimal(0)
+    order = {m: i for i, m in enumerate([*PaymentMethod, None])}
+    lines = sorted(by.values(), key=lambda r: order[r.method])
+    for r in lines:
+        r.net_total = r.sales_total - r.refunds_total
+    return ShiftSummary(
+        sales=sum(r.sales for r in lines),
+        sales_total=sum((r.sales_total for r in lines), Decimal(0)),
+        refunds=sum(r.refunds for r in lines),
+        refunds_total=sum((r.refunds_total for r in lines), Decimal(0)),
+        net_total=sum((r.net_total for r in lines), Decimal(0)),
+        by_payment=lines,
+        online_refunds=online_refunds,
+        online_refunds_total=online_total,
+        online_payments=online_payments,
+        online_payments_total=online_paid,
+    )
+
+
+@router.get("/summary", response_model=StoreSummaryOut)
+def shift_summary(
+    # A day in the shop's time zone; none = today.
+    day: date | None = Query(default=None, alias="date"),
+    db: Session = Depends(get_db),
+    user: User = Depends(require_staff),
+):
+    """«Итоги смены»: the till's sales and refunds of a day by payment method, the cashier's own
+    and, for the owner, everyone's."""
+    # The warehouse reads the till's search for receipts, but the shift is the till's.
+    if not may(user.role, Area.till):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Нет доступа к этому разделу")
+    if day is None:
+        day = db.scalar(select(cast(func.timezone(get_settings().timezone, func.now()), Date)))
+    return StoreSummaryOut(
+        date=day,
+        mine=_shift(db, day, user.id),
+        everyone=_shift(db, day, None) if user.role == UserRole.admin else None,
+    )

@@ -5,6 +5,8 @@ export type PricingMode = "order_total" | "item_quantity";
 export type OrderStatus = "new" | "processing" | "shipped" | "delivered" | "cancelled";
 export type OrderChannel = "online" | "store";
 export type PaymentMethod = "cash" | "card" | "transfer" | "other";
+/** Where the staff took an order they entered for a customer («Новый заказ»). */
+export type TakenVia = "whatsapp" | "instagram" | "phone" | "other";
 export type StockReason =
   | "online_order"
   | "store_sale"
@@ -185,6 +187,38 @@ export interface PromotionPublic {
   ends_on: string | null;
 }
 
+// ---------- Home page blocks ----------
+
+/** Who sees a home page block: everyone, retail buyers and guests (staff too), or wholesale buyers. */
+export type HomeBlockAudience = "all" | "retail" | "wholesale";
+
+/** A block the home page shows now, in order; a null title or subtitle means the site's own. */
+export interface HomeBlockPublic {
+  key: string;
+  title: string | null;
+  subtitle: string | null;
+}
+
+export interface HomePublic {
+  blocks: HomeBlockPublic[];
+}
+
+/** One block in the admin's «Главная страница»: its place, visibility, wording and dates. */
+export interface AdminHomeBlock {
+  key: string;
+  position: number;
+  hidden: boolean;
+  title: string | null;
+  subtitle: string | null;
+  starts_on: string | null;
+  ends_on: string | null;
+  audience: HomeBlockAudience;
+  default_title: string | null;
+  default_subtitle: string | null;
+  /** Whether the block has a heading the owner can change (the banners and the trust row don't). */
+  titled: boolean;
+}
+
 export interface ProductDetail extends ProductListItem {
   /** From the section down to the product's node, for the breadcrumbs. */
   category_path: { id: number; name: string }[];
@@ -195,13 +229,40 @@ export interface ProductDetail extends ProductListItem {
   variants: VariantPublic[];
 }
 
+/** A volume as the product page's HTML shows it before the viewer's own answer: no price, deal
+ *  or stock (a guest's prices would be the wrong ones for a wholesale buyer). */
+export type VariantShown = Pick<
+  VariantPublic,
+  "id" | "volume_ml" | "option" | "is_tester" | "is_decant" | "sku" | "photo_url"
+>;
+
+/** The product as the server renders it into the page (`shownProduct`): the guest's product
+ *  without prices, deals, stock or sales. The viewer's own ProductDetail fits it too. */
+export interface ProductShown
+  extends Omit<ProductDetail, "min_price" | "deal" | "tester" | "decant" | "sold" | "variants"> {
+  variants: VariantShown[];
+}
+
 export interface Filters {
   brands: (BrandBrief & { product_count: number })[];
   genders: Gender[];
   categories: string[];
+  /** The olfactory groups with their products, most common first (absent from older servers). */
+  category_counts?: NameCount[];
   types: string[];
   price_min: number | null;
   price_max: number | null;
+}
+
+export interface NameCount {
+  name: string;
+  count: number;
+}
+
+/** GET /admin/products/field-values: what the product form suggests, most common first. */
+export interface FieldValues {
+  groups: NameCount[];
+  longevity: NameCount[];
 }
 
 export interface PricingRules {
@@ -396,6 +457,43 @@ export interface AdminProduct {
   created_at: string;
   updated_at: string;
   variants: AdminVariant[];
+  /** Why customers can't buy it («скрыт», «нет цены», «все объёмы скрыты», «только пустые
+   * распивы», «распивы выключены»); null (or absent on older servers): on sale. */
+  not_sold_reason?: string | null;
+}
+
+/** POST /admin/products/{id}/decant-prices. */
+export interface DecantPricesResult {
+  product: AdminProduct;
+  changed: number;
+  show_decants: boolean;
+}
+
+/** POST /admin/products/decant-prices: one product of the bulk «Цены распивов». */
+export interface DecantBulkRow {
+  product_id: number;
+  brand: string;
+  name: string;
+  bottle_ml: number | null;
+  bottle_price: number | null;
+  per_ml: number | null;
+  decants: { variant_id: number; volume_ml: number; current: number; price: number | null; is_active: boolean }[];
+  problem: string | null;
+}
+
+export interface DecantBulkResult {
+  dry_run: boolean;
+  rows: DecantBulkRow[];
+  ready: number;
+  changed: number;
+  show_decants: boolean;
+}
+
+export type ProductsBulkAction = "show" | "hide" | "category" | "gender" | "is_new";
+
+export interface ProductsBulkResult {
+  updated: number;
+  not_sold: number;
 }
 
 export interface AdminUser extends User {
@@ -410,6 +508,14 @@ export interface AdminOrder extends Order {
   admin_note: string | null;
   /** Current stock of the order's volumes; below zero = backordered units not here yet. */
   variant_stock: Record<number, number>;
+  /** An order the staff entered for a customer: where it was taken (null: placed by them). */
+  taken_via?: TakenVia | null;
+  /** The payment of an order not sold at the till, as marked (method in payment_method). */
+  paid_at?: string | null;
+  paid_amount?: number | null;
+  paid_by_email?: string | null;
+  /** The cash register's fiscal check number, as typed. */
+  fiscal_receipt?: string | null;
 }
 
 export interface AdminOrderBrief {
@@ -426,6 +532,17 @@ export interface AdminOrderBrief {
   items_count: number;
   created_at: string;
   has_backorder: boolean;
+  /** The buyer's account; null for a guest or a walk-in customer. */
+  user_id?: number | null;
+  taken_via?: TakenVia | null;
+  /** When the payment of an order not sold at the till was marked. */
+  paid_at?: string | null;
+}
+
+/** Orders per status with the list's other filters (GET /admin/orders/counts). */
+export interface OrderCounts {
+  total: number;
+  by_status: Record<OrderStatus, number>;
 }
 
 export interface PricingSettings {
@@ -465,6 +582,12 @@ export interface Supplier {
   links: number;
   ignored: number;
   last_list: PriceListInfo | null;
+}
+
+/** A price list line marked «не наш товар» (GET /admin/suppliers/{id}/ignored). */
+export interface IgnoredLine {
+  line: string;
+  created_at: string;
 }
 
 export interface UnmatchedLine {
@@ -561,6 +684,10 @@ export interface ImportReport {
   /** Rows read as testers: a "Тестер" column, or "tester" in the name, volume or type. */
   tester_rows: number;
   barcodes_added: number;
+  /** The file has a stock column («Остаток»); how many volumes' stock it would change; written? */
+  stock_column?: boolean;
+  stock_changes?: number;
+  stock_written?: boolean;
   errors: { row: number; error: string }[];
   unmapped_columns: string[];
 }
@@ -587,10 +714,56 @@ export interface Stats {
   /** Active volumes with 1–5 left, and with none: each tile opens the products list so filtered. */
   variants_few: number;
   variants_out: number;
+  /** Products customers can't buy (hidden, or no volume on sale); older servers: absent. */
+  products_not_sold?: number;
   brands_total: number;
   /** Volumes customers ordered beyond stock: to get from a supplier. */
   variants_backordered: number;
   units_backordered: number;
+  /** The money figures' period in days (GET /admin/stats?days=); null = all time. */
+  period_days?: number | null;
+  /** Delivered orders in the period (store sales included). */
+  delivered_orders?: number;
+  /** Money given back today for store sales of earlier days. */
+  store_refunds_today_older?: number;
+  /** Today's store sales less returns of those very sales (store_revenue_today also takes off
+   * refunds given today for earlier sales: the figure installed apps show). */
+  store_sales_net_today?: number;
+  /** Drafts not posted yet. */
+  receipts_draft?: number;
+  counts_draft?: number;
+}
+
+/** «Итоги смены»: a day's store sales and refunds by payment method (GET /admin/store/summary). */
+export interface PaymentSummary {
+  method: PaymentMethod | null;
+  sales: number;
+  sales_total: number;
+  refunds: number;
+  refunds_total: number;
+  net_total: number;
+}
+
+export interface ShiftSummary {
+  sales: number;
+  sales_total: number;
+  refunds: number;
+  refunds_total: number;
+  net_total: number;
+  by_payment: PaymentSummary[];
+  /** Of the refunds: those for site and app orders (counted above too). */
+  online_refunds?: number;
+  online_refunds_total?: number;
+  /** Of the sales: payments of orders not sold at the till, marked that day (counted above too). */
+  online_payments?: number;
+  online_payments_total?: number;
+}
+
+export interface StoreSummary {
+  date: string;
+  mine: ShiftSummary;
+  /** Everyone's: the owner only. */
+  everyone: ShiftSummary | null;
 }
 
 // ---------- Store sales (POS) ----------
@@ -718,10 +891,13 @@ export interface ReceiptBrief {
   supplier: string | null;
   number: string | null;
   total_quantity: number;
-  total_cost: number;
+  /** null for the warehouse: purchase prices and costs are the owner's alone. */
+  total_cost: number | null;
   lines: number;
   created_at: string;
   posted_at: string | null;
+  /** True when the purchase prices are left out for this viewer (the warehouse role). */
+  costs_hidden?: boolean;
 }
 
 export interface Receipt extends ReceiptBrief {
@@ -758,6 +934,62 @@ export interface StockCount extends CountBrief {
   posted_by_email: string | null;
   items: CountLine[];
   touched_line_id: number | null;
+  /** Only in the answer of «Добавить их с 0»: lines added, and volumes left out (gone into a minus). */
+  zero_added?: number | null;
+  zero_skipped?: number | null;
+}
+
+/** «Что не отсканировано»: a volume that should be on the shelf and has no line in the count. */
+export interface MissingLine {
+  variant_id: number;
+  product_id: number;
+  label: string;
+  sku: string | null;
+  /** Stock plus units in orders not shipped yet. */
+  expected: number;
+}
+
+export interface MissingScope {
+  id: number;
+  name: string;
+  parent_id: number | null;
+  missing: number;
+}
+
+export interface MissingScopes {
+  brands: MissingScope[];
+  categories: MissingScope[];
+}
+
+/** «Заказ поставщику» (GET /admin/supplier-orders/{supplier_id}). */
+export interface SupplierOrderLine {
+  variant_id: number;
+  product_id: number;
+  label: string;
+  sku: string | null;
+  barcode: string | null;
+  stock: number;
+  /** Suggested: the minus covered, or up to the target. */
+  quantity: number;
+  price: number | null;
+  line: string | null;
+  /** Units already in draft receipts (ordered, not arrived): taken off `quantity`. */
+  in_drafts?: number;
+}
+
+export interface SupplierOrder {
+  supplier_id: number;
+  supplier: string;
+  is_main: boolean;
+  target: number;
+  lines: SupplierOrderLine[];
+  /** Volumes no supplier has a price for: listed on the main supplier's order only. */
+  no_price: SupplierOrderLine[];
+  elsewhere: { supplier_id: number; supplier: string; lines: number }[];
+  /** How many of those are listed on the main supplier's order instead of this one. */
+  no_price_elsewhere?: number;
+  main_supplier_id?: number | null;
+  main_supplier?: string | null;
 }
 
 // ---------- Promotions (admin) ----------
@@ -776,12 +1008,15 @@ export interface PromotionBrief {
   all_products: boolean;
   brands_count: number;
   products_count: number;
+  /** Catalog sections, each with everything under it. */
+  categories_count?: number;
   status: PromotionStatus;
 }
 
 export interface Promotion extends PromotionBrief {
   description: string | null;
   brands: BrandBrief[];
+  categories?: { id: number; name: string }[];
   products: { id: number; name: string; type: string | null; image_url: string | null; brand: BrandBrief }[];
   created_at: string;
   updated_at: string;
@@ -890,6 +1125,31 @@ export interface Analytics {
   sources: { source: string | null; sessions: number; orders: number }[];
 }
 
+/** «Продажи» in «Аналитика» (GET /admin/analytics/sales): orders placed in the period, not
+ * cancelled, net of returns. */
+export interface SalesProduct {
+  product_id: number | null;
+  brand: string;
+  name: string;
+  units: number;
+  revenue: number;
+  gross_profit: number | null;
+}
+
+export interface SalesReport {
+  days: number;
+  revenue: number;
+  orders: number;
+  average_check: number;
+  gross_profit: number;
+  costed_revenue: number;
+  top_by_revenue: SalesProduct[];
+  top_by_profit: SalesProduct[];
+  by_brand: { brand: string; units: number; revenue: number }[];
+  by_payment: { method: PaymentMethod | null; orders: number; revenue: number }[];
+  by_channel: { channel: "site" | "app" | "store"; orders: number; revenue: number }[];
+}
+
 /** What a price list line looks like as a card, and what the site already has for it. */
 export interface CardDraft {
   brand: string;
@@ -911,6 +1171,8 @@ export interface SimilarProduct {
   product_id: number;
   label: string;
   volumes: string[];
+  /** The same volumes with their ids, to link the line to one (older servers: absent). */
+  variants?: { variant_id: number; label: string }[];
 }
 
 export interface NewCardResult {

@@ -6,6 +6,7 @@ import type {
   PriceTier,
   PromotionStatus,
   StockReason,
+  TakenVia,
   UserRole,
 } from "./types";
 
@@ -169,6 +170,13 @@ export const PAYMENT_LABELS: Record<PaymentMethod, string> = {
   other: "Другое",
 };
 
+export const TAKEN_VIA_LABELS: Record<TakenVia, string> = {
+  whatsapp: "WhatsApp",
+  instagram: "Instagram",
+  phone: "Телефон",
+  other: "Другое",
+};
+
 export const STOCK_REASON_LABELS: Record<StockReason, string> = {
   online_order: "Заказ на сайте",
   store_sale: "Продажа в магазине",
@@ -178,8 +186,14 @@ export const STOCK_REASON_LABELS: Record<StockReason, string> = {
   order_edit: "Изменение заказа",
   return: "Возврат покупателя",
   receipt: "Приёмка",
-  inventory: "Инвентаризация",
+  inventory: "Пересчёт",
 };
+
+/** A Kazakhstan phone written in full: +7 and ten digits (8 and ten digits counts too). */
+export function isFullPhone(value: string): boolean {
+  const digits = value.replace(/\D/g, "");
+  return digits.length === 11 && (digits[0] === "7" || digits[0] === "8");
+}
 
 /**
  * A phone number as it is typed, in the Kazakhstan format: «+7 701 234 56 78». The country

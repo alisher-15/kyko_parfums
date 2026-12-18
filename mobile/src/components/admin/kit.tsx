@@ -17,6 +17,7 @@ import {
 import { ProductImage } from "@/components/product";
 import { Card, Chip, EmptyState, Loader, Muted, Title, Txt } from "@/components/ui";
 import type { VariantSearchItem } from "@/lib/admin-types";
+import { pickerShown, type PickerOption } from "@/lib/chip-picker";
 import { useAuth } from "@/lib/auth";
 import { tenge, volumeLabel } from "@/lib/format";
 import { useApi } from "@/lib/queries";
@@ -82,7 +83,7 @@ export function Block({
     <Card style={[{ gap: 12 }, style]}>
       {(title || right) && (
         <View style={styles.blockHead}>
-          {title && <Title style={{ fontSize: 22, flex: 1 }}>{title}</Title>}
+          {title && <Title style={{ fontSize: 20, lineHeight: 25, flex: 1 }}>{title}</Title>}
           {right}
         </View>
       )}
@@ -357,60 +358,129 @@ export function Toggle({
   );
 }
 
-/** One choice out of a few, as chips that wrap: a brand, a gender, a supplier. */
 /** Over this many options the picker gets a search field and shows the first matches only. */
 const PICKER_SEARCH_FROM = 12;
 const PICKER_SHOWN = 24;
 
+/**
+ * One choice out of a few, as chips that wrap: a brand, a gender, a supplier. Over a dozen options
+ * it gets a search and shows the first `shown` matches; the chosen one always stays in sight, and
+ * with `clearable` it carries a × that clears it. An option's `search` is what the search looks in
+ * when the label has more («Chanel · 42»). `pinned` options stay right after `allowNone`, outside
+ * the search and the limit («Без раздела»).
+ */
 export function ChipPicker<T extends string | number>({
   label,
   value,
   options,
   onChange,
   allowNone,
+  pinned = [],
+  shown: limit = PICKER_SHOWN,
+  placeholder,
+  clearable = false,
+  onCreate,
+  createLabel = "Создать",
 }: {
   label?: string;
   value: T | null;
-  options: { value: T; label: string }[];
+  options: PickerOption<T>[];
   onChange: (value: T | null) => void;
   allowNone?: string;
+  pinned?: PickerOption<T>[];
+  /** How many matches to show before «Ещё N — уточните поиск». */
+  shown?: number;
+  placeholder?: string;
+  clearable?: boolean;
+  /** With it, a search that matches no option exactly offers «+ {createLabel} «typed»». */
+  onCreate?: (name: string) => Promise<void>;
+  createLabel?: string;
 }) {
   // A hundred brands from the price lists must not be a wall of chips: search, then pick.
   const [q, setQ] = useState("");
-  const searchable = options.length > PICKER_SEARCH_FROM;
-  const needle = q.trim().toLowerCase();
-  const matching = needle ? options.filter((o) => o.label.toLowerCase().includes(needle)) : options;
-  const selected = options.find((o) => o.value === value);
-  const shown = searchable
-    ? [
-        ...(selected && !matching.slice(0, PICKER_SHOWN).includes(selected) ? [selected] : []),
-        ...matching.slice(0, PICKER_SHOWN),
-      ]
-    : options;
-  const hidden = searchable ? Math.max(matching.length - PICKER_SHOWN, 0) : 0;
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const searchable = options.length > PICKER_SEARCH_FROM || !!onCreate;
+  const needle = searchable ? q.trim() : "";
+  const picked = pickerShown(options, {
+    query: needle,
+    selected: value,
+    limit: searchable ? limit : options.length,
+  });
   return (
     <View style={{ gap: 6 }}>
       {label && <Text style={styles.label}>{label}</Text>}
       {searchable && (
-        <SearchBox value={q} onChange={setQ} placeholder={`Найти: ${options.length} вариантов`} />
+        <SearchBox
+          value={q}
+          onChange={setQ}
+          placeholder={placeholder ?? `Найти: ${options.length} вариантов`}
+        />
       )}
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
         {allowNone && !needle && (
           <Chip label={allowNone} active={value === null} onPress={() => onChange(null)} />
         )}
-        {shown.map((o) => (
+        {pinned.map((o) => (
           <Chip
-            key={String(o.value)}
+            key={`pinned-${String(o.value)}`}
             label={o.label}
             active={o.value === value}
             onPress={() => onChange(o.value)}
           />
         ))}
+        {picked.shown.map((o) =>
+          clearable && o.value === value ? (
+            <Pressable
+              key={String(o.value)}
+              onPress={() => onChange(null)}
+              accessibilityRole="button"
+              accessibilityLabel={`${o.label}: убрать`}
+              style={styles.picked}
+            >
+              <Text style={styles.pickedText} numberOfLines={1}>
+                {o.label}
+              </Text>
+              <Ionicons name="close" size={15} color={colors.white} />
+            </Pressable>
+          ) : (
+            <Chip
+              key={String(o.value)}
+              label={o.label}
+              active={o.value === value}
+              onPress={() => onChange(o.value)}
+            />
+          ),
+        )}
       </View>
-      {hidden > 0 && <Muted style={{ fontSize: 12 }}>Ещё {hidden} — уточните поиск</Muted>}
-      {searchable && needle && matching.length === 0 && (
+      {picked.hidden > 0 && (
+        <Muted style={{ fontSize: 12 }}>Ещё {picked.hidden} — уточните поиск</Muted>
+      )}
+      {needle && picked.matching === 0 && !onCreate && (
         <Muted style={{ fontSize: 12 }}>Ничего не найдено</Muted>
       )}
+      {onCreate &&
+        needle &&
+        !options.some((o) => o.label.trim().toLowerCase() === needle.toLowerCase()) && (
+          <Chip
+            label={creating ? "Создаём…" : `+ ${createLabel} «${q.trim()}»`}
+            onPress={
+              creating
+                ? undefined
+                : () => {
+                    setCreating(true);
+                    setCreateError(null);
+                    onCreate(q.trim())
+                      .then(() => setQ(""))
+                      .catch((e: unknown) =>
+                        setCreateError(e instanceof Error ? e.message : String(e)),
+                      )
+                      .finally(() => setCreating(false));
+                  }
+            }
+          />
+        )}
+      {createError && <Muted style={{ fontSize: 12, color: colors.danger }}>{createError}</Muted>}
     </View>
   );
 }
@@ -428,7 +498,7 @@ export function moneyText(value: number | null | undefined): string {
 }
 
 const styles = StyleSheet.create({
-  toggle: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 40 },
+  toggle: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 44 },
   label: { fontFamily: fonts.sansSemi, fontSize: 12, letterSpacing: 0.4, color: colors.muted },
   blockHead: { flexDirection: "row", alignItems: "center", gap: 8 },
   kv: { flexDirection: "row", justifyContent: "space-between", gap: 12 },
@@ -472,4 +542,19 @@ const styles = StyleSheet.create({
     alignSelf: "flex-start",
   },
   pillText: { fontFamily: fonts.sansBold, fontSize: 11 },
+  // A chosen chip with its ×, the look of an active `Chip`.
+  picked: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    borderWidth: 1,
+    borderColor: colors.velvet,
+    backgroundColor: colors.velvet,
+    borderRadius: radius.sm,
+    paddingLeft: 12,
+    paddingRight: 8,
+    paddingVertical: 7,
+    maxWidth: "100%",
+  },
+  pickedText: { flexShrink: 1, fontFamily: fonts.sansMedium, fontSize: 13, color: colors.white },
 });

@@ -34,6 +34,8 @@ export function ReceiptView({ id }: { id: number }) {
 
   const draft = receipt.status === "draft";
   const base = `/admin/receipts/${id}`;
+  // The warehouse receives goods without purchase prices: the server leaves them out.
+  const hideCosts = receipt.costs_hidden === true;
 
   const run = async (fn: () => Promise<Receipt | void>, okText?: string) => {
     setBusy(true);
@@ -75,9 +77,11 @@ export function ReceiptView({ id }: { id: number }) {
       ok: true,
       title: line.label,
       detail: [
-        line.cost_price !== null
-          ? `Закупочная цена ${money(line.cost_price)}`
-          : "Закупочная цена не указана",
+        hideCosts
+          ? null
+          : line.cost_price !== null
+            ? `Закупочная цена ${money(line.cost_price)}`
+            : "Закупочная цена не указана",
         supplierPrices(line),
       ]
         .filter(Boolean)
@@ -167,8 +171,13 @@ export function ReceiptView({ id }: { id: number }) {
         <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="font-serif text-2xl font-semibold">Товары</h2>
           <span className="text-sm text-muted">
-            {receipt.items.length} поз. · {receipt.total_quantity} шт. · на сумму{" "}
-            <b className="text-ink">{money(receipt.total_cost)}</b>
+            {receipt.items.length} поз. · {receipt.total_quantity} шт.
+            {!hideCosts && (
+              <>
+                {" "}
+                · на сумму <b className="text-ink">{money(receipt.total_cost)}</b>
+              </>
+            )}
           </span>
         </div>
         {receipt.items.length === 0 ? (
@@ -182,14 +191,16 @@ export function ReceiptView({ id }: { id: number }) {
                 key={`${line.id}-${line.quantity}-${line.cost_price}`}
                 line={line}
                 draft={draft}
+                hideCosts={hideCosts}
                 highlight={line.id === receipt.touched_line_id}
                 disabled={busy}
                 onChange={(body) =>
                   run(() => api<Receipt>(`${base}/lines/${line.id}`, { method: "PATCH", body }))
                 }
-                onDelete={() =>
-                  run(() => api<Receipt>(`${base}/lines/${line.id}`, { method: "DELETE" }))
-                }
+                onDelete={() => {
+                  if (!confirm(`Убрать из приёмки «${line.label}» (${line.quantity} шт.)?`)) return;
+                  void run(() => api<Receipt>(`${base}/lines/${line.id}`, { method: "DELETE" }));
+                }}
               />
             ))}
           </ul>
@@ -198,7 +209,7 @@ export function ReceiptView({ id }: { id: number }) {
 
       {draft ? (
         <div className="card space-y-3 p-4">
-          {withoutCost > 0 && receipt.items.length > 0 && (
+          {!hideCosts && withoutCost > 0 && receipt.items.length > 0 && (
             <p className="text-sm text-amber-700">
               У {withoutCost} поз. не указана закупочная цена: их себестоимость не изменится, а
               маржа по ним не посчитается.
@@ -263,6 +274,8 @@ export function ReceiptView({ id }: { id: number }) {
   );
 }
 
+const OTHER = "__other";
+
 function ReceiptHeader({ receipt, onSaved }: { receipt: Receipt; onSaved: (r: Receipt) => void }) {
   const initial = {
     supplier: receipt.supplier ?? "",
@@ -274,7 +287,12 @@ function ReceiptHeader({ receipt, onSaved }: { receipt: Receipt; onSaved: (r: Re
   const [error, setError] = useState<string | null>(null);
   const { data: suppliers } = useApi<string[]>(
     receipt.status === "draft" ? "/admin/receipts/suppliers" : null,
+    { query: { registered: true } },
   );
+  // «Другой…»: a supplier that is not in «Поставщики», typed by hand.
+  const [other, setOther] = useState(false);
+  const known = suppliers?.find((n) => n.toLowerCase() === form.supplier.trim().toLowerCase());
+  const choice = other || (form.supplier.trim() && suppliers && !known) ? OTHER : (known ?? "");
   const dirty = JSON.stringify(form) !== JSON.stringify(initial);
 
   if (receipt.status !== "draft") {
@@ -311,22 +329,46 @@ function ReceiptHeader({ receipt, onSaved }: { receipt: Receipt; onSaved: (r: Re
   return (
     <div className="card p-4">
       <div className="grid gap-3 sm:grid-cols-3">
-        <label className="block">
-          <span className="label">Поставщик</span>
-          <input
-            className="input"
-            list="receipt-suppliers"
-            value={form.supplier}
-            onChange={(e) => setForm({ ...form, supplier: e.target.value })}
-          />
-          <datalist id="receipt-suppliers">
-            {suppliers?.map((s) => <option key={s} value={s} />)}
-          </datalist>
+        <div className="block">
+          <label className="block">
+            <span className="label">Поставщик</span>
+            {/* aria-label: the label wraps the options too, so its text alone isn't the name. */}
+            <select
+              className="input"
+              aria-label="Поставщик"
+              value={choice}
+              onChange={(e) => {
+                const v = e.target.value;
+                setOther(v === OTHER);
+                setForm({ ...form, supplier: v === OTHER ? (known ? "" : form.supplier) : v });
+              }}
+            >
+              <option value="">— не указан —</option>
+              {suppliers?.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+              <option value={OTHER}>Другой…</option>
+            </select>
+          </label>
+          {choice === OTHER && (
+            <label className="mt-2 block">
+              <input
+                className="input"
+                aria-label="Другой поставщик"
+                placeholder="Имя поставщика"
+                autoFocus={other}
+                value={form.supplier}
+                onChange={(e) => setForm({ ...form, supplier: e.target.value })}
+              />
+            </label>
+          )}
           <span className="mt-1 block text-xs text-muted">
-            Закупочная цена новых строк — из прайса этого поставщика («Поставщики»); поле пустое —
-            из прайса основного.
+            Закупочная цена новых строк — из прайса этого поставщика («Поставщики»); не указан —
+            из прайса основного; другой — из прошлой приёмки или себестоимости.
           </span>
-        </label>
+        </div>
         <label className="block">
           <span className="label">№ накладной</span>
           <input
@@ -354,16 +396,19 @@ function ReceiptHeader({ receipt, onSaved }: { receipt: Receipt; onSaved: (r: Re
   );
 }
 
-/** «Канат: 9 000 ₸ · Эрик: —»: what each supplier's price list asks for the volume. */
+/** «Канат: 9 000 ₸ · Эрик: 9 500 ₸»: what each supplier's price list asks for the volume. */
 function supplierPrices(line: ReceiptLine): string {
   return line.supplier_prices
-    .map((p) => `${p.supplier}: ${p.price === null ? "—" : money(p.price)}`)
+    // Only the suppliers with a price for this volume: a long list of «—» says nothing.
+    .filter((p) => p.price !== null)
+    .map((p) => `${p.supplier}: ${money(p.price!)}`)
     .join(" · ");
 }
 
 function LineRow({
   line,
   draft,
+  hideCosts,
   highlight,
   disabled,
   onChange,
@@ -371,6 +416,7 @@ function LineRow({
 }: {
   line: ReceiptLine;
   draft: boolean;
+  hideCosts: boolean;
   highlight: boolean;
   disabled: boolean;
   onChange: (body: { quantity?: number; cost_price?: number | null }) => void;
@@ -412,7 +458,7 @@ function LineRow({
             </span>
           )}
         </div>
-        {line.supplier_prices.length > 0 && (
+        {supplierPrices(line) && (
           <div className="text-xs text-muted">{supplierPrices(line)}</div>
         )}
       </div>
@@ -430,26 +476,30 @@ function LineRow({
               onKeyDown={(e) => e.key === "Enter" && commitQty()}
             />
           </label>
-          <label className="flex items-center gap-1 text-xs text-muted">
-            Цена, {CURRENCY}
-            <input
-              className="input w-28 px-2 py-1 text-right"
-              inputMode="decimal"
-              placeholder="не указана"
-              value={cost}
-              disabled={disabled}
-              onChange={(e) => setCost(e.target.value.replace(/[^\d.,\s]/g, ""))}
-              onBlur={commitCost}
-              onKeyDown={(e) => e.key === "Enter" && commitCost()}
-            />
-          </label>
+          {!hideCosts && (
+            <label className="flex items-center gap-1 text-xs text-muted">
+              Цена, {CURRENCY}
+              <input
+                className="input w-28 px-2 py-1 text-right"
+                inputMode="decimal"
+                placeholder="не указана"
+                value={cost}
+                disabled={disabled}
+                onChange={(e) => setCost(e.target.value.replace(/[^\d.,\s]/g, ""))}
+                onBlur={commitCost}
+                onKeyDown={(e) => e.key === "Enter" && commitCost()}
+              />
+            </label>
+          )}
         </>
       ) : (
         <span className="text-sm">
-          {line.quantity} шт. × {money(line.cost_price)}
+          {line.quantity} шт.{!hideCosts && <> × {money(line.cost_price)}</>}
         </span>
       )}
-      <span className="w-28 text-right font-semibold tabular-nums">{money(sum)}</span>
+      {!hideCosts && (
+        <span className="w-28 text-right font-semibold tabular-nums">{money(sum)}</span>
+      )}
       {draft && (
         <button
           className="text-muted hover:text-red-600"

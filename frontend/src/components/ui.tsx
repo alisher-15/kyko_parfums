@@ -108,40 +108,74 @@ export function Pagination({
   total,
   pageSize,
   onChange,
+  href,
 }: {
   page: number;
   total: number;
   pageSize: number;
   onChange: (page: number) => void;
+  /** The page's own address: the pages become links search engines follow (the storefront's
+   *  catalog). A plain click still calls `onChange`; a middle click or Ctrl/⌘ opens the address. */
+  href?: (page: number) => string;
 }) {
   const pages = Math.max(1, Math.ceil(total / pageSize));
   if (pages <= 1) return null;
   const around = new Set([1, pages, page - 1, page, page + 1].filter((p) => p >= 1 && p <= pages));
   const list = [...around].sort((a, b) => a - b);
+  const go = (target: number, label: ReactNode, className: string, extra: { "aria-current"?: "page"; "aria-label"?: string } = {}, rel?: string) => {
+    const disabled = target < 1 || target > pages;
+    if (!href) {
+      return (
+        <button className={className} disabled={disabled} onClick={() => onChange(target)} {...extra}>
+          {label}
+        </button>
+      );
+    }
+    if (disabled) {
+      // A link with nowhere to go (← on the first page): read as a disabled link, not as text.
+      return (
+        <span
+          role="link"
+          aria-disabled="true"
+          className={`${className} pointer-events-none opacity-50`}
+          aria-label={extra["aria-label"]}
+        >
+          {label}
+        </span>
+      );
+    }
+    return (
+      <Link
+        href={href(target)}
+        className={className}
+        scroll={false}
+        rel={rel}
+        // A click is handled in place; no need to load every page shown in advance.
+        prefetch={false}
+        onClick={(e) => {
+          // Let the browser open a new tab or window; a plain click stays in the list as before.
+          if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+          e.preventDefault();
+          onChange(target);
+        }}
+        {...extra}
+      >
+        {label}
+      </Link>
+    );
+  };
   return (
     <nav className="mt-8 flex flex-wrap items-center justify-center gap-1" aria-label="Страницы">
-      <button className="btn btn-outline btn-sm" disabled={page <= 1} onClick={() => onChange(page - 1)}>
-        ←
-      </button>
+      {go(page - 1, "←", "btn btn-outline btn-sm", { "aria-label": "Предыдущая страница" }, "prev")}
       {list.map((p, i) => (
         <span key={p} className="flex items-center gap-1">
           {i > 0 && p - list[i - 1] > 1 && <span className="px-1 text-muted">…</span>}
-          <button
-            className={`btn btn-sm ${p === page ? "btn-primary" : "btn-outline"}`}
-            onClick={() => onChange(p)}
-            aria-current={p === page ? "page" : undefined}
-          >
-            {p}
-          </button>
+          {go(p, p, `btn btn-sm ${p === page ? "btn-primary" : "btn-outline"}`, {
+            "aria-current": p === page ? "page" : undefined,
+          })}
         </span>
       ))}
-      <button
-        className="btn btn-outline btn-sm"
-        disabled={page >= pages}
-        onClick={() => onChange(page + 1)}
-      >
-        →
-      </button>
+      {go(page + 1, "→", "btn btn-outline btn-sm", { "aria-label": "Следующая страница" }, "next")}
     </nav>
   );
 }

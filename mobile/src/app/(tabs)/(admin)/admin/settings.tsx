@@ -50,23 +50,93 @@ export default function SettingsScreen() {
 
 // ---------- Prices, thresholds, discounts ----------
 
+/** What the decants switch changes for customers: the catalog, products, home, the cart. */
+function refreshShop(queryClient: ReturnType<typeof useQueryClient>) {
+  void queryClient.invalidateQueries({
+    predicate: (q) => {
+      const path = q.queryKey[0];
+      return (
+        typeof path === "string" &&
+        /^\/(products|filters|home|categories|brands|promotions|cart|admin\/products)/.test(path)
+      );
+    },
+  });
+}
+
 function Pricing() {
   const settings = useApi<PricingSettings>("/admin/settings/pricing");
-  // Lives here: the form starts over with fresh data after saving.
+  // Lives here: the form starts over with fresh data after its own «Сохранить» (not after the
+  // decants switch, so half-typed prices survive it).
   const [saved, setSaved] = useState(false);
+  const [version, setVersion] = useState(0);
   if (settings.error && !settings.data)
     return <Notice tone="error">{settings.error.message}</Notice>;
   if (!settings.data) return <Loader />;
   return (
-    <PricingForm
-      key={settings.data.updated_at ?? "new"}
-      initial={settings.data}
-      saved={saved}
-      onSaved={() => {
-        setSaved(true);
-        void settings.refetch();
-      }}
-    />
+    <>
+      <Decants settings={settings.data} />
+      <PricingForm
+        key={version}
+        initial={settings.data}
+        saved={saved}
+        onSaved={() => {
+          setSaved(true);
+          void settings.refetch().then(() => setVersion((v) => v + 1));
+        }}
+      />
+    </>
+  );
+}
+
+/**
+ * The everyday switch: saves the moment it is flipped, and only itself (PATCH), so it never
+ * resends thresholds or the till's discount read before a save of the form below. Turning it off
+ * hides every decant from customers, so that asks first.
+ */
+function Decants({ settings }: { settings: PricingSettings }) {
+  const queryClient = useQueryClient();
+  // The flip being saved; the saved value otherwise (so a refetch shows what the server has).
+  const [pending, setPending] = useState<boolean | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const on = pending ?? settings.show_decants ?? true;
+  const flip = async (value: boolean) => {
+    if (
+      !value &&
+      !(await confirm(
+        "Скрыть все распивы?",
+        "Покупатели на сайте и в приложении перестанут их видеть. В админке и на кассе они останутся.",
+        "Скрыть",
+      ))
+    )
+      return;
+    setPending(value);
+    setError(null);
+    try {
+      const fresh = await api<PricingSettings>("/admin/settings/pricing", {
+        method: "PATCH",
+        body: { show_decants: value },
+      });
+      queryClient.setQueryData(["/admin/settings/pricing", null], fresh);
+      refreshShop(queryClient);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setPending(null);
+    }
+  };
+  return (
+    <Block title="Распивы">
+      <Toggle
+        label="Показывать распивы"
+        hint="На сайте и в приложении. Обычно включено; выключите, чтобы разом убрать все распивы у покупателей (в админке и на кассе они остаются). Сохраняется сразу."
+        value={on}
+        onChange={(v) => {
+          if (pending === null) void flip(v);
+        }}
+        testID="settings-show-decants"
+      />
+      {error && <Notice tone="error">{error}</Notice>}
+    </Block>
   );
 }
 
@@ -88,11 +158,11 @@ function PricingForm({
     bulk_min_item_qty: String(initial.bulk_min_item_qty),
     max_store_discount_percent: String(initial.max_store_discount_percent),
     show_next_tier: initial.show_next_tier,
-    show_decants: initial.show_decants ?? true,
     next_tier_terms: initial.next_tier_terms ?? "",
   });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [more, setMore] = useState(false);
   const set = (key: keyof typeof form) => (text: string) => setForm({ ...form, [key]: text });
   const num = (s: string, empty: number) => Number(s.replace(/\s/g, "").replace(",", ".") || empty);
 
@@ -110,7 +180,7 @@ function PricingForm({
           bulk_min_item_qty: num(form.bulk_min_item_qty, 1),
           max_store_discount_percent: num(form.max_store_discount_percent, 0),
           show_next_tier: form.show_next_tier,
-          show_decants: form.show_decants,
+          // show_decants left out: the server keeps it, as the switch above saved it.
           next_tier_terms: form.next_tier_terms.trim() || null,
         },
       });
@@ -125,64 +195,7 @@ function PricingForm({
   };
 
   return (
-    <Block title="Цены, пороги и скидки">
-      <Muted style={{ fontSize: 13 }}>
-        Роль покупателя определяет лучшую доступную ему цену, а порог — когда она применяется. Если
-        порог не достигнут, заказ считается по рознице.
-      </Muted>
-      <Mode
-        value="order_total"
-        current={form.mode}
-        onSelect={(mode) => setForm({ ...form, mode })}
-        title="По сумме заказа"
-        text="Оптовая цена на весь заказ, если его сумма (по оптовым ценам) не меньше порога."
-      />
-      <Mode
-        value="item_quantity"
-        current={form.mode}
-        onSelect={(mode) => setForm({ ...form, mode })}
-        title="По количеству единиц"
-        text="Оптовая цена на позицию, если её количество в заказе не меньше порога."
-      />
-      {form.mode === "order_total" ? (
-        <>
-          <Field
-            label="Опт: минимальная сумма, ₸"
-            hint="0 — без порога"
-            keyboardType="numeric"
-            value={form.wholesale_min_order_amount}
-            onChangeText={set("wholesale_min_order_amount")}
-          />
-          <Field
-            label="Крупный опт: минимальная сумма, ₸"
-            keyboardType="numeric"
-            value={form.bulk_min_order_amount}
-            onChangeText={set("bulk_min_order_amount")}
-          />
-        </>
-      ) : (
-        <>
-          <Field
-            label="Опт: минимум штук одной позиции"
-            hint="1 — без порога"
-            keyboardType="number-pad"
-            value={form.wholesale_min_item_qty}
-            onChangeText={set("wholesale_min_item_qty")}
-          />
-          <Field
-            label="Крупный опт: минимум штук одной позиции"
-            keyboardType="number-pad"
-            value={form.bulk_min_item_qty}
-            onChangeText={set("bulk_min_item_qty")}
-          />
-        </>
-      )}
-      <Toggle
-        label="Показывать распивы на сайте и в приложении"
-        hint="Общий выключатель: обычно включён. Выключите, чтобы разом убрать все распивы у покупателей (в админке и на кассе они остаются). Покупатель видит распив с галочкой «На сайте» и ценой."
-        value={form.show_decants}
-        onChange={(v) => setForm({ ...form, show_decants: v })}
-      />
+    <Block title="Цены и скидки">
       <Toggle
         label="Показывать оптовикам цену крупного опта"
         hint="«Ваша следующая цена» с кнопкой «Запросить крупный опт». Рознице и гостям оптовые цены не видны никогда."
@@ -197,13 +210,78 @@ function PricingForm({
         onChangeText={set("next_tier_terms")}
       />
       <Field
-        label="Максимальная скидка в магазине, %"
+        label="Максимальная скидка на кассе, %"
         hint="Сколько кассир может дать на позицию"
         keyboardType="decimal-pad"
         value={form.max_store_discount_percent}
         onChangeText={set("max_store_discount_percent")}
         testID="settings-max-discount"
       />
+      <Pressable
+        accessibilityRole="button"
+        aria-expanded={more}
+        onPress={() => setMore(!more)}
+        style={styles.more}
+        testID="settings-more"
+      >
+        <Txt style={{ fontFamily: fonts.sansSemi, flex: 1 }}>Дополнительно: пороги оптовых цен</Txt>
+        <Muted>{more ? "Скрыть" : "Показать"}</Muted>
+      </Pressable>
+      {more && (
+        <>
+          <Muted style={{ fontSize: 13 }}>
+            Роль покупателя определяет лучшую доступную ему цену, а порог — когда она применяется.
+            Если порог не достигнут, заказ считается по рознице.
+          </Muted>
+          <Mode
+            value="order_total"
+            current={form.mode}
+            onSelect={(mode) => setForm({ ...form, mode })}
+            title="По сумме заказа"
+            text="Оптовая цена на весь заказ, если его сумма (по оптовым ценам) не меньше порога."
+          />
+          <Mode
+            value="item_quantity"
+            current={form.mode}
+            onSelect={(mode) => setForm({ ...form, mode })}
+            title="По количеству единиц"
+            text="Оптовая цена на позицию, если её количество в заказе не меньше порога."
+          />
+          {form.mode === "order_total" ? (
+            <>
+              <Field
+                label="Опт: минимальная сумма, ₸"
+                hint="0 — без порога"
+                keyboardType="numeric"
+                value={form.wholesale_min_order_amount}
+                onChangeText={set("wholesale_min_order_amount")}
+              />
+              <Field
+                label="Крупный опт: минимальная сумма, ₸"
+                keyboardType="numeric"
+                value={form.bulk_min_order_amount}
+                onChangeText={set("bulk_min_order_amount")}
+              />
+            </>
+          ) : (
+            <>
+              <Field
+                label="Опт: минимум штук одной позиции"
+                hint="1 — без порога"
+                keyboardType="number-pad"
+                value={form.wholesale_min_item_qty}
+                onChangeText={set("wholesale_min_item_qty")}
+              />
+              <Field
+                label="Крупный опт: минимум штук одной позиции"
+                keyboardType="number-pad"
+                value={form.bulk_min_item_qty}
+                onChangeText={set("bulk_min_item_qty")}
+              />
+            </>
+          )}
+        </>
+      )}
       {error && <Notice tone="error">{error}</Notice>}
       {saved && !error && (
         <Notice tone="success">Настройки сохранены — новые правила уже действуют.</Notice>
@@ -702,6 +780,14 @@ function LinkRow({ title, hint, url }: { title: string; hint: string; url: strin
 }
 
 const styles = StyleSheet.create({
+  more: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 10,
+    borderTopWidth: 1,
+    borderTopColor: colors.line,
+  },
   mode: {
     flexDirection: "row",
     gap: 10,

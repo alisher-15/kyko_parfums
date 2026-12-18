@@ -6,7 +6,7 @@ from zipfile import BadZipFile
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
 from openpyxl.utils.exceptions import InvalidFileException
-from sqlalchemy import func, select
+from sqlalchemy import Date, and_, cast, func, select, true
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
@@ -16,6 +16,7 @@ from app.db import get_db
 from app.deps import require_admin
 from app.models import (
     Brand,
+    DocumentStatus,
     Order,
     OrderChannel,
     OrderItem,
@@ -24,6 +25,8 @@ from app.models import (
     OrderStatus,
     Product,
     ProductVariant,
+    StockCount,
+    StockReceipt,
     User,
     UserRole,
 )
@@ -31,10 +34,11 @@ from app.schemas.admin import (
     ImportReport,
     PricingSettingsIO,
     PricingSettingsOut,
+    PricingSettingsPatch,
     StatsOut,
     UploadOut,
 )
-from app.services import storage
+from app.services import decants, storage
 from app.services.images import NotAnImage, prepare_upload
 from app.services.importer import build_export, build_template, import_catalog
 from app.services.settings import get_pricing_settings
@@ -63,6 +67,16 @@ def update_pricing(data: PricingSettingsIO, db: Session = Depends(get_db)):
         # Left out by an older client: the switch for decants stays as it is.
         if k == "show_decants" and v is None:
             continue
+        setattr(s, k, v)
+    db.commit()
+    db.refresh(s)
+    return s
+
+
+@router.patch("/settings/pricing", response_model=PricingSettingsOut)
+def patch_pricing(data: PricingSettingsPatch, db: Session = Depends(get_db)):
+    s = get_pricing_settings(db)
+    for k, v in data.model_dump(exclude_unset=True).items():
         setattr(s, k, v)
     db.commit()
     db.refresh(s)
@@ -110,6 +124,9 @@ async def import_catalog_file(
     file: UploadFile = File(...),
     dry_run: bool = Query(default=False),
     sheet: str | None = Query(default=None),
+    # Write the file's «Остаток» column. True by default, as installed apps expect; the admin
+    # panel sends false unless the owner ticks «Записать остатки из файла».
+    stock: bool = Query(default=True),
     db: Session = Depends(get_db),
     admin: User = Depends(require_admin),
 ):
@@ -124,7 +141,14 @@ async def import_catalog_file(
     try:
         # Parsing + DB work is blocking: keep it off the event loop.
         return await run_in_threadpool(
-            import_catalog, db, content, filename, sheet=sheet, dry_run=dry_run, user=admin
+            import_catalog,
+            db,
+            content,
+            filename,
+            sheet=sheet,
+            dry_run=dry_run,
+            user=admin,
+            stock=stock,
         )
     except (ValueError, KeyError, BadZipFile, InvalidFileException) as e:
         db.rollback()
@@ -153,8 +177,22 @@ def export_catalog(db: Session = Depends(get_db)):
 # ---------- Dashboard ----------
 
 
+def shop_day(column):
+    """The calendar day of a timestamp in the shop's time zone (settings.timezone)."""
+    return cast(func.timezone(get_settings().timezone, column), Date)
+
+
+def shop_today():
+    return cast(func.timezone(get_settings().timezone, func.now()), Date)
+
+
 @router.get("/stats", response_model=StatsOut)
-def stats(db: Session = Depends(get_db)):
+def stats(
+    # The money figures over today and the days before it (shop time zone); none = all time,
+    # as installed apps ask.
+    days: int | None = Query(default=None, ge=1, le=3650),
+    db: Session = Depends(get_db),
+):
     users_by_role = {r.value: 0 for r in UserRole}
     for role, cnt in db.execute(select(User.role, func.count()).group_by(User.role)):
         users_by_role[role.value] = cnt
@@ -163,40 +201,47 @@ def stats(db: Session = Depends(get_db)):
         orders_by_status[st.value] = cnt
 
     # Revenue is money taken: delivered orders (store sales are delivered at once) minus
-    # returns. Orders placed but not handed over yet can still be cancelled or changed.
+    # returns. Orders placed but not handed over yet can still be cancelled or changed. With a
+    # period, the orders placed in it and the returns of those orders.
     delivered = Order.status == OrderStatus.delivered
+    in_period = shop_day(Order.created_at) > shop_today() - days if days is not None else true()
+    sold = and_(delivered, in_period)
     revenue_by_channel = {c.value: Decimal(0) for c in OrderChannel}
-    for ch, total in db.execute(
-        select(Order.channel, func.sum(Order.total_amount)).where(delivered).group_by(Order.channel)
+    delivered_orders = 0
+    for ch, cnt, total in db.execute(
+        select(Order.channel, func.count(Order.id), func.sum(Order.total_amount))
+        .where(sold)
+        .group_by(Order.channel)
     ):
         revenue_by_channel[ch.value] += total or Decimal(0)
+        delivered_orders += cnt
     refunds_total = Decimal(0)
     for ch, refunds in db.execute(
         select(Order.channel, func.sum(OrderReturn.refund_amount))
         .join(Order, Order.id == OrderReturn.order_id)
-        .where(delivered)
+        .where(sold)
         .group_by(Order.channel)
     ):
         revenue_by_channel[ch.value] -= refunds or Decimal(0)
         refunds_total += refunds or Decimal(0)
 
-    tz = get_settings().timezone
-    today = func.date_trunc("day", func.timezone(tz, func.now()))
+    # Today in the shop: today's sales less what was brought back of those very sales; money
+    # given back today for older sales is shown on its own (it is not today's selling).
+    store = and_(delivered, Order.channel == OrderChannel.store)
+    sold_today = shop_day(Order.created_at) == shop_today()
     store_today = db.execute(
         select(func.count(Order.id), func.coalesce(func.sum(Order.total_amount), 0)).where(
-            delivered,
-            Order.channel == OrderChannel.store,
-            func.timezone(tz, Order.created_at) >= today,
+            store, sold_today
         )
     ).one()
-    store_refunds_today = db.scalar(
-        select(func.coalesce(func.sum(OrderReturn.refund_amount), 0))
-        .join(Order, Order.id == OrderReturn.order_id)
-        .where(
-            Order.channel == OrderChannel.store,
-            func.timezone(tz, OrderReturn.created_at) >= today,
+    refunds_of_today, refunds_of_older = db.execute(
+        select(
+            func.coalesce(func.sum(OrderReturn.refund_amount).filter(sold_today), 0),
+            func.coalesce(func.sum(OrderReturn.refund_amount).filter(~sold_today), 0),
         )
-    )
+        .join(Order, Order.id == OrderReturn.order_id)
+        .where(store, shop_day(OrderReturn.created_at) == shop_today())
+    ).one()
 
     # Margin of sold units with a known cost: (price - cost) × (sold - returned).
     returned = (
@@ -215,7 +260,7 @@ def stats(db: Session = Depends(get_db)):
         )
         .join(Order, Order.id == OrderItem.order_id)
         .outerjoin(returned, returned.c.item_id == OrderItem.id)
-        .where(delivered, OrderItem.cost_price.is_not(None))
+        .where(sold, OrderItem.cost_price.is_not(None))
     ).one()
     owed = -func.sum(ProductVariant.stock)
     variants_backordered, units_backordered = db.execute(
@@ -247,7 +292,20 @@ def stats(db: Session = Depends(get_db)):
         or 0,
         revenue_by_channel=revenue_by_channel,
         store_sales_today=store_today[0],
-        store_revenue_today=store_today[1] - store_refunds_today,
+        # As installed apps read it: today's store sales less every store refund given today.
+        store_revenue_today=store_today[1] - refunds_of_today - refunds_of_older,
+        store_sales_net_today=store_today[1] - refunds_of_today,
+        store_refunds_today_older=refunds_of_older,
+        period_days=days,
+        delivered_orders=delivered_orders,
+        receipts_draft=db.scalar(
+            select(func.count(StockReceipt.id)).where(StockReceipt.status == DocumentStatus.draft)
+        )
+        or 0,
+        counts_draft=db.scalar(
+            select(func.count(StockCount.id)).where(StockCount.status == DocumentStatus.draft)
+        )
+        or 0,
         variants_backordered=variants_backordered,
         units_backordered=units_backordered,
         pending_orders=pending_orders,
@@ -262,7 +320,7 @@ def stats(db: Session = Depends(get_db)):
         refunds_total=refunds_total,
         products_total=db.scalar(select(func.count(Product.id))) or 0,
         products_without_variants=db.scalar(
-            select(func.count(Product.id)).where(~Product.variants.any())
+            select(func.count(Product.id)).where(decants.no_volumes())
         )
         or 0,
         variants_low_stock=db.scalar(
@@ -278,6 +336,8 @@ def stats(db: Session = Depends(get_db)):
                 ProductVariant.stock.between(1, availability.LOW_STOCK),
             )
         )
+        or 0,
+        products_not_sold=db.scalar(select(func.count(Product.id)).where(decants.not_on_sale(db)))
         or 0,
         variants_out=db.scalar(
             select(func.count(ProductVariant.id)).where(

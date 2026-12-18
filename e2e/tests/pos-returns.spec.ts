@@ -66,7 +66,11 @@ test("касса: продажа со скидкой оптовику и воз�
     await expect(page.getByText("Товар выдан покупателю.")).toBeVisible();
     await page.getByRole("button", { name: "Оформить возврат" }).click();
     await page.getByRole("button", { name: "Вернуть всё" }).click();
-    await page.locator("div.card", { hasText: "Деньги возвращаются" }).getByRole("button", { name: "Оформить возврат" }).click();
+    const panel = page.locator("div.card", { hasText: "Деньги возвращаются" });
+    await panel.getByRole("button", { name: "Оформить возврат", exact: true }).click();
+    // A return can't be taken back: the panel asks once more, with the sum.
+    await expect(panel.getByText(/Отменить возврат потом нельзя/)).toBeVisible();
+    await panel.getByRole("button", { name: "Да, оформить возврат" }).click();
     await expect(page.getByText("Возврат оформлен").first()).toBeVisible();
     expect(await stock()).toEqual(before);
     expect((await api("GET", `/admin/orders/${saleId}`, admin)).fully_returned).toBe(true);
@@ -130,7 +134,10 @@ test("изменение заказа до отправки и частичны�
     const stockBefore = volume(await product(admin, "coco"), 50).stock;
     await page.getByRole("button", { name: "Отправлен" }).click();
     await expect(page.getByText("Статус изменён: Отправлен")).toBeVisible();
-    await page.getByRole("button", { name: "Доставлен" }).click();
+    await page.getByRole("button", { name: "Доставлен", exact: true }).click();
+    // «Доставлен» is final, so it is asked once more.
+    await expect(page.getByText(/Это нельзя отменить/)).toBeVisible();
+    await page.getByRole("button", { name: "Да, доставлен" }).click();
     await expect(page.getByText("Статус изменён: Доставлен")).toBeVisible();
     await page.getByRole("button", { name: "Оформить возврат" }).click();
     const panel = page.locator("div.card", { hasText: "Деньги возвращаются" });
@@ -138,7 +145,8 @@ test("изменение заказа до отправки и частичны�
     await panel.getByRole("button", { name: "Брак — списать" }).click();
     await panel.getByRole("button", { name: "Kaspi / перевод" }).click();
     await panel.getByPlaceholder(/Не подошёл аромат/).fill("Треснул флакон");
-    await panel.getByRole("button", { name: "Оформить возврат" }).click();
+    await panel.getByRole("button", { name: "Оформить возврат", exact: true }).click();
+    await panel.getByRole("button", { name: "Да, оформить возврат" }).click();
     await expect(page.getByText("Возврат оформлен").first()).toBeVisible();
 
     const final = await api("GET", `/admin/orders/${order.id}`, admin);

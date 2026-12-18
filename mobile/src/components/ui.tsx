@@ -1,16 +1,27 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { LinearGradient } from "expo-linear-gradient";
-import { Children, useState, type ComponentProps, type ReactNode } from "react";
+import {
+  Children,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ComponentRef,
+  type ReactNode,
+} from "react";
 import {
   ActivityIndicator,
   Animated,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
   type GestureResponderEvent,
   type PressableProps,
+  type ScrollViewProps,
   type StyleProp,
   type TextInputProps,
   type TextProps,
@@ -25,8 +36,19 @@ export type IconName = ComponentProps<typeof Ionicons>["name"];
 // ---------- Text ----------
 
 /** Text in the UI font. Custom fonts have one family per weight, so pass a family, not fontWeight. */
+/**
+ * The base text style fixes lineHeight 21 for 15 pt. A bigger fontSize passed in without its own
+ * lineHeight would keep 21 and iOS clips the top of the glyphs (the order total at 28 pt showed
+ * only the lower half of «80 000 ₸»), so such text gets a line height that fits it.
+ */
+export function fitLineHeight(style: StyleProp<TextStyle>): StyleProp<TextStyle> {
+  const flat = StyleSheet.flatten(style);
+  if (!flat || flat.lineHeight !== undefined || !flat.fontSize || flat.fontSize <= 15) return style;
+  return [style, { lineHeight: Math.round(flat.fontSize * 1.3) }];
+}
+
 export function Txt({ style, ...props }: TextProps) {
-  return <Text {...props} style={[styles.text, style]} />;
+  return <Text {...props} style={[styles.text, fitLineHeight(style)]} />;
 }
 
 export function Title({ style, ...props }: TextProps) {
@@ -38,8 +60,77 @@ export function Eyebrow({ style, ...props }: TextProps) {
   return <Text {...props} style={[styles.eyebrow, style]} />;
 }
 
+/**
+ * A screen whose bottom bar (a pinned «Подтвердить заказ», «Провести продажу») must stay above
+ * the keyboard. KeyboardAvoidingView measures itself against its parent, so under a stack header
+ * it stops short by the header's height: this one finds where it sits in the window and passes
+ * that as the offset.
+ */
+export function KeyboardAvoid({ children }: { children: ReactNode }) {
+  const ref = useRef<ComponentRef<typeof View>>(null);
+  const [top, setTop] = useState(0);
+  return (
+    <View
+      ref={ref}
+      style={{ flex: 1 }}
+      onLayout={() => ref.current?.measureInWindow((_x, y) => setTop(y))}
+    >
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        keyboardVerticalOffset={top}
+      >
+        {children}
+      </KeyboardAvoidingView>
+    </View>
+  );
+}
+
+/**
+ * A form that scrolls: registration, sign-in, the profile. KeyboardAvoidingView measured itself
+ * against its parent, so in a modal sheet (and under a header) it stopped short and the keyboard
+ * covered «Зарегистрироваться». iOS's own keyboard insets are measured in the window: the form
+ * gets room for the keyboard wherever the sheet sits, the focused field is scrolled into view,
+ * and a drag down takes the keyboard away. A tap on the page outside a field closes it too.
+ */
+export function FormScroll({ children, ...props }: ScrollViewProps) {
+  return (
+    <ScrollView
+      keyboardShouldPersistTaps="handled"
+      // The web's on-drag would close the keyboard as the browser scrolls to the focused field.
+      keyboardDismissMode={Platform.select({
+        ios: "interactive",
+        android: "on-drag",
+        default: "none",
+      })}
+      automaticallyAdjustKeyboardInsets
+      {...props}
+    >
+      {children}
+    </ScrollView>
+  );
+}
+
+/**
+ * Playfair has no tenge sign: «до 30 000 ₸» in a serif line takes the sign from the UI font, not
+ * from whatever the phone falls back to.
+ */
+export function withTenge(text: string): ReactNode {
+  if (!text.includes("₸")) return text;
+  return text.split("₸").flatMap((part, i) =>
+    i === 0
+      ? [part]
+      : [
+          <Text key={i} style={{ fontFamily: fonts.sans }}>
+            ₸
+          </Text>,
+          part,
+        ],
+  );
+}
+
 export function Muted({ style, ...props }: TextProps) {
-  return <Text {...props} style={[styles.text, styles.muted, style]} />;
+  return <Text {...props} style={[styles.text, styles.muted, fitLineHeight(style)]} />;
 }
 
 // ---------- Buttons ----------
@@ -132,6 +223,8 @@ export function Button({
       accessibilityState={{ disabled: !!off, busy: !!loading }}
       disabled={!!off}
       onPress={onPress}
+      // A small button is 40 pt tall: the touch area reaches 44 pt.
+      hitSlop={small ? { top: 2, bottom: 2 } : undefined}
       style={[
         styles.button,
         small && styles.buttonSmall,
@@ -148,7 +241,8 @@ export function Button({
       <Text
         numberOfLines={1}
         adjustsFontSizeToFit
-        minimumFontScale={0.8}
+        // Montserrat is wide: two buttons in a row («Оплата получена») shrink a little further.
+        minimumFontScale={0.7}
         style={[styles.buttonText, small && styles.buttonTextSmall, { color: k.fg }]}
       >
         {title}
@@ -324,7 +418,7 @@ export function Notice({
   );
 }
 
-const noticeTones: Record<NoticeTone, { bg: string; fg: string; border: string }> = {
+export const noticeTones: Record<NoticeTone, { bg: string; fg: string; border: string }> = {
   error: { bg: colors.dangerSoft, fg: colors.danger, border: colors.dangerLine },
   success: { bg: colors.okSoft, fg: colors.ok, border: "#a7f3d0" },
   warn: { bg: colors.warnSoft, fg: "#78350f", border: colors.warnLine },
@@ -379,12 +473,15 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
 export function Field({
   label,
   hint,
+  invalid = false,
   style,
   inputStyle,
   ...input
 }: TextInputProps & {
   label: string;
   hint?: string;
+  /** The field needs fixing: a red frame, and the hint in red. */
+  invalid?: boolean;
   style?: StyleProp<ViewStyle>;
   inputStyle?: StyleProp<TextStyle>;
 }) {
@@ -394,13 +491,27 @@ export function Field({
       <TextInput
         placeholderTextColor={colors.muted}
         accessibilityLabel={label}
+        accessibilityHint={invalid ? hint : undefined}
+        // The phone and number keyboards on iPhone have no Return key: iOS draws a bar above them
+        // with «Готово», which closes the keyboard (and submits, where the field submits).
+        inputAccessoryViewButtonLabel={KEYBOARD_DONE}
         {...input}
-        style={[styles.input, input.multiline && styles.inputMultiline, inputStyle]}
+        style={[
+          styles.input,
+          input.multiline && styles.inputMultiline,
+          invalid && { borderColor: colors.danger },
+          inputStyle,
+        ]}
       />
-      {hint && <Muted style={{ fontSize: 12 }}>{hint}</Muted>}
+      {hint && (
+        <Muted style={[{ fontSize: 12 }, invalid && { color: colors.danger }]}>{hint}</Muted>
+      )}
     </View>
   );
 }
+
+/** The label of the bar above the iPhone's number keyboards (Field, and bare number inputs). */
+export const KEYBOARD_DONE = "Готово";
 
 /** A row of the profile menu. */
 export function MenuRow({
@@ -440,7 +551,7 @@ export const styles = StyleSheet.create({
   muted: { color: colors.muted },
   title: { ...type.h1, color: colors.ink },
   // 11 pt: the smallest size Apple's HIG allows.
-  eyebrow: { ...type.label, fontSize: 11, letterSpacing: 1.4, color: colors.muted },
+  eyebrow: { ...type.label, fontSize: 11, letterSpacing: 1, color: colors.muted },
   button: {
     minHeight: 52,
     borderRadius: radius.sm,
@@ -452,7 +563,7 @@ export const styles = StyleSheet.create({
     gap: 8,
   },
   buttonSmall: { minHeight: 40, paddingHorizontal: 14 },
-  buttonText: { ...type.label, fontSize: 12, letterSpacing: 1.4 },
+  buttonText: { ...type.label, fontSize: 12, letterSpacing: 1 },
   buttonTextSmall: { fontSize: 11 },
   iconButton: {
     width: 40,

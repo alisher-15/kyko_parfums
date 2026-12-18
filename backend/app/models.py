@@ -78,6 +78,15 @@ class PaymentMethod(enum.StrEnum):
     other = "other"
 
 
+class TakenVia(enum.StrEnum):
+    """Where the staff took an order they entered for a customer (orders.taken_via)."""
+
+    whatsapp = "whatsapp"
+    instagram = "instagram"
+    phone = "phone"
+    other = "other"
+
+
 class EventKind(enum.StrEnum):
     # The shop's own statistics (services/analytics.py): a product page opened, a search with
     # its number of results, a volume put in the cart, a visit beginning (`session_start`: the
@@ -134,6 +143,16 @@ class CategoryKind(enum.StrEnum):
     cosmetics = "cosmetics"
     # Bags and the like: no volume and no testers; variants are options («Чёрная», «Большая»).
     accessories = "accessories"
+
+
+class HomeAudience(enum.StrEnum):
+    """Who sees a home page block (services/home.py)."""
+
+    all = "all"
+    # Everyone but wholesale buyers: retail customers, guests and staff.
+    retail = "retail"
+    # Wholesale and bulk wholesale customers.
+    wholesale = "wholesale"
 
 
 class PricingMode(enum.StrEnum):
@@ -264,7 +283,7 @@ class Brand(TimestampMixin, Base):
 
 
 class Category(TimestampMixin, Base):
-    """A node of the catalog tree, edited in «Категории»: a section at the top («Парфюмерия»,
+    """A node of the catalog tree, edited in «Разделы»: a section at the top («Парфюмерия»,
     «Наборы», «Макияж»), groups and kinds below («Губы» → «Помада»), three levels at most.
 
     The sections are the tiles at the top of the home page, with their picture. `kind` is the
@@ -539,7 +558,11 @@ class SupplierLink(Base):
 
 class Order(TimestampMixin, Base):
     __tablename__ = "orders"
-    __table_args__ = (UniqueConstraint("request_key", name="uq_orders_request_key"),)
+    __table_args__ = (
+        UniqueConstraint("request_key", name="uq_orders_request_key"),
+        # «Хиты продаж» and the reports read the orders of the last days (migration 0036).
+        Index("ix_orders_created_at", "created_at"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     # NULL for an anonymous walk-in customer in the shop.
@@ -586,9 +609,23 @@ class Order(TimestampMixin, Base):
     source: Mapped[str | None] = mapped_column(String(100))
     medium: Mapped[str | None] = mapped_column(String(100))
     campaign: Mapped[str | None] = mapped_column(String(100))
+    # An order the staff entered for a customer who ordered in WhatsApp, Instagram, by phone…
+    # (POST /admin/orders; channel online, priced and stocked like a checkout). None: placed by
+    # the customer, or a till sale.
+    taken_via: Mapped[TakenVia | None] = mapped_column(_enum(TakenVia, "order_taken_via"))
+    # The payment of an order not sold at the till, marked by the owner or a cashier
+    # (POST /admin/orders/{id}/payment; method in payment_method, the amount as it was then):
+    # counted in «Итоги смены» on the day of paid_at. A till sale is paid when it is recorded
+    # and keeps these empty.
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    paid_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    paid_amount: Mapped[Decimal | None] = mapped_column(MONEY)
+    # The number of the fiscal check the cash register printed (a note: no register link).
+    fiscal_receipt: Mapped[str | None] = mapped_column(String(64))
 
     user: Mapped[User | None] = relationship(back_populates="orders", foreign_keys=[user_id])
     created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_id])
+    paid_by: Mapped[User | None] = relationship(foreign_keys=[paid_by_id])
     items: Mapped[list[OrderItem]] = relationship(
         back_populates="order", cascade="all, delete-orphan", order_by="OrderItem.id"
     )
@@ -619,6 +656,10 @@ class Order(TimestampMixin, Base):
     @property
     def created_by_email(self) -> str | None:
         return self.created_by.email if self.created_by else None
+
+    @property
+    def paid_by_email(self) -> str | None:
+        return self.paid_by.email if self.paid_by else None
 
     @property
     def discount_total(self) -> Decimal:
@@ -653,7 +694,8 @@ class OrderItem(Base):
     # Snapshot of what was bought.
     brand_name: Mapped[str] = mapped_column(String(255))
     product_name: Mapped[str] = mapped_column(String(255))
-    product_id: Mapped[int | None] = mapped_column(Integer)
+    # Indexed for «Хиты продаж» (units sold per product, migration 0036).
+    product_id: Mapped[int | None] = mapped_column(Integer, index=True)
     volume_ml: Mapped[int | None] = mapped_column(Integer)
     option: Mapped[str] = mapped_column(String(64), default="", server_default="")
     is_tester: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
@@ -876,7 +918,12 @@ class StockCountItem(Base):
     )
     label: Mapped[str] = mapped_column(String(512))
     counted: Mapped[int] = mapped_column(Integer)
-    # Stock in the system when the count was posted (before it was replaced).
+    # What the shop expected on the shelf (stock + units in orders not shipped yet) when the
+    # line was last counted: posting applies counted − baseline to the stock as it is then, so
+    # a sale, a receipt or a shipped order between the scan and the posting is kept. None: a line
+    # from before migration 0037 (posted the old way, from the stock at posting).
+    baseline: Mapped[int | None] = mapped_column(Integer)
+    # What the posting compared the count with (the baseline, or the stock and orders then).
     expected: Mapped[int | None] = mapped_column(Integer)
 
     count: Mapped[StockCount] = relationship(back_populates="items")
@@ -887,6 +934,7 @@ class OrderReturn(Base):
     """Goods brought back after a sale. An order can have several partial returns."""
 
     __tablename__ = "order_returns"
+    __table_args__ = (UniqueConstraint("request_key", name="uq_order_returns_request_key"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     order_id: Mapped[int] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), index=True)
@@ -899,6 +947,9 @@ class OrderReturn(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+    # Made by the site or app for one press of «Оформить возврат»: a retry with it returns the
+    # return already recorded instead of giving the money back twice.
+    request_key: Mapped[str | None] = mapped_column(String(64))
 
     order: Mapped[Order] = relationship(back_populates="returns")
     created_by: Mapped[User | None] = relationship()
@@ -959,6 +1010,16 @@ promotion_brands = Table(
     Column("brand_id", ForeignKey("brands.id", ondelete="CASCADE"), primary_key=True, index=True),
 )
 
+# A section covers the products of its whole subtree (services/promotions.covers).
+promotion_categories = Table(
+    "promotion_categories",
+    Base.metadata,
+    Column("promotion_id", ForeignKey("promotions.id", ondelete="CASCADE"), primary_key=True),
+    Column(
+        "category_id", ForeignKey("categories.id", ondelete="CASCADE"), primary_key=True, index=True
+    ),
+)
+
 promotion_products = Table(
     "promotion_products",
     Base.metadata,
@@ -973,7 +1034,8 @@ class Promotion(TimestampMixin, Base):
     """A promotion: a banner on the home page and, optionally, a discount off the retail price.
 
     It runs from starts_on to ends_on inclusive, in the shop's time zone (settings.timezone), and
-    covers the whole catalog or the brands and products listed. See services/promotions.py.
+    covers the whole catalog or the brands, catalog sections (with their subtrees) and products
+    listed. See services/promotions.py.
     """
 
     __tablename__ = "promotions"
@@ -1007,6 +1069,38 @@ class Promotion(TimestampMixin, Base):
     brands: Mapped[list[Brand]] = relationship(secondary=promotion_brands, order_by="Brand.name")
     products: Mapped[list[Product]] = relationship(
         secondary=promotion_products, order_by="Product.name"
+    )
+    categories: Mapped[list[Category]] = relationship(
+        secondary=promotion_categories, order_by="Category.name"
+    )
+
+
+class HomeBlock(Base):
+    """The owner's settings of one home page block: its place, shown or not, a title and a hint
+    of their own, the dates it runs and who sees it (services/home.py).
+
+    The blocks themselves are drawn by the site and the app; `key` names one of them
+    (services/home.BLOCKS). A NULL title or subtitle means the block's own words.
+    """
+
+    __tablename__ = "home_blocks"
+    __table_args__ = (
+        CheckConstraint(
+            "audience IN ('all', 'retail', 'wholesale')", name="ck_home_block_audience"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String(32), unique=True)
+    position: Mapped[int] = mapped_column(Integer)
+    hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    title: Mapped[str | None] = mapped_column(String(120))
+    subtitle: Mapped[str | None] = mapped_column(String(200))
+    # Inclusive, in the shop's time zone; NULL = from now on / with no end.
+    starts_on: Mapped[date | None] = mapped_column(Date)
+    ends_on: Mapped[date | None] = mapped_column(Date)
+    audience: Mapped[str] = mapped_column(
+        String(16), default=HomeAudience.all.value, server_default=HomeAudience.all.value
     )
 
 
@@ -1066,6 +1160,39 @@ class TelegramRecipient(Base):
     )
 
 
+class OrderNotification(Base):
+    """One message about a new online order that must go out: Telegram to one connected chat
+    (`target` = its chat id), a push to one of the staff's phones (`target` = its
+    `push_tokens.id`) or the email to the customer.
+
+    Written with the order, in the same transaction, and sent after the response with a few
+    tries; what is still unsent when the app stops is sent again when it starts
+    (services/notifications.py). `sent_at` set = done, never sent again (sent, or its order
+    was cancelled first: then `last_error` says so); `failed_at` = given up.
+    """
+
+    __tablename__ = "order_notifications"
+    __table_args__ = (
+        UniqueConstraint("order_id", "kind", "target", name="uq_order_notifications_target"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"))
+    # "telegram", "push" or "email" (notifications.TELEGRAM / PUSH / EMAIL).
+    kind: Mapped[str] = mapped_column(String(16))
+    target: Mapped[str] = mapped_column(String(64), default="", server_default="")
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # Why the last try failed (no secrets: the services' own error texts).
+    last_error: Mapped[str | None] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    failed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    order: Mapped[Order] = relationship()
+
+
 class AnalyticsEvent(Base):
     """What shoppers look at and search for, from the site and the app (POST /api/events).
 
@@ -1123,6 +1250,28 @@ class DeviceLogin(Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class RevokedSession(Base):
+    """A session ended by «Выйти» (POST /auth/logout).
+
+    Every token pair of a sign-in carries its session id (``sid``) through refreshes; a row here
+    makes the refresh and the access tokens of that session stop working at once. Tokens issued
+    before sessions existed carry no ``sid`` and are not affected. A row is needed only until the
+    latest refresh token the session could have got expires (``expires_at``), and is deleted
+    after that.
+    """
+
+    __tablename__ = "revoked_sessions"
+
+    session_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
 
 
 class PushToken(Base):

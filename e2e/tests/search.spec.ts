@@ -66,5 +66,10 @@ test.describe("на телефоне", () => {
     const ask = page.getByRole("link", { name: "Спросить в WhatsApp" });
     await expect(ask).toHaveAttribute("href", /^https:\/\/wa\.me\/77474848194\?text=/);
     expect(decodeURIComponent((await ask.getAttribute("href")) ?? "")).toContain(`«${nonsense}»`);
+
+    // A link with a query opens the screen with it typed in and its results.
+    await page.goto("/search?q=sauvage");
+    await expect(page.getByRole("main").getByLabel("Поиск по аромату или бренду")).toHaveValue("sauvage");
+    await expect(page.getByRole("main").getByRole("link", { name: /Sauvage/ }).first()).toBeVisible();
   });
 });

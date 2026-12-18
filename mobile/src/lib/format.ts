@@ -1,4 +1,4 @@
-import type { PromotionStatus, StockReason } from "./admin-types";
+import type { PromotionStatus, StockReason, TakenVia } from "./admin-types";
 import type {
   Gender,
   OrderChannel,
@@ -187,6 +187,27 @@ export const CHANNEL_LABELS: Record<OrderChannel, string> = {
   store: "Магазин",
 };
 
+/** Where a manager took an order, as the order lists' tag says it (the site's TAKEN_VIA_LABELS). */
+export const TAKEN_VIA_LABELS: Record<TakenVia, string> = {
+  whatsapp: "WhatsApp",
+  instagram: "Instagram",
+  phone: "Телефон",
+  other: "Другое",
+};
+
+/** An order's tag in the lists: the till's sale with its payment, a manager's order by where it
+ * was taken, else «Сайт»; a non-till order's payment once it is marked (as on the site). */
+export function orderSourceLabel(o: {
+  channel: OrderChannel;
+  taken_via?: TakenVia | null;
+  payment_method: PaymentMethod | null;
+  paid_at?: string | null;
+}): string {
+  const pay = o.payment_method ? ` · ${PAYMENT_LABELS[o.payment_method]}` : "";
+  if (o.channel === "store") return `Магазин${pay}`;
+  return `${o.taken_via ? TAKEN_VIA_LABELS[o.taken_via] : "Сайт"}${o.paid_at ? pay : ""}`;
+}
+
 export const PAYMENT_LABELS: Record<PaymentMethod, string> = {
   cash: "Наличные",
   card: "Карта",
@@ -203,7 +224,7 @@ export const STOCK_REASON_LABELS: Record<StockReason, string> = {
   order_edit: "Изменение заказа",
   return: "Возврат покупателя",
   receipt: "Приёмка",
-  inventory: "Инвентаризация",
+  inventory: "Пересчёт",
 };
 
 /** "12.11.2026" for a calendar date "2026-11-12". */

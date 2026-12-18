@@ -42,7 +42,7 @@ export default function TabStack({ segment }: { segment: string }) {
         headerStyle: { backgroundColor: colors.cream },
         headerShadowVisible: false,
         headerTintColor: colors.ink,
-        headerTitleStyle: { fontFamily: fonts.serif, fontSize: 22 },
+        headerTitleStyle: { fontFamily: fonts.serif, fontSize: 20 },
         headerBackButtonDisplayMode: "minimal",
         contentStyle: { backgroundColor: colors.cream, paddingBottom: tabInset },
       }}
@@ -52,7 +52,7 @@ export default function TabStack({ segment }: { segment: string }) {
         options={{
           title: root.title,
           headerShown: segment !== "(home)",
-          headerTitleStyle: { fontFamily: fonts.serif, fontSize: 26 },
+          headerTitleStyle: { fontFamily: fonts.serif, fontSize: 23 },
           headerTitleAlign: "left",
           contentStyle: { backgroundColor: colors.cream },
         }}
@@ -61,7 +61,7 @@ export default function TabStack({ segment }: { segment: string }) {
       {/* The search: opens from the home screen's field with the keyboard up. */}
       <Stack.Screen name="search" options={{ headerShown: false, animation: "fade" }} />
       <Stack.Screen name="collection" options={{ title: "Каталог" }} />
-      <Stack.Screen name="categories" options={{ title: "Категории" }} />
+      <Stack.Screen name="categories" options={{ title: "Каталог" }} />
       <Stack.Screen name="brands" options={{ title: "Бренды" }} />
       <Stack.Screen name="wholesale" options={{ title: "Оптовые цены" }} />
       <Stack.Screen name="orders/index" options={{ title: "Мои заказы" }} />

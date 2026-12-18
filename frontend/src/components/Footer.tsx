@@ -25,8 +25,8 @@ export function Footer() {
         </div>
         <div className="flex flex-col gap-2">
           <span className="font-semibold text-pearl">Покупателям</span>
-          <Link href="/catalog">Каталог</Link>
-          <Link href="/categories">Категории</Link>
+          <Link href="/categories">Каталог</Link>
+          <Link href="/catalog">Все товары</Link>
           <Link href="/brands">Бренды</Link>
           <Link href="/account/orders">Мои заказы</Link>
           <Link href="/app">Приложение для iPhone</Link>

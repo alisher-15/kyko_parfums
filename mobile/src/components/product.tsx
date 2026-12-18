@@ -317,7 +317,7 @@ const styles = StyleSheet.create({
   body: { paddingTop: 10, paddingHorizontal: 2, gap: 3, flex: 1 },
   bodyCompact: { paddingTop: 8, gap: 2 },
   name: { ...type.name, color: colors.ink },
-  nameCompact: { fontSize: 16, lineHeight: 19 },
+  nameCompact: { fontSize: 14, lineHeight: 18 },
   meta: { fontSize: 12, lineHeight: 16 },
   bottom: { marginTop: "auto", paddingTop: 6, gap: 1 },
   price: { fontFamily: fonts.sansSemi, fontSize: 14, color: colors.ink },

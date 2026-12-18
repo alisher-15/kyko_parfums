@@ -1,13 +1,36 @@
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import AfterValidator, BaseModel, EmailStr, Field, field_validator
 
 from app.models import UserRole
 from app.schemas.common import ORMModel
+from app.security import MAX_PASSWORD_BYTES
 
-# repr=False: a password never shows in a printed model (logs, error reports).
-Password = Field(min_length=8, max_length=128, repr=False)
+PASSWORD_TOO_LONG = (
+    f"Пароль слишком длинный: не больше {MAX_PASSWORD_BYTES} байт — это {MAX_PASSWORD_BYTES} "
+    f"латинских букв или цифр, а русских букв вдвое меньше"
+)
+
+
+def _fits_bcrypt(v: str | None) -> str | None:
+    # bcrypt reads at most 72 bytes and bcrypt 5 refuses more (a 500 before this check). No
+    # password longer than that was ever stored, so a longer one is refused wherever a password
+    # is set or checked, with the same message.
+    if v is not None and len(v.encode()) > MAX_PASSWORD_BYTES:
+        raise ValueError(PASSWORD_TOO_LONG)
+    return v
+
+
+# repr=False: a password never shows in a printed model (logs, error reports). No max_length:
+# the byte limit is shorter, and its message says why.
+NewPassword = Annotated[str, Field(min_length=8, repr=False), AfterValidator(_fits_bcrypt)]
+# A password typed to sign in or confirm: any length the server could have stored.
+TypedPassword = Annotated[str, Field(repr=False), AfterValidator(_fits_bcrypt)]
+# A new password that may be left out (the admin's user form).
+OptionalNewPassword = Annotated[
+    str | None, Field(default=None, min_length=8, repr=False), AfterValidator(_fits_bcrypt)
+]
 
 
 def _normalize_email(v: str) -> str:
@@ -16,7 +39,7 @@ def _normalize_email(v: str) -> str:
 
 class RegisterIn(BaseModel):
     email: EmailStr
-    password: str = Password
+    password: NewPassword
     full_name: str | None = Field(default=None, max_length=255)
     phone: str | None = Field(default=None, max_length=64)
 
@@ -26,13 +49,18 @@ class RegisterIn(BaseModel):
 class LoginIn(BaseModel):
     # Plain str: logging in must not depend on today's email-validation rules.
     email: str = Field(max_length=255)
-    password: str = Field(max_length=128, repr=False)
+    password: TypedPassword
 
     _email = field_validator("email")(_normalize_email)
 
 
 class RefreshIn(BaseModel):
     refresh_token: str = Field(repr=False)
+
+
+class LogoutIn(BaseModel):
+    # The session to end: its refresh token (the access token may have expired already).
+    refresh_token: str = Field(max_length=4096, repr=False)
 
 
 class ForgotPasswordIn(BaseModel):
@@ -43,12 +71,12 @@ class ForgotPasswordIn(BaseModel):
 
 class ResetPasswordIn(BaseModel):
     token: str = Field(repr=False)
-    new_password: str = Password
+    new_password: NewPassword
 
 
 class ChangePasswordIn(BaseModel):
-    current_password: str = Field(repr=False)
-    new_password: str = Password
+    current_password: TypedPassword
+    new_password: NewPassword
 
 
 class PushTokenIn(BaseModel):
@@ -77,7 +105,7 @@ class DeviceSecretIn(BaseModel):
 
 class DeleteAccountIn(BaseModel):
     # The current password: a phone left unlocked must not be enough to delete the account.
-    password: str = Field(max_length=128, repr=False)
+    password: TypedPassword
 
 
 class UserOut(ORMModel):

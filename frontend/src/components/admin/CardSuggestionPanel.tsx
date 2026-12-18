@@ -167,6 +167,11 @@ export function CardSuggestionPanel({
         </div>
       )}
 
+      {card && choice.useFacts && !card.top_notes && !card.mid_notes && !card.base_notes && (
+        <p className="text-xs text-muted">
+          На странице аромата нет пирамиды нот: впишите ноты сами или оставьте поля пустыми.
+        </p>
+      )}
       {card && choice.useFacts && (
         <div className="grid gap-2 sm:grid-cols-2">
           <label className="space-y-1">

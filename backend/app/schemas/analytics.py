@@ -4,6 +4,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, BeforeValidator, Field
 
+from app.schemas.common import Money
+
 
 def _clip(limit: int):
     """A free-text fact of an event or an order (a utm_* value, an app version) is cut to fit,
@@ -137,3 +139,50 @@ class AnalyticsOut(BaseModel):
     orders_by_platform: list[PlatformOrders] = []
     # Where the site's visits came from, with the site's orders of each source.
     sources: list[SourceStat] = []
+
+
+class SalesProduct(BaseModel):
+    product_id: int | None
+    brand: str
+    name: str
+    units: int
+    revenue: Money
+    # Over the units whose cost is known; None when no unit's cost is.
+    gross_profit: Money | None = None
+
+
+class SalesBrand(BaseModel):
+    brand: str
+    units: int
+    revenue: Money
+
+
+class SalesPayment(BaseModel):
+    # None: not recorded (online orders are paid as agreed in WhatsApp).
+    method: str | None
+    orders: int
+    revenue: Money
+
+
+class SalesChannel(BaseModel):
+    # "site", "app" or "store".
+    channel: Literal["site", "app", "store"]
+    orders: int
+    revenue: Money
+
+
+class SalesOut(BaseModel):
+    """«Продажи» in «Аналитика»: orders placed in the period, not cancelled, net of returns."""
+
+    days: int
+    revenue: Money
+    orders: int
+    average_check: Money
+    gross_profit: Money
+    # The revenue of the units with a known cost (the margin is gross_profit / this).
+    costed_revenue: Money
+    top_by_revenue: list[SalesProduct]
+    top_by_profit: list[SalesProduct]
+    by_brand: list[SalesBrand]
+    by_payment: list[SalesPayment]
+    by_channel: list[SalesChannel]

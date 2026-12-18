@@ -3,7 +3,7 @@ import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
 import { useState } from "react";
-import { FlatList, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { FlatList, Keyboard, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { api, errorText } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { openPage } from "@/lib/browser";
@@ -20,6 +20,8 @@ import {
   plural,
   tenge,
 } from "@/lib/format";
+import { isKzPhone, phoneOk } from "@/lib/messages";
+import { promotionTitle } from "@/lib/promotion-title";
 import type { OrderStatus, PromotionPublic, Quote, User } from "@/lib/types";
 import { colors, fonts, radius, statusColors } from "@/theme";
 import { Button, Field, Muted, Notice, PressScale, Txt } from "./ui";
@@ -98,13 +100,15 @@ export function PromotionRail({ promotions }: { promotions: PromotionPublic[] })
  */
 function PromotionCard({ promotion: p, width }: { promotion: PromotionPublic; width: number }) {
   const src = assetUrl(p.image_url);
+  // «.» typed for a finished banner reads «Акция» (lib/promotion-title.ts).
+  const title = promotionTitle(p.title);
   const open = () =>
-    router.push({ pathname: "/collection", params: { promotion_id: p.id, title: p.title } });
+    router.push({ pathname: "/collection", params: { promotion_id: p.id, title } });
   const whole = p.image_only && !!src;
   return (
     <PressScale
       accessibilityRole="button"
-      accessibilityLabel={p.title}
+      accessibilityLabel={title}
       testID={`promotion-card-${p.id}`}
       onPress={open}
       style={[styles.card, { width, height: Math.round((width * 2) / 3) }]}
@@ -131,7 +135,7 @@ function PromotionCard({ promotion: p, width }: { promotion: PromotionPublic; wi
               {p.ends_on && <Text style={styles.cardDates}>до {dayMonth(p.ends_on)}</Text>}
             </View>
             <Text style={styles.cardTitle} numberOfLines={2}>
-              {p.title}
+              {title}
             </Text>
           </View>
         </>
@@ -207,7 +211,9 @@ export function StatusBadge({ status }: { status: OrderStatus }) {
 export function UpgradeForm({ onDone }: { onDone?: (user: User) => void }) {
   const { user, setUser } = useAuth();
   const [company, setCompany] = useState(user?.company_name ?? "");
-  const [phone, setPhone] = useState(user?.phone ?? "");
+  const [phone, setPhone] = useState(
+    user?.phone && isKzPhone(user.phone) ? formatPhone(user.phone) : (user?.phone ?? ""),
+  );
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -264,6 +270,11 @@ export function UpgradeForm({ onDone }: { onDone?: (user: User) => void }) {
             keyboardType="phone-pad"
             autoComplete="tel"
             placeholder="+7 ___ ___ __ __"
+            hint={
+              phone.trim() && !phoneOk(phone, user?.phone)
+                ? "Номер полностью: +7 и 10 цифр"
+                : undefined
+            }
           />
         </>
       )}
@@ -284,7 +295,7 @@ export function UpgradeForm({ onDone }: { onDone?: (user: User) => void }) {
         kind="gold"
         title={needsCompany ? "Запросить оптовые цены" : "Запросить крупный опт"}
         loading={busy}
-        disabled={needsCompany && (!company.trim() || !phone.trim())}
+        disabled={needsCompany && (!company.trim() || !phoneOk(phone, user?.phone))}
         onPress={submit}
       />
     </View>
@@ -338,7 +349,7 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
     color: "#efe4dc",
   },
-  cardTitle: { fontFamily: fonts.serif, fontSize: 19, lineHeight: 21, color: colors.white },
+  cardTitle: { fontFamily: fonts.serif, fontSize: 17, lineHeight: 21, color: colors.white },
   // ₸ | $ as two quiet letters; the chosen one is ink and underlined.
   status: {
     borderWidth: 1,
@@ -381,7 +392,11 @@ export function Consent({
       testID="consent"
       accessibilityRole="checkbox"
       accessibilityState={{ checked }}
-      onPress={() => onChange(!checked)}
+      onPress={() => {
+        // The consent is the last step before the form's button: the keyboard goes, the button shows.
+        Keyboard.dismiss();
+        onChange(!checked);
+      }}
       style={styles.consent}
     >
       <Ionicons

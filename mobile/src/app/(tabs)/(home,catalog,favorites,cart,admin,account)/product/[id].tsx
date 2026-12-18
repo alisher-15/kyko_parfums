@@ -51,8 +51,9 @@ import {
 import { useApi } from "@/lib/queries";
 import { rememberViewed } from "@/lib/recent";
 import { track } from "@/lib/analytics";
+import { hasTitleText } from "@/lib/promotion-title";
 import { useShopping } from "@/lib/shopping";
-import type { PricingRules, ProductDetail, VariantPublic } from "@/lib/types";
+import type { Deal, PricingRules, ProductDetail, VariantPublic } from "@/lib/types";
 import { colors, fonts, radius, type } from "@/theme";
 
 export default function ProductScreen() {
@@ -367,7 +368,7 @@ function ProductBody({
               style={styles.wholesale}
             >
               <View style={{ flex: 1, gap: 4 }}>
-                <Txt style={{ fontFamily: fonts.serif, fontSize: 21, lineHeight: 24 }}>
+                <Txt style={{ fontFamily: fonts.serif, fontSize: 19, lineHeight: 24 }}>
                   Для магазинов и салонов
                 </Txt>
                 <Muted style={{ fontSize: 13, lineHeight: 19 }}>
@@ -555,11 +556,8 @@ function Purchase({
           {variant.is_tester && <Eyebrow>· Тестер</Eyebrow>}
           {variant.is_decant && <Eyebrow>· Распив</Eyebrow>}
         </View>
-        {variant.deal && (
-          <Muted style={{ fontSize: 13 }}>
-            «{variant.deal.title}»
-            {variant.deal.ends_on ? ` — до ${dayMonth(variant.deal.ends_on)}` : ""}
-          </Muted>
+        {variant.deal && dealLine(variant.deal) !== "" && (
+          <Muted style={{ fontSize: 13 }}>{dealLine(variant.deal)}</Muted>
         )}
 
         {(variant.wholesale_price !== null || variant.bulk_price !== null) && (
@@ -603,6 +601,14 @@ function Purchase({
       </View>
     </View>
   );
+}
+
+/** «Весна» — до 31 декабря; a title with nothing to read («.» of a finished banner) is left out.
+ *  The site's product page says the same. */
+function dealLine(deal: Deal): string {
+  const ends = deal.ends_on ? `до ${dayMonth(deal.ends_on)}` : "";
+  if (!hasTitleText(deal.title)) return ends && `Действует ${ends}`;
+  return [`«${deal.title.trim()}»`, ends].filter(Boolean).join(" — ");
 }
 
 function KindButton({
@@ -722,7 +728,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 28,
     backgroundColor: colors.cream,
   },
-  name: { ...type.display, fontSize: 32, lineHeight: 36, marginTop: 2 },
+  name: { ...type.display, fontSize: 28, lineHeight: 35, marginTop: 2 },
   facts: { fontSize: 13, marginTop: 4 },
   link: {
     fontFamily: fonts.sansSemi,

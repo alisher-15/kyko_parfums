@@ -228,6 +228,13 @@ test.describe("Витрина для гостя", () => {
     expect(await consent.evaluate((box: HTMLInputElement) => box.validity.valueMissing)).toBe(true);
     await expect(page).toHaveURL(/\/checkout$/);
     await consent.check();
+    // Half a number is not sent: the manager could not call back.
+    await page.getByLabel("Телефон").fill("8701");
+    await expect(page.getByText("Номер полностью: +7 и 10 цифр")).toBeVisible();
+    await page.getByRole("button", { name: /^Подтвердить заказ/ }).click();
+    await expect(page.getByText("Укажите телефон полностью: +7 и 10 цифр")).toBeVisible();
+    await expect(page).toHaveURL(/\/checkout$/);
+    await page.getByLabel("Телефон").fill(`8${digits}`);
     await page.getByRole("button", { name: /^Подтвердить заказ/ }).click();
     await page.waitForURL(/\/orders\/\d+\?key=.+&created=1$/);
     const link = new URL(page.url());

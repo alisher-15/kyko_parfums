@@ -14,24 +14,35 @@ import {
   useWindowDimensions,
   type TextStyle,
 } from "react-native";
+import { countQuery } from "@/lib/catalog-tree";
 import { childrenOf, openCategory, useCategories } from "@/lib/categories";
 import { assetUrl } from "@/lib/config";
 import { CONTACTS, WHATSAPP, YOUTUBE, whatsappAbout } from "@/lib/contacts";
-import { plural } from "@/lib/format";
+import { useCurrency } from "@/lib/currency";
+import { plural, tenge } from "@/lib/format";
 import { useApi, useApiAll, type ProductFilters } from "@/lib/queries";
 import { useRecentlyViewed } from "@/lib/recent";
 import { prefs } from "@/lib/storage";
 import type { Brand, Page, ProductListItem } from "@/lib/types";
 import { colors, fonts, radius, space, type } from "@/theme";
+import { openCatalogSections } from "./jewel";
 import { ProductCard } from "./product";
-import { Eyebrow, Muted, Pearl, PressScale, Title, Txt } from "./ui";
+import { Eyebrow, Muted, Pearl, PressScale, Title, Txt, withTenge } from "./ui";
 
-// The home screen's blocks, as on the website (frontend/src/app/home-sections.tsx) and in the
-// same order: trust, «С чего начнём?», «Хиты продаж», «Тестеры», «Выбор Kyko», «Подарок по
-// бюджету», advice in WhatsApp, «Вы смотрели», the top brands in one line, and wholesale. Set in
-// the jewel box style: velvet and cherry, mother-of-pearl, bottles on studio backdrops.
+// The home screen's blocks, as on the website (frontend/src/app/home-sections.tsx): trust,
+// «С чего начнём?», «Хиты продаж», «Тестеры», «Распивы», «Выбор Kyko», «Подарок по бюджету»,
+// advice in WhatsApp, «Вы смотрели», the top brands in one line. The home screen puts them in the
+// owner's order (lib/home-blocks.ts); a block with a heading takes the owner's `title` and
+// `subtitle` instead of its own when given (null or nothing: its own). Set in the jewel box
+// style: velvet and cherry, mother-of-pearl, bottles on studio backdrops.
 
 type Params = Record<string, string | number>;
+
+/** The owner's wording of a block's heading and the line under it («Главная страница»). */
+export interface Heading {
+  title?: string | null;
+  subtitle?: string | null;
+}
 
 /** Opens part of the catalog (the collection screen) with these filters and this title. */
 function openCollection(title: string, params: Params) {
@@ -145,12 +156,12 @@ export function TrustRow() {
   );
 }
 
-interface StartTile {
+export interface StartTile {
   key: string;
   title: string;
   params: Params;
   note?: (total: number) => string;
-  /** A section's own picture (set in «Категории»), instead of its most popular product's. */
+  /** A section's own picture (set in «Разделы»), instead of its most popular product's. */
   image?: string | null;
   /** The mother-of-pearl tile (testers), standing out among the white ones. */
   accent?: boolean;
@@ -175,36 +186,37 @@ const FIXED_TILES: StartTile[] = [
 ];
 
 /** Each tile's count and picture: its most popular product (a query of one, sorted by sales). */
-const tileRequests = (tiles: StartTile[]) =>
-  tiles.map((t) => ({ path: "/products", query: { ...t.params, sort: "popular", page_size: 1 } }));
+export const tileRequests = (tiles: Pick<StartTile, "params">[]) =>
+  tiles.map((t) => ({ path: "/products", query: countQuery(t.params) }));
 
 // How many tiles the block showed last time, so the placeholders take the same room and the
 // block doesn't change size when it appears.
 const TILES_KEY = "kyko.start-tiles";
 const DEFAULT_TILES = 6;
 
-// Cormorant's widest letters (ю, м, ы) take about 0.55 of the font size.
-const SERIF_LETTER = 0.56;
+// Playfair's letters in the tiles' long words («Аксессуары», «Косметички») take about 0.66 of
+// the font size.
+const SERIF_LETTER = 0.66;
 
 /**
- * The tiles' title size, one for the whole grid: 18 pt, smaller when the longest word
+ * The tiles' title size, one for the whole grid: 16 pt, smaller when the longest word
  * («Аксессуары», «Косметички») would not fit a tile's width and break in the middle. The phone's
  * larger text setting counts too.
  */
-function titleFit(titles: string[], width: number, fontScale: number) {
+export function titleFit(titles: string[], width: number, fontScale: number) {
   const longest = Math.max(1, ...titles.flatMap((t) => t.split(/\s+/).map((w) => w.length)));
   const fontSize = Math.max(
     12,
-    Math.min(18, Math.floor(width / (longest * SERIF_LETTER * fontScale))),
+    Math.min(16, Math.floor(width / (longest * SERIF_LETTER * fontScale))),
   );
-  return { fontSize, lineHeight: Math.round(fontSize * 1.12) };
+  return { fontSize, lineHeight: Math.ceil(fontSize * 1.2) };
 }
 
 /**
  * A way into the catalog with its count and a picture: the section's own, else a photo of its
  * most popular product.
  */
-function EntryTile({
+export function EntryTile({
   tile,
   data,
   size,
@@ -255,7 +267,7 @@ function EntryTile({
  * website, the block appears whole once every tile's count has come back (a tile with no
  * products is left out), with as many placeholders as it had tiles last time until then.
  */
-export function StartGrid() {
+export function StartGrid({ title, subtitle }: Heading = {}) {
   const { width, fontScale } = useWindowDimensions();
   const categories = useCategories();
   // Without the sections (an error), the block still shows its own tiles.
@@ -308,8 +320,11 @@ export function StartGrid() {
   return (
     <LinearGradient colors={[colors.deep, colors.velvet]} style={styles.start} testID="start-grid">
       <View style={styles.startHead}>
-        <Title style={{ flex: 1, color: colors.pearl }}>С чего начнём?</Title>
-        <PressScale accessibilityRole="link" onPress={() => router.push("/categories")} hitSlop={8}>
+        <View style={{ flex: 1 }}>
+          <Title style={{ color: colors.pearl }}>{title || "С чего начнём?"}</Title>
+          {!!subtitle && <Text style={styles.bandHint}>{subtitle}</Text>}
+        </View>
+        <PressScale accessibilityRole="link" onPress={openCatalogSections} hitSlop={8}>
           <Txt style={[styles.more, { color: colors.champagne }]}>Все категории</Txt>
         </PressScale>
       </View>
@@ -336,15 +351,15 @@ export function StartGrid() {
 }
 
 /** «Хиты продаж»: the most bought lately, with how many times; before any sales, «Популярное». */
-export function Hits() {
+export function Hits({ title: own, subtitle }: Heading = {}) {
   const { data } = useApi<Page<ProductListItem>>("/products", { sort: "popular", page_size: 12 });
   if (!data || data.total === 0) return null;
   const sales = data.items.some((p) => (p.sold ?? 0) > 0);
-  const title = sales ? "Хиты продаж" : "Популярное";
+  const title = own || (sales ? "Хиты продаж" : "Популярное");
   return (
     <Section
       title={title}
-      hint={sales ? "Что чаще всего покупают у нас" : undefined}
+      hint={subtitle || (sales ? "Что чаще всего покупают у нас" : undefined)}
       more={() => openCollection(title, { sort: "popular" })}
     >
       <Rail
@@ -366,7 +381,7 @@ export function Hits() {
  * «Распивы»: a perfume poured into a small atomizer, to try it or take it along; the cheapest
  * decant's price and the sizes (the website's HomeDecants). No block while the shop shows none.
  */
-export function Decants() {
+export function Decants({ title, subtitle }: Heading = {}) {
   const { data } = useApi<Page<ProductListItem>>("/products", {
     decant: true,
     sort: "popular",
@@ -375,8 +390,8 @@ export function Decants() {
   if (!data || data.total === 0) return null;
   return (
     <Section
-      title="Распивы — попробовать аромат"
-      hint="Оригинальный парфюм в маленьком атомайзере"
+      title={title || "Распивы — попробовать аромат"}
+      hint={subtitle || "Оригинальный парфюм в маленьком атомайзере"}
       more={() => openCollection("Распивы", { decant: "true" })}
     >
       <Rail
@@ -388,7 +403,7 @@ export function Decants() {
 }
 
 /** «Тестеры»: the same perfume cheaper, the tester's price next to the bottle's. A velvet band. */
-export function Testers() {
+export function Testers({ title, subtitle }: Heading = {}) {
   const { data } = useApi<Page<ProductListItem>>("/products", {
     tester: true,
     sort: "popular",
@@ -399,9 +414,11 @@ export function Testers() {
     <LinearGradient colors={[colors.deep, colors.velvet]} style={styles.band}>
       <View style={styles.sectionHead}>
         <View style={{ flex: 1 }}>
-          <Title style={{ color: colors.pearl }}>Тестеры — тот же аромат дешевле</Title>
+          <Title style={{ color: colors.pearl }}>
+            {title || "Тестеры — тот же аромат дешевле"}
+          </Title>
           <Text style={styles.bandHint}>
-            Оригинальный парфюм в простой упаковке: без крышки или коробки
+            {subtitle || "Оригинальный парфюм в простой упаковке: без крышки или коробки"}
           </Text>
         </View>
         <PressScale
@@ -424,7 +441,7 @@ export function Testers() {
  * «Выбор Kyko»: the products the shop recommends, marked in the admin panel (the latest marked
  * first), as on the website. No block while none are.
  */
-export function Choice() {
+export function Choice({ title, subtitle }: Heading = {}) {
   const { data } = useApi<Page<ProductListItem>>("/products", {
     is_new: true,
     sort: "new",
@@ -433,8 +450,8 @@ export function Choice() {
   if (!data?.items.length) return null;
   return (
     <Section
-      title="Выбор Kyko"
-      hint="Что мы советуем сами"
+      title={title || "Выбор Kyko"}
+      hint={subtitle || "Что мы советуем сами"}
       more={() => openCollection("Выбор Kyko", { is_new: "true", sort: "new" })}
     >
       <Rail items={data.items} />
@@ -442,14 +459,21 @@ export function Choice() {
   );
 }
 
-const BUDGETS: { label: string; value: string; params: Params; dark?: boolean }[] = [
-  { label: "до", value: "30 000 ₸", params: { max_price: 30000 } },
-  { label: "до", value: "60 000 ₸", params: { max_price: 60000 } },
-  { label: "до", value: "100 000 ₸", params: { max_price: 100000 } },
-  { label: "от", value: "100 000 ₸", params: { min_price: 100000 }, dark: true },
+// The amounts are tenge (the filter's); with ₸ / $ on dollars the tile shows them in dollars.
+const BUDGETS: { label: string; amount: number; params: Params; dark?: boolean }[] = [
+  { label: "до", amount: 30000, params: { max_price: 30000 } },
+  { label: "до", amount: 60000, params: { max_price: 60000 } },
+  { label: "до", amount: 100000, params: { max_price: 100000 } },
+  { label: "от", amount: 100000, params: { min_price: 100000 }, dark: true },
 ];
 
-function BudgetTile({ label, value, params, dark }: (typeof BUDGETS)[number]) {
+function BudgetTile({ label, amount, params, dark }: (typeof BUDGETS)[number]) {
+  const { currency, rate } = useCurrency();
+  // Whole dollars on a tile: «до $60», not «до $60.24».
+  const value =
+    currency === "USD" && rate
+      ? `$${Math.round(amount / rate).toLocaleString("en-US")}`
+      : tenge(amount);
   const { data } = useApi<Page<ProductListItem>>("/products", {
     ...params,
     sort: "popular",
@@ -466,7 +490,7 @@ function BudgetTile({ label, value, params, dark }: (typeof BUDGETS)[number]) {
       style={[styles.budget, dark && { backgroundColor: colors.velvet }]}
     >
       <Eyebrow style={dark && { color: colors.onVelvetMuted }}>{label}</Eyebrow>
-      <Text style={[styles.budgetValue, dark && { color: colors.white }]}>{value}</Text>
+      <Text style={[styles.budgetValue, dark && { color: colors.white }]}>{withTenge(value)}</Text>
       <Text style={[styles.budgetCount, dark && { color: colors.champagne }]}>
         {data.total} {plural(data.total, "аромат", "аромата", "ароматов")} →
       </Text>
@@ -480,12 +504,12 @@ function BudgetTile({ label, value, params, dark }: (typeof BUDGETS)[number]) {
 }
 
 /** «Подарок по бюджету»: the catalog up to a price, and the premium shelf. */
-export function Budget() {
+export function Budget({ title, subtitle }: Heading = {}) {
   return (
-    <Section title="Подарок по бюджету">
+    <Section title={title || "Подарок по бюджету"} hint={subtitle || undefined}>
       <View style={styles.grid2}>
         {BUDGETS.map((b) => (
-          <BudgetTile key={b.label + b.value} {...b} />
+          <BudgetTile key={b.label + b.amount} {...b} />
         ))}
       </View>
     </Section>
@@ -493,18 +517,18 @@ export function Budget() {
 }
 
 /** Advice where people hesitate: the shop answers in WhatsApp, where orders are agreed too. */
-export function Consult() {
+export function Consult({ title, subtitle }: Heading = {}) {
   const telegram = CONTACTS.find((c) => c.kind === "telegram");
   return (
     <View style={styles.consult}>
       <Pearl size={56} style={styles.consultPearl} />
       <Eyebrow style={{ color: colors.onVelvetMuted }}>Консультация</Eyebrow>
       <Title style={{ color: colors.white, marginTop: 8, marginRight: 64 }}>
-        Не знаете, что выбрать?
+        {title || "Не знаете, что выбрать?"}
       </Title>
       <Txt style={{ color: colors.onVelvetMuted, marginTop: 10, lineHeight: 22 }}>
-        Расскажите, какие ароматы нравятся и для кого подарок, — подберём несколько вариантов и
-        пришлём фото и цены. Бесплатно.
+        {subtitle ||
+          "Расскажите, какие ароматы нравятся и для кого подарок, — подберём несколько вариантов и пришлём фото и цены. Бесплатно."}
       </Txt>
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 20 }}>
         <PressScale
@@ -533,7 +557,7 @@ export function Consult() {
 }
 
 /** «Вы смотрели»: the products this phone opened, the latest first, at today's prices. */
-export function Recent() {
+export function Recent({ title, subtitle }: Heading = {}) {
   const ids = useRecentlyViewed();
   const { data } = useApi<Page<ProductListItem>>(ids.length ? "/products" : null, {
     id: ids,
@@ -544,14 +568,14 @@ export function Recent() {
     .map((id) => data.items.find((p) => p.id === id))
     .filter((p): p is ProductListItem => !!p);
   return (
-    <Section title="Вы смотрели">
+    <Section title={title || "Вы смотрели"} hint={subtitle || undefined}>
       <Rail items={items} />
     </Section>
   );
 }
 
 /** The top houses (`is_top`, ticked in «Бренды») in one short line; the biggest when none are. */
-export function BrandsLine({ brands }: { brands: Brand[] }) {
+export function BrandsLine({ brands, title, subtitle }: { brands: Brand[] } & Heading) {
   const top = brands.filter((b) => b.is_top);
   const shown = (top.length ? top : brands)
     .slice()
@@ -559,40 +583,43 @@ export function BrandsLine({ brands }: { brands: Brand[] }) {
     .slice(0, 20);
   if (shown.length === 0) return null;
   return (
-    <View style={styles.brandsLine}>
-      <Title style={{ fontSize: 22, paddingLeft: 16 }}>Бренды</Title>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={{ flex: 1 }}
-        contentContainerStyle={{ gap: 8, paddingHorizontal: 10 }}
-      >
-        {shown.map((b) => (
-          <PressScale
-            key={b.id}
-            accessibilityRole="link"
-            accessibilityLabel={b.name}
-            onPress={() => openCollection(b.name, { brand_id: b.id })}
-            style={styles.brandChip}
-          >
-            <Text style={styles.brandName}>{b.name}</Text>
-          </PressScale>
-        ))}
-      </ScrollView>
-      <PressScale
-        accessibilityRole="link"
-        hitSlop={8}
-        onPress={() => router.push("/brands" as Href)}
-        // Room between the line's last chip, cut at the edge, and the link.
-        style={{ paddingLeft: 10, paddingRight: 16 }}
-      >
-        <Txt style={styles.more}>Все</Txt>
-      </PressScale>
+    <View style={{ marginTop: space.xxl }}>
+      <View style={styles.brandsLine}>
+        <Title style={{ fontSize: 20, lineHeight: 25, paddingLeft: 16 }}>{title || "Бренды"}</Title>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={{ flex: 1 }}
+          contentContainerStyle={{ gap: 8, paddingHorizontal: 10 }}
+        >
+          {shown.map((b) => (
+            <PressScale
+              key={b.id}
+              accessibilityRole="link"
+              accessibilityLabel={b.name}
+              onPress={() => openCollection(b.name, { brand_id: b.id })}
+              style={styles.brandChip}
+            >
+              <Text style={styles.brandName}>{b.name}</Text>
+            </PressScale>
+          ))}
+        </ScrollView>
+        <PressScale
+          accessibilityRole="link"
+          hitSlop={8}
+          onPress={() => router.push("/brands" as Href)}
+          // Room between the line's last chip, cut at the edge, and the link.
+          style={{ paddingLeft: 10, paddingRight: 16 }}
+        >
+          <Txt style={styles.more}>Все</Txt>
+        </PressScale>
+      </View>
+      {!!subtitle && <Muted style={styles.brandsHint}>{subtitle}</Muted>}
     </View>
   );
 }
 
-const TILE_GAP = 8;
+export const TILE_GAP = 8;
 /** The width of a card in the home page's sideways rows. */
 const RAIL_CARD = 150;
 
@@ -646,7 +673,7 @@ const styles = StyleSheet.create({
     padding: 10,
     overflow: "hidden",
   },
-  entryTitle: { fontFamily: fonts.serif, fontSize: 18, lineHeight: 20, color: colors.ink },
+  entryTitle: { fontFamily: fonts.serif, fontSize: 16, lineHeight: 20, color: colors.ink },
   entryNote: { fontFamily: fonts.sans, fontSize: 11, color: colors.muted, marginTop: 2 },
   entryPic: {
     position: "absolute",
@@ -673,7 +700,13 @@ const styles = StyleSheet.create({
     padding: 14,
     overflow: "hidden",
   },
-  budgetValue: { fontFamily: fonts.serif, fontSize: 28, color: colors.ink, lineHeight: 32 },
+  budgetValue: {
+    fontFamily: fonts.serif,
+    fontSize: 25,
+    color: colors.ink,
+    lineHeight: 31,
+    fontVariant: ["lining-nums"],
+  },
   budgetCount: { fontFamily: fonts.sansMedium, fontSize: 12, color: colors.gold, marginTop: 4 },
   budgetPic: {
     position: "absolute",
@@ -723,12 +756,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     minHeight: 46,
   },
-  brandsLine: { flexDirection: "row", alignItems: "center", marginTop: space.xxl },
+  brandsLine: { flexDirection: "row", alignItems: "center" },
+  brandsHint: { fontSize: 13, marginTop: 6, paddingHorizontal: 16 },
   brandChip: {
     backgroundColor: colors.white,
     borderRadius: radius.sm,
     paddingHorizontal: 12,
     paddingVertical: 6,
   },
-  brandName: { fontFamily: fonts.serif, fontSize: 16, color: colors.ink },
+  brandName: { fontFamily: fonts.serif, fontSize: 15, color: colors.ink },
 });

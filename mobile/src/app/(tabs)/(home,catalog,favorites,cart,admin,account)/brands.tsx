@@ -81,5 +81,5 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     backgroundColor: colors.white,
   },
-  name: { fontFamily: fonts.serif, fontSize: 20 },
+  name: { fontFamily: fonts.serif, fontSize: 18 },
 });

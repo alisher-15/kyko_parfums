@@ -1,22 +1,38 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { useQueryClient } from "@tanstack/react-query";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
+import { Linking, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from "react-native";
+import { DatePicker } from "@/components/admin/date-picker";
 import {
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  TextInput,
-  View,
-} from "react-native";
-import { AdminScreen, Block, KV, Pill, SearchBox, VariantRow } from "@/components/admin/kit";
-import { ScanButton, ScanField, useScanCamera, type ScanResult } from "@/components/admin/scan";
+  AdminScreen,
+  Block,
+  KV,
+  Pill,
+  SearchBox,
+  VariantRow,
+  confirm,
+} from "@/components/admin/kit";
+import { ScanField, useScanCamera, type ScanResult } from "@/components/admin/scan";
 import { ProductImage, QuantityStepper } from "@/components/product";
-import { Button, Chip, Field, Muted, Notice, Txt } from "@/components/ui";
-import type { AdminOrder, AdminUser, StoreQuote, VariantSearchItem } from "@/lib/admin-types";
+import {
+  Button,
+  Chip,
+  Field,
+  KeyboardAvoid,
+  Muted,
+  Notice,
+  Txt,
+  KEYBOARD_DONE,
+} from "@/components/ui";
+import type {
+  AdminOrder,
+  AdminUser,
+  ShiftSummary,
+  StoreQuote,
+  StoreSummary,
+  VariantSearchItem,
+} from "@/lib/admin-types";
 import { ApiError, api, errorText, newNonce, requestKey } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import {
@@ -27,8 +43,10 @@ import {
   itemLabel,
   tenge,
 } from "@/lib/format";
+import { customerChat, phoneDigits, receiptMessage } from "@/lib/order-messages";
 import { useApi } from "@/lib/queries";
 import { prefs } from "@/lib/storage";
+import { changeDue } from "@/lib/till";
 import type { Page, PaymentMethod, PriceTier } from "@/lib/types";
 import { colors, fonts, radius } from "@/theme";
 
@@ -50,7 +68,7 @@ function marginText(total: number, cost: number): string {
 
 export default function PosScreen() {
   return (
-    <AdminScreen title="Продажа в магазине" area="till">
+    <AdminScreen title="Касса" area="till">
       <Pos />
     </AdminScreen>
   );
@@ -68,6 +86,8 @@ function Pos() {
   const [customerPhone, setCustomerPhone] = useState("");
   const [payment, setPayment] = useState<PaymentMethod>("cash");
   const [comment, setComment] = useState("");
+  // The fiscal receipt's number from the shop's cash register, if one was printed: kept as text.
+  const [fiscal, setFiscal] = useState("");
   const [discountAll, setDiscountAll] = useState("");
   // The quote with the receipt it was made for: until the quote of the receipt as it is now
   // comes back, the totals are dimmed and the sale can't be recorded.
@@ -78,6 +98,11 @@ function Pos() {
   const nonce = useRef<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<AdminOrder | null>(null);
+  // Cash: what the buyer handed over, for the change (worked out here, not sent).
+  const [received, setReceived] = useState("");
+  // «Покупатель и скидка» folded under «Ещё»: opens by itself while anything in it is filled.
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [shiftOpen, setShiftOpen] = useState(false);
   const [results, setResults] = useState<VariantSearchItem[]>([]);
   const [costOn, setCostOn] = useState(false);
   const showCost = owner && costOn;
@@ -166,6 +191,30 @@ function Pos() {
     };
   };
 
+  // «В чек» on a scan's summary opens the till with ?variant=ID&at=…: that volume goes to the
+  // receipt once per tap. `at` differs on every tap, so the same volume twice in a row (the next
+  // customer buying the same perfume) is added again even when this screen is reused.
+  const { variant: openedWith, at } = useLocalSearchParams<{ variant?: string; at?: string }>();
+  const handled = useRef<string | null>(null);
+  useEffect(() => {
+    const id = Number(openedWith);
+    const tap = `${openedWith}:${at ?? ""}`;
+    if (!openedWith || handled.current === tap || !(id > 0)) return;
+    handled.current = tap;
+    api<VariantSearchItem>(`/admin/store/variants/${id}`)
+      .then((item) => {
+        const name = `${item.brand_name} ${itemLabel(item.product_name, item.volume_ml, item.is_tester, item.option, item.is_decant)}`;
+        if (!item.is_active) {
+          setError(`Объём скрыт, его нельзя продать: ${name}`);
+          return;
+        }
+        const res = addItem(item);
+        if (!res.ok) setError(res.title);
+      })
+      .catch((e: unknown) => setError(errorText(e)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per tap
+  }, [openedWith, at]);
+
   /** A barcode first; otherwise a name search, where a single hit goes to the receipt. */
   const findAndAdd = async (term: string): Promise<ScanResult> => {
     try {
@@ -193,7 +242,10 @@ function Pos() {
     setCustomerName("");
     setCustomerPhone("");
     setPayment("cash");
+    setReceived("");
+    setMoreOpen(false);
     setComment("");
+    setFiscal("");
     setDiscountAll("");
     setError(null);
     setResults([]);
@@ -214,7 +266,8 @@ function Pos() {
           customer_phone: customer ? null : customerPhone,
           payment_method: payment,
           comment,
-          // The sum on the button: a receipt that came to another total is refused, not recorded.
+          fiscal_receipt: fiscal.trim() || null,
+          // The sum in the pinned bar: a receipt that came to another total is refused, not recorded.
           expected_total: quote.total,
           request_key: requestKey(nonce.current, quoteKey),
         },
@@ -237,12 +290,20 @@ function Pos() {
   const costedCost = costed.reduce((s, l) => s + (l.cost_price ?? 0) * l.quantity, 0);
   const costedTotal = costed.reduce((s, l) => s + l.line_total, 0);
   const uncosted = (quote?.lines.length ?? 0) - costed.length;
+  const filled =
+    customer !== null ||
+    customerName.trim() !== "" ||
+    customerPhone.trim() !== "" ||
+    discountAll.trim() !== "" ||
+    comment.trim() !== "" ||
+    fiscal.trim() !== "";
+  const more = moreOpen || filled;
+  const change =
+    payment === "cash" && lines.length > 0 ? changeDue(quote?.total ?? 0, received) : null;
+  const doneDigits = done ? phoneDigits(done.contact_phone) : null;
 
   return (
-    <KeyboardAvoidingView
-      style={{ flex: 1 }}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-    >
+    <KeyboardAvoid>
       <ScrollView
         contentContainerStyle={{ padding: 16, gap: 14 }}
         keyboardShouldPersistTaps="handled"
@@ -252,18 +313,32 @@ function Pos() {
             <View style={{ gap: 6 }}>
               <Txt style={{ color: colors.ok }}>
                 Продажа № {done.id} проведена на {tenge(done.total_amount)}
-                {done.payment_method ? ` · ${PAYMENT_LABELS[done.payment_method]}` : ""}. Остатки
+                {done.payment_method ? ` · ${PAYMENT_LABELS[done.payment_method]}` : ""}
+                {done.fiscal_receipt ? ` · фискальный чек № ${done.fiscal_receipt}` : ""}. Остатки
                 списаны.
               </Txt>
-              <Button
-                small
-                kind="outline"
-                title="Открыть продажу"
-                style={{ alignSelf: "flex-start" }}
-                onPress={() =>
-                  router.push({ pathname: "/admin/orders/[id]", params: { id: done.id } })
-                }
-              />
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                {doneDigits && (
+                  <Button
+                    small
+                    icon="logo-whatsapp"
+                    title="Отправить чек в WhatsApp"
+                    style={{ backgroundColor: "#0f7b3f" }}
+                    testID="pos-whatsapp-receipt"
+                    onPress={() =>
+                      void Linking.openURL(customerChat(doneDigits, receiptMessage(done)))
+                    }
+                  />
+                )}
+                <Button
+                  small
+                  kind="outline"
+                  title="Открыть продажу"
+                  onPress={() =>
+                    router.push({ pathname: "/admin/orders/[id]", params: { id: done.id } })
+                  }
+                />
+              </View>
             </View>
           </Notice>
         )}
@@ -272,7 +347,7 @@ function Pos() {
           <ScanField
             onScan={findAndAdd}
             placeholder="Штрихкод или название"
-            cameraTitle="Продажа в магазине"
+            cameraTitle="Касса"
             camera={camera}
           />
           {results.map((r) => (
@@ -293,7 +368,21 @@ function Pos() {
           title="Чек"
           right={
             lines.length > 0 ? (
-              <Button small kind="ghost" title="Очистить" onPress={reset} />
+              <Button
+                small
+                kind="ghost"
+                title="Очистить"
+                testID="pos-clear"
+                onPress={() => {
+                  // A slip must not wipe a receipt being rung up: with more than one line, ask.
+                  if (lines.length < 2) return reset();
+                  void confirm(
+                    "Очистить чек?",
+                    `Все позиции (${lines.length}), покупатель, скидка и комментарий будут удалены.`,
+                    "Очистить",
+                  ).then((ok) => ok && reset());
+                }}
+              />
             ) : undefined
           }
         >
@@ -341,6 +430,7 @@ function Pos() {
                           l.item.volume_ml,
                           l.item.is_tester,
                           l.item.option,
+                          l.item.is_decant,
                         )}
                       </Txt>
                       <Txt
@@ -388,6 +478,7 @@ function Pos() {
                     <View style={styles.discount}>
                       <Muted style={{ fontSize: 12 }}>Скидка</Muted>
                       <TextInput
+                        inputAccessoryViewButtonLabel={KEYBOARD_DONE}
                         value={l.discount}
                         onChangeText={(t) =>
                           update(l.item.variant_id, { discount: t.replace(/[^\d.,]/g, "") })
@@ -423,23 +514,6 @@ function Pos() {
           )}
         </Block>
 
-        <CustomerPicker customer={customer} onChange={setCustomer} />
-        {!customer && (
-          <Block>
-            <Field
-              label="Имя покупателя (необязательно)"
-              value={customerName}
-              onChangeText={setCustomerName}
-            />
-            <Field
-              label="Телефон (необязательно)"
-              value={customerPhone}
-              onChangeText={(t) => setCustomerPhone(formatPhone(t))}
-              keyboardType="phone-pad"
-            />
-          </Block>
-        )}
-
         <Block>
           <Txt style={styles.label}>Цена</Txt>
           <View style={styles.chips}>
@@ -470,38 +544,80 @@ function Pos() {
               />
             ))}
           </View>
-          <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end" }}>
-            <Field
-              label={`Скидка на весь чек (до ${maxDiscount}%)`}
-              value={discountAll}
-              onChangeText={(t) => setDiscountAll(t.replace(/[^\d.,]/g, ""))}
-              keyboardType="decimal-pad"
-              placeholder="0"
-              style={{ flex: 1 }}
-            />
-            <Button
-              small
-              kind="outline"
-              title="Применить"
-              disabled={lines.length === 0}
-              style={{ minHeight: 48 }}
-              onPress={() => commit(linesRef.current.map((l) => ({ ...l, discount: discountAll })))}
-            />
-          </View>
-          <Field label="Комментарий" value={comment} onChangeText={setComment} />
         </Block>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: more }}
+          disabled={filled}
+          onPress={() => setMoreOpen(!moreOpen)}
+          style={styles.more}
+          testID="pos-more"
+        >
+          <Txt style={{ fontFamily: fonts.sansSemi, fontSize: 14 }}>
+            Ещё: покупатель и скидка
+            {filled ? <Txt style={{ color: colors.gold }}> · заполнено</Txt> : null}
+          </Txt>
+          {!filled && (
+            <Ionicons name={more ? "chevron-up" : "chevron-down"} size={18} color={colors.muted} />
+          )}
+        </Pressable>
+        {more && (
+          <>
+            <CustomerPicker customer={customer} onChange={setCustomer} />
+            <Block>
+              {!customer && (
+                <>
+                  <Field
+                    label="Имя покупателя (необязательно)"
+                    value={customerName}
+                    onChangeText={setCustomerName}
+                  />
+                  <Field
+                    label="Телефон (необязательно)"
+                    hint="Чтобы отправить чек в WhatsApp после продажи"
+                    value={customerPhone}
+                    onChangeText={(t) => setCustomerPhone(formatPhone(t))}
+                    keyboardType="phone-pad"
+                  />
+                </>
+              )}
+              <View style={{ flexDirection: "row", gap: 8, alignItems: "flex-end" }}>
+                <Field
+                  label={`Скидка на весь чек (до ${maxDiscount}%)`}
+                  value={discountAll}
+                  onChangeText={(t) => setDiscountAll(t.replace(/[^\d.,]/g, ""))}
+                  keyboardType="decimal-pad"
+                  placeholder="0"
+                  style={{ flex: 1 }}
+                />
+                <Button
+                  small
+                  kind="outline"
+                  title="Применить"
+                  disabled={lines.length === 0}
+                  style={{ minHeight: 48 }}
+                  onPress={() =>
+                    commit(linesRef.current.map((l) => ({ ...l, discount: discountAll })))
+                  }
+                />
+              </View>
+              <Field label="Комментарий" value={comment} onChangeText={setComment} />
+              <Field
+                label="№ фискального чека (необязательно)"
+                value={fiscal}
+                onChangeText={setFiscal}
+                maxLength={64}
+              />
+            </Block>
+          </>
+        )}
 
         <Block style={fresh || lines.length === 0 ? undefined : { opacity: 0.6 }}>
           <KV label="По прайсу" value={tenge(quote?.subtotal ?? 0)} />
           {!!quote?.discount_total && (
             <KV label="Скидка" value={`−${tenge(quote.discount_total)}`} color={colors.ok} />
           )}
-          <View style={styles.total}>
-            <Txt style={styles.totalText}>К оплате</Txt>
-            <Txt style={styles.totalText} testID="pos-total">
-              {tenge(quote?.total ?? 0)}
-            </Txt>
-          </View>
           {showCost && costed.length > 0 && (
             <Muted style={{ fontSize: 12, textAlign: "right" }}>
               Себестоимость {tenge(costedCost)} · {marginText(costedTotal, costedCost)}
@@ -511,26 +627,169 @@ function Pos() {
           {quote && quote.errors.length > 0 && lines.length > 0 && (
             <Notice tone="error">{quote.errors.join("\n")}</Notice>
           )}
-          {error && <Notice tone="error">{error}</Notice>}
-          {quoteError && <Notice tone="error">Не удалось посчитать чек: {quoteError}</Notice>}
-          <Button
-            testID="pos-submit"
-            title={
-              busy
-                ? "Проводим…"
-                : `Провести продажу${quote?.total ? ` · ${tenge(quote.total)}` : ""}`
-            }
-            loading={busy}
-            disabled={!fresh || !quote?.can_submit || lines.length === 0}
-            onPress={() => void submit()}
-          />
+          {payment === "cash" && lines.length > 0 && (
+            <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 10 }}>
+              <Field
+                label="Получено наличными"
+                value={received}
+                onChangeText={(t) => setReceived(t.replace(/[^\d\s.,]/g, ""))}
+                keyboardType="decimal-pad"
+                placeholder={String(quote?.total ?? "")}
+                style={{ flex: 1 }}
+                testID="pos-received"
+              />
+              {change && (
+                <Txt
+                  style={{
+                    fontFamily: fonts.sansBold,
+                    fontSize: 16,
+                    paddingBottom: 12,
+                    color: "short" in change ? colors.danger : colors.ink,
+                  }}
+                  testID="pos-change"
+                >
+                  {"short" in change
+                    ? `Не хватает ${tenge(change.short)}`
+                    : `Сдача ${tenge(change.change)}`}
+                </Txt>
+              )}
+            </View>
+          )}
           <Muted style={{ fontSize: 12, textAlign: "center" }}>
             Остатки спишутся сразу. Фискальный чек пробейте на кассе.
           </Muted>
         </Block>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: shiftOpen }}
+          onPress={() => setShiftOpen(!shiftOpen)}
+          style={styles.more}
+          testID="pos-shift"
+        >
+          <Txt style={{ fontFamily: fonts.sansSemi, fontSize: 14 }}>Итоги смены</Txt>
+          <Ionicons
+            name={shiftOpen ? "chevron-up" : "chevron-down"}
+            size={18}
+            color={colors.muted}
+          />
+        </Pressable>
+        {shiftOpen && <Shift owner={owner} />}
       </ScrollView>
-      <ScanButton camera={camera} />
-    </KeyboardAvoidingView>
+      {/* Pinned at the bottom: the sum to pay and «Провести» stay in sight however long the
+          receipt, beside the camera. */}
+      <View style={styles.dock}>
+        {error && <Notice tone="error">{error}</Notice>}
+        {quoteError && (
+          <Txt style={{ fontSize: 12, color: colors.danger }}>Чек не посчитан: {quoteError}</Txt>
+        )}
+        {done && lines.length === 0 && (
+          <Txt style={{ fontSize: 13, color: colors.ok }}>
+            Продажа № {done.id} проведена на {tenge(done.total_amount)}
+          </Txt>
+        )}
+        {lines.length > 0 && !!quote?.errors.length && (
+          <Txt style={{ fontSize: 12, color: colors.danger }}>
+            Исправьте ошибки в чеке: они выше, над итогом
+          </Txt>
+        )}
+        <View style={styles.dockTotal}>
+          <Txt style={styles.dockLabel}>К оплате</Txt>
+          <Txt
+            style={[styles.totalText, !fresh && lines.length > 0 && { opacity: 0.5 }]}
+            testID="pos-total"
+          >
+            {tenge(quote?.total ?? 0)}
+          </Txt>
+        </View>
+        <View style={{ flexDirection: "row", gap: 10 }}>
+          <Button
+            testID="scan-camera"
+            kind="outline"
+            icon="scan-outline"
+            title="Скан"
+            accessibilityLabel="Сканировать камерой"
+            onPress={() => camera.setOpen(true)}
+            style={styles.dockButton}
+          />
+          <Button
+            testID="pos-submit"
+            title={busy ? "Проводим…" : "Провести продажу"}
+            loading={busy}
+            disabled={!fresh || !quote?.can_submit || lines.length === 0}
+            onPress={() => void submit()}
+            style={[styles.dockButton, { flex: 1 }]}
+          />
+        </View>
+      </View>
+    </KeyboardAvoid>
+  );
+}
+
+/** «Итоги смены»: a day's store sales and the refunds given that day (site orders' too: a parcel
+ * brought back is paid from the drawer) by payment method; the owner also sees everyone's. */
+function Shift({ owner }: { owner: boolean }) {
+  const [day, setDay] = useState("");
+  const summary = useApi<StoreSummary>(
+    "/admin/store/summary",
+    { date: day || undefined },
+    { keepPrevious: true },
+  );
+  const d = summary.data;
+  return (
+    <Block title="Итоги смены">
+      <DatePicker label="День" value={day || d?.date || ""} onChange={setDay} clearable={false} />
+      {summary.error && <Notice tone="error">{summary.error.message}</Notice>}
+      {d && (
+        <>
+          <ShiftLines title={owner ? "Мои продажи" : "Ваши продажи"} summary={d.mine} />
+          {d.everyone && <ShiftLines title="Все кассиры" summary={d.everyone} />}
+        </>
+      )}
+      <Button
+        small
+        kind="ghost"
+        title="Обновить"
+        style={{ alignSelf: "flex-start", paddingHorizontal: 0 }}
+        onPress={() => void summary.refetch()}
+      />
+    </Block>
+  );
+}
+
+function ShiftLines({ title, summary }: { title: string; summary: ShiftSummary }) {
+  return (
+    <View style={{ gap: 4 }}>
+      <Txt style={{ fontFamily: fonts.sansSemi }}>
+        {title} · {summary.sales} прод.
+      </Txt>
+      {summary.by_payment.length === 0 ? (
+        <Muted style={{ fontSize: 13 }}>Продаж и возвратов нет</Muted>
+      ) : (
+        <>
+          {summary.by_payment.map((p) => (
+            <KV
+              key={p.method ?? "none"}
+              label={`${p.method ? PAYMENT_LABELS[p.method] : "Не указано"}${p.refunds_total ? ` · возвраты −${tenge(p.refunds_total)}` : ""}`}
+              value={tenge(p.net_total)}
+            />
+          ))}
+          <KV label="Всего" value={tenge(summary.net_total)} strong />
+          {(summary.online_refunds_total ?? 0) > 0 && (
+            <Muted style={{ fontSize: 12 }}>
+              В возвратах — {tenge(summary.online_refunds_total ?? 0)} по заказам с сайта и из
+              приложения ({summary.online_refunds} шт.)
+            </Muted>
+          )}
+          {(summary.online_payments_total ?? 0) > 0 && (
+            <Muted style={{ fontSize: 12 }}>
+              В продажах — {tenge(summary.online_payments_total ?? 0)} оплат заказов с сайта, из
+              приложения и WhatsApp ({summary.online_payments} шт.)
+            </Muted>
+          )}
+        </>
+      )}
+    </View>
   );
 }
 
@@ -543,7 +802,8 @@ function CustomerPicker({
   onChange: (u: AdminUser | null) => void;
 }) {
   const [q, setQ] = useState("");
-  const { data } = useApi<Page<AdminUser>>(q.length >= 2 ? "/admin/users" : null, {
+  // The server finds a customer from 3 characters on (a cashier gets no list of everyone).
+  const { data } = useApi<Page<AdminUser>>(q.trim().length >= 3 ? "/admin/users" : null, {
     q,
     page_size: 6,
   });
@@ -568,7 +828,7 @@ function CustomerPicker({
       <Muted style={{ fontSize: 12 }}>
         Необязательно. Для оптового клиента подставится его цена, продажа попадёт в его историю.
       </Muted>
-      {q.length >= 2 &&
+      {q.trim().length >= 3 &&
         data?.items.map((u) => (
           <Pressable
             key={u.id}
@@ -594,6 +854,17 @@ function CustomerPicker({
 }
 
 const styles = StyleSheet.create({
+  more: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: radius.lg,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
   switchRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   line: {
     gap: 10,
@@ -619,14 +890,18 @@ const styles = StyleSheet.create({
   },
   label: { fontFamily: fonts.sansSemi, fontSize: 12, color: colors.muted },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  total: {
-    flexDirection: "row",
-    justifyContent: "space-between",
+  totalText: { fontFamily: fonts.sansBold, fontSize: 20 },
+  dock: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    gap: 8,
+    backgroundColor: colors.white,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.line,
-    paddingTop: 10,
   },
-  totalText: { fontFamily: fonts.sansBold, fontSize: 20 },
+  dockTotal: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between" },
+  dockLabel: { fontFamily: fonts.sansSemi, fontSize: 14, color: colors.muted },
+  dockButton: { minHeight: 56 },
   userRow: {
     borderWidth: 1,
     borderColor: colors.line,

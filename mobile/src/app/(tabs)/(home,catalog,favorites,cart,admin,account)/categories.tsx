@@ -45,7 +45,7 @@ export default function CategoriesScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: parent?.name ?? "Категории" }} />
+      <Stack.Screen options={{ title: parent?.name ?? "Каталог" }} />
       <FlatList
         key={columns}
         data={cells}
@@ -163,7 +163,7 @@ const styles = StyleSheet.create({
     right: 8,
     bottom: -4,
     fontFamily: fonts.serif,
-    fontSize: 56,
+    fontSize: 49,
     color: colors.gold,
     opacity: 0.4,
   },

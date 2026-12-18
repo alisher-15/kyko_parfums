@@ -19,6 +19,7 @@ import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-cont
 import { router } from "expo-router";
 import { useTabBarInset } from "./tab-stack";
 import { chipsFor, childrenOf, useCategories } from "@/lib/categories";
+import { groupChoices } from "@/lib/group-filter";
 import { useApi, useProducts, type ProductFilters } from "@/lib/queries";
 import { GENDER_LABELS, SORT_LABELS, plural } from "@/lib/format";
 import type { Filters, Gender, ProductListItem, ProductSort } from "@/lib/types";
@@ -64,6 +65,8 @@ const NO_FILTERS: ProductFilters = {};
  * `fixed` filters come from where the customer came from (a brand, a promotion) and stay on.
  * `query`: a search typed elsewhere (the home screen), shown in the field and run at once.
  * `focusKey`: when it changes, the search field takes the focus (the keyboard opens).
+ * `onAllSections`: the catalog tab's way back from a search to its sections («Все разделы», the
+ * first chip over the list).
  * The search, the filters and the sections slide away as the list scrolls down and come back as
  * soon as it scrolls up; the screen's header stays.
  */
@@ -72,11 +75,13 @@ export function CatalogView({
   autoFocus,
   query,
   focusKey,
+  onAllSections,
 }: {
   fixed?: ProductFilters;
   autoFocus?: boolean;
   query?: string;
   focusKey?: string;
+  onAllSections?: () => void;
 }) {
   // The catalog tab scrolls under the floating iOS tab bar; a collection opened on top of a tab
   // already ends above it (the tab's stack pads its pushed screens).
@@ -308,6 +313,7 @@ export function CatalogView({
           categoryId={fixed.category_id}
           // Only the whole catalog offers the sections; a brand or a promotion keeps its own list.
           show={fixed.category_id !== undefined || Object.keys(fixed).length === 0}
+          onAllSections={onAllSections}
         />
       </Animated.View>
 
@@ -349,11 +355,25 @@ export function CatalogView({
  * The catalog tree over the products, as on the website: in the whole catalog its sections; in a
  * section «Все» and its groups; in a group without groups of its own, its siblings.
  */
-function SectionChips({ categoryId, show }: { categoryId?: number; show: boolean }) {
+function SectionChips({
+  categoryId,
+  show,
+  onAllSections,
+}: {
+  categoryId?: number;
+  show: boolean;
+  onAllSections?: () => void;
+}) {
   const tree = useCategories().data;
-  if (!show || !tree) return null;
+  if (!show) return null;
+  // «Все разделы» leads back to the catalog tab's sections; it is there even without the tree.
+  const back = onAllSections
+    ? [{ key: "sections", label: "Все разделы", active: false, onPress: onAllSections }]
+    : [];
   let chips: { key: string; label: string; active: boolean; onPress: () => void }[];
-  if (categoryId === undefined) {
+  if (!tree) {
+    chips = [];
+  } else if (categoryId === undefined) {
     chips = childrenOf(tree, null).map((c) => ({
       key: String(c.id),
       label: c.name,
@@ -385,6 +405,7 @@ function SectionChips({ categoryId, show }: { categoryId?: number; show: boolean
       })),
     ];
   }
+  chips = [...back, ...chips];
   if (chips.length === 0) return null;
   return (
     <View>
@@ -476,7 +497,7 @@ function SheetBody({
         style={styles.sheet}
       >
         <View style={styles.sheetHead}>
-          <Title style={{ fontSize: 24 }}>{title}</Title>
+          <Title style={{ fontSize: 21, lineHeight: 26 }}>{title}</Title>
           <PressScale
             accessibilityRole="button"
             accessibilityLabel="Закрыть"
@@ -536,6 +557,12 @@ function FiltersForm({ value, hideBrands, categoryId, onClose, onApply }: Filter
       return { ...d, [key]: next.length ? next : undefined };
     });
   }
+
+  // The commonest groups with their counts, eight until «Ещё» (lib/group-filter.ts).
+  const [allGroups, setAllGroups] = useState(false);
+  const groups = data
+    ? groupChoices(data, { selected: draft.category ?? [], showAll: allGroups })
+    : { shown: [], more: 0 };
 
   const price = (t: string) => {
     const n = Number(t.replace(/\D/g, ""));
@@ -606,16 +633,23 @@ function FiltersForm({ value, hideBrands, categoryId, onClose, onApply }: Filter
               onToggle={(id) => toggle("brand_id", id)}
             />
           )}
-          {data.categories.length > 0 && (
+          {groups.shown.length > 0 && (
             <Group title="Группа ароматов">
-              {data.categories.map((c) => (
+              {groups.shown.map((g) => (
                 <Chip
-                  key={c}
-                  label={c}
-                  active={draft.category?.includes(c)}
-                  onPress={() => toggle("category", c)}
+                  key={g.name}
+                  label={g.count > 0 ? `${g.name} · ${g.count}` : g.name}
+                  active={draft.category?.includes(g.name)}
+                  onPress={() => toggle("category", g.name)}
                 />
               ))}
+              {(groups.more > 0 || allGroups) && (
+                <Chip
+                  label={allGroups ? "Свернуть" : `Ещё ${groups.more}`}
+                  onPress={() => setAllGroups(!allGroups)}
+                  style={{ borderStyle: "dashed" }}
+                />
+              )}
             </Group>
           )}
           {data.types.length > 0 && (

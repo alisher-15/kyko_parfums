@@ -3,24 +3,29 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { AdminHeader } from "@/components/admin/AdminHeader";
+import { CustomerPicker } from "@/components/admin/CustomerPicker";
 import { CameraScanner } from "@/components/admin/CameraScanner";
 import { ScanResultCard, type ScanResult } from "@/components/admin/ScanResultCard";
 import { TrashIcon } from "@/components/icons";
 import { ErrorBox, ProductImage, QuantityInput, SuccessBox } from "@/components/ui";
 import { ApiError, api, newNonce, requestKey } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { PAYMENT_LABELS, ROLE_LABELS, TIER_LABELS, formatPhone, money, itemLabel } from "@/lib/format";
+import { readPosDraft, writePosDraft } from "@/lib/pos-draft";
+import { PAYMENT_LABELS, TIER_LABELS, formatPhone, money, itemLabel } from "@/lib/format";
+import { customerChat, phoneDigits, receiptMessage } from "@/lib/order-messages";
 import { hasCyrillic, fromRussianLayout } from "@/lib/scan-code";
 import { scanFeedback, unlockAudio } from "@/lib/scan-feedback";
+import { useApi } from "@/lib/use-api";
 import { useMedia } from "@/lib/use-media";
 import { useScannerCapture } from "@/lib/use-scanner-capture";
 import type {
   AdminOrder,
   AdminUser,
-  Page,
   PaymentMethod,
   PriceTier,
+  ShiftSummary,
   StoreQuote,
+  StoreSummary,
   VariantSearchItem,
 } from "@/lib/types";
 
@@ -71,14 +76,55 @@ function marginText(total: number, cost: number): string {
 }
 const PAYMENTS: PaymentMethod[] = ["cash", "card", "transfer", "other"];
 
+// The receipt being rung up survives a reload or a stray click elsewhere in this tab
+// (lib/pos-draft.ts); it is dropped once the sale is recorded or the receipt is cleared. (The
+// admin pages render only after the session is read, so the first render already runs in the
+// browser.)
+interface Draft {
+  // Whose receipt it is: a draft left by another staff member in this tab is not restored.
+  userId: number | null;
+  lines: Line[];
+  tier: PriceTier | "";
+  customer: AdminUser | null;
+  customerName: string;
+  customerPhone: string;
+  payment: PaymentMethod;
+  comment: string;
+  // The cash register's fiscal check number, if typed (optional; no register link).
+  fiscal?: string;
+  // The sale's idempotency nonce, made with the receipt's first line (see lib/pos-draft.ts).
+  nonce: string | null;
+}
+
+function loadDraft(userId: number | null): Partial<Draft> {
+  const draft = readPosDraft<Draft>();
+  return draft.userId === userId ? draft : {};
+}
+
+function saveDraft(draft: Draft): void {
+  const empty =
+    !draft.lines.length &&
+    !draft.tier &&
+    !draft.customer &&
+    !draft.customerName &&
+    !draft.customerPhone &&
+    draft.payment === "cash" &&
+    !draft.comment &&
+    !draft.fiscal;
+  writePosDraft(empty ? null : draft);
+}
+
 export default function PosPage() {
-  const [lines, setLines] = useState<Line[]>([]);
-  const [tier, setTier] = useState<PriceTier | "">("");
-  const [customer, setCustomer] = useState<AdminUser | null>(null);
-  const [customerName, setCustomerName] = useState("");
-  const [customerPhone, setCustomerPhone] = useState("");
-  const [payment, setPayment] = useState<PaymentMethod>("cash");
-  const [comment, setComment] = useState("");
+  const userId = useAuth().user?.id ?? null;
+  const [draft] = useState(() => loadDraft(userId));
+  const [lines, setLines] = useState<Line[]>(() => (Array.isArray(draft.lines) ? draft.lines : []));
+  const [tier, setTier] = useState<PriceTier | "">(draft.tier ?? "");
+  const [customer, setCustomer] = useState<AdminUser | null>(draft.customer ?? null);
+  const [customerName, setCustomerName] = useState(draft.customerName ?? "");
+  const [customerPhone, setCustomerPhone] = useState(draft.customerPhone ?? "");
+  const [payment, setPayment] = useState<PaymentMethod>(draft.payment ?? "cash");
+  const [comment, setComment] = useState(draft.comment ?? "");
+  const [fiscal, setFiscal] = useState(typeof draft.fiscal === "string" ? draft.fiscal : "");
   // The quote with the receipt it was made for: until the quote of the receipt as it is now
   // comes back, the totals are dimmed and the sale can't be recorded.
   const [quoted, setQuoted] = useState<{ key: string; quote: StoreQuote } | null>(null);
@@ -86,12 +132,34 @@ export default function PosPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<AdminOrder | null>(null);
+  // Cash: what the buyer handed over, to show the change (nothing is sent to the server).
+  const [received, setReceived] = useState("");
+  const [shift, setShift] = useState(false);
   // The cost and margin are the owner's: a cashier's till gets no cost from the API either.
   const owner = useAuth().user?.role === "admin";
   const showCost = useSyncExternalStore(subscribeShowCost, readShowCost, () => false) && owner;
   const searchRef = useRef<HTMLInputElement>(null);
   // The latest receipt right away: scans can come faster than re-renders.
-  const linesRef = useRef<Line[]>([]);
+  const linesRef = useRef<Line[]>(lines);
+  // One sale's key, made with the receipt's first line and kept in the draft, so a reload or a
+  // duplicated tab can't record the same receipt twice; renewed once the receipt is cleared.
+  const nonce = useRef<string | null>(typeof draft.nonce === "string" ? draft.nonce : null);
+
+  useEffect(() => {
+    if (lines.length) nonce.current ??= newNonce();
+    saveDraft({
+      userId,
+      lines,
+      tier,
+      customer,
+      customerName,
+      customerPhone,
+      payment,
+      comment,
+      fiscal,
+      nonce: nonce.current,
+    });
+  }, [userId, lines, tier, customer, customerName, customerPhone, payment, comment, fiscal]);
 
   const payload = {
     items: lines.map((l) => ({
@@ -105,12 +173,11 @@ export default function PosPage() {
     customer_phone: customer ? null : customerPhone,
     payment_method: payment,
     comment,
+    fiscal_receipt: fiscal.trim() || null,
   };
   const quoteKey = JSON.stringify([payload.items, payload.price_tier, payload.customer_id]);
   const quote = quoted?.quote ?? null;
   const fresh = quoted?.key === quoteKey;
-  // One sale's key, made on its first «Провести» and renewed once it is recorded.
-  const nonce = useRef<string | null>(null);
 
   // Server-side pricing of the draft receipt (debounced).
   useEffect(() => {
@@ -192,23 +259,48 @@ export default function PosPage() {
     };
   };
 
+  // «В чек» on a scan's summary opens the till as /admin/pos?variant=ID: that volume goes to the
+  // receipt once, and the address loses the parameter so a reload doesn't add it again.
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current) return;
+    opened.current = true;
+    const params = new URLSearchParams(window.location.search);
+    const id = Number(params.get("variant"));
+    if (!Number.isInteger(id) || id <= 0) return;
+    window.history.replaceState(null, "", window.location.pathname);
+    api<VariantSearchItem>(`/admin/store/variants/${id}`)
+      .then((item) => {
+        const name = `${item.brand_name} ${itemLabel(item.product_name, item.volume_ml, item.is_tester, item.option, item.is_decant)}`;
+        if (!item.is_active) setError(`Объём скрыт, его нельзя продать: ${name}`);
+        else if (item.stock <= 0) setError(`Нет на складе: ${name}`);
+        else add(item);
+      })
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on opening the till
+  }, []);
+
   const reset = () => {
+    nonce.current = null;
     commit([]);
     setTier("");
     setCustomer(null);
     setCustomerName("");
     setCustomerPhone("");
     setPayment("cash");
+    setReceived("");
     setComment("");
+    setFiscal("");
     setError(null);
     focusSearch();
   };
 
   const submit = async () => {
     if (!quote || !fresh) return;
+    // Made with the first line (the draft effect); here too in case that hasn't run yet.
+    nonce.current ??= newNonce();
     setBusy(true);
     setError(null);
-    nonce.current ??= newNonce();
     try {
       const order = await api<AdminOrder>("/admin/store/sales", {
         body: {
@@ -218,7 +310,6 @@ export default function PosPage() {
           request_key: requestKey(nonce.current, quoteKey),
         },
       });
-      nonce.current = null;
       setDone(order);
       reset();
     } catch (e) {
@@ -238,19 +329,40 @@ export default function PosPage() {
 
   return (
     <>
-      <AdminHeader title="Продажа в магазине" />
+      <AdminHeader
+        title="Касса"
+        actions={
+          <button type="button" className="btn btn-outline btn-sm" onClick={() => setShift(!shift)}>
+            {shift ? "Скрыть итоги смены" : "Итоги смены"}
+          </button>
+        }
+      />
+      {shift && <ShiftPanel owner={owner} />}
       {done && (
         <div className="mb-4">
           <SuccessBox>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span>
                 Продажа № {done.id} проведена на {money(done.total_amount)}
-                {done.payment_method ? ` · ${PAYMENT_LABELS[done.payment_method]}` : ""}. Остатки
+                {done.payment_method ? ` · ${PAYMENT_LABELS[done.payment_method]}` : ""}
+                {done.fiscal_receipt ? ` · фискальный чек № ${done.fiscal_receipt}` : ""}. Остатки
                 списаны.
               </span>
-              <Link href={`/admin/orders/${done.id}`} className="font-semibold underline">
-                Открыть продажу
-              </Link>
+              <span className="flex flex-wrap items-center gap-3">
+                {phoneDigits(done.contact_phone) && (
+                  <a
+                    href={customerChat(phoneDigits(done.contact_phone)!, receiptMessage(done))}
+                    target="_blank"
+                    rel="noopener"
+                    className="btn btn-sm bg-[#0f7b3f] text-white hover:bg-[#0b6532]"
+                  >
+                    Отправить чек в WhatsApp
+                  </a>
+                )}
+                <Link href={`/admin/orders/${done.id}`} className="font-semibold underline">
+                  Открыть продажу
+                </Link>
+              </span>
             </div>
           </SuccessBox>
         </div>
@@ -275,7 +387,12 @@ export default function PosPage() {
                   </label>
                 )}
                 {lines.length > 0 && (
-                  <button className="text-xs text-muted hover:text-red-600" onClick={reset}>
+                  <button
+                    className="text-xs text-muted hover:text-red-600"
+                    onClick={() => {
+                      if (confirm("Очистить чек? Товары, покупатель, скидки и комментарий будут убраны.")) reset();
+                    }}
+                  >
                     Очистить
                   </button>
                 )}
@@ -439,6 +556,16 @@ export default function PosPage() {
               <span className="label">Комментарий</span>
               <input className="input" value={comment} onChange={(e) => setComment(e.target.value)} />
             </label>
+            <label className="block">
+              <span className="label">№ фискального чека (необязательно)</span>
+              <input
+                className="input"
+                maxLength={64}
+                placeholder="Номер с чека кассового аппарата"
+                value={fiscal}
+                onChange={(e) => setFiscal(e.target.value)}
+              />
+            </label>
           </div>
 
           <div className={`card p-4 transition-opacity ${fresh || lines.length === 0 ? "" : "opacity-60"}`}>
@@ -456,6 +583,9 @@ export default function PosPage() {
               <span>К оплате</span>
               <span>{money(quote?.total ?? 0)}</span>
             </div>
+            {payment === "cash" && lines.length > 0 && (
+              <CashChange total={quote?.total ?? 0} received={received} onReceived={setReceived} />
+            )}
             {showCost && costed.length > 0 && (
               <div className="mt-2 text-right text-xs text-muted">
                 Себестоимость {money(costedCost)} · {marginText(costedTotal, costedCost)}
@@ -489,6 +619,130 @@ export default function PosPage() {
         </aside>
       </div>
     </>
+  );
+}
+
+/** Cash: «Получено» → «Сдача», worked out here only (the sale records the total). */
+function CashChange({
+  total,
+  received,
+  onReceived,
+}: {
+  total: number;
+  received: string;
+  onReceived: (v: string) => void;
+}) {
+  const got = Number(received.replace(/\s/g, "").replace(",", "."));
+  const known = received.trim() !== "" && Number.isFinite(got);
+  return (
+    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm">
+      <label className="flex items-center gap-2">
+        <span className="text-muted">Получено</span>
+        <input
+          className="input w-32 py-1"
+          inputMode="decimal"
+          aria-label="Получено наличными"
+          value={received}
+          onChange={(e) => onReceived(e.target.value)}
+        />
+      </label>
+      {known && (
+        <span className={`font-semibold ${got < total ? "text-red-600" : ""}`}>
+          {got < total ? `Не хватает ${money(total - got)}` : `Сдача ${money(got - total)}`}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** «Итоги смены»: the day's store sales, the payments of other orders marked that day (a site
+ * or WhatsApp order paid in the shop or by transfer) and the refunds given that day (site orders'
+ * too: a parcel brought back is paid from the drawer) by payment method; the owner also sees
+ * everyone's (GET /admin/store/summary). */
+function ShiftPanel({ owner }: { owner: boolean }) {
+  const [day, setDay] = useState("");
+  const { data, error, reload } = useApi<StoreSummary>("/admin/store/summary", {
+    query: { date: day || undefined },
+  });
+  return (
+    <div className="card mb-4 space-y-4 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-serif text-2xl font-semibold">Итоги смены</h2>
+        <div className="flex items-center gap-2">
+          <input
+            type="date"
+            className="input w-auto py-1"
+            aria-label="День"
+            value={day || data?.date || ""}
+            onChange={(e) => setDay(e.target.value)}
+          />
+          <button type="button" className="btn btn-outline btn-sm" onClick={reload}>
+            Обновить
+          </button>
+        </div>
+      </div>
+      {error && <ErrorBox>{error.message}</ErrorBox>}
+      {data && (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <ShiftTable title={owner ? "Мои продажи" : "Ваши продажи"} summary={data.mine} />
+          {data.everyone && <ShiftTable title="Все кассиры" summary={data.everyone} />}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ShiftTable({ title, summary }: { title: string; summary: ShiftSummary }) {
+  return (
+    <div>
+      <div className="mb-2 font-semibold">
+        {title} · {summary.sales} прод.
+      </div>
+      {summary.by_payment.length === 0 ? (
+        <p className="text-sm text-muted">Продаж и возвратов нет</p>
+      ) : (
+        <table className="table-base">
+          <thead>
+            <tr>
+              <th>Оплата</th>
+              <th className="text-right">Продажи</th>
+              <th className="text-right">Возвраты</th>
+              <th className="text-right">Итого</th>
+            </tr>
+          </thead>
+          <tbody>
+            {summary.by_payment.map((p) => (
+              <tr key={p.method ?? "none"}>
+                <td>{p.method ? PAYMENT_LABELS[p.method] : "Не указано"}</td>
+                <td className="text-right">{money(p.sales_total)}</td>
+                <td className="text-right text-red-600">{p.refunds_total ? `−${money(p.refunds_total)}` : "—"}</td>
+                <td className="text-right font-semibold">{money(p.net_total)}</td>
+              </tr>
+            ))}
+            <tr>
+              <td className="font-semibold">Всего</td>
+              <td className="text-right">{money(summary.sales_total)}</td>
+              <td className="text-right text-red-600">
+                {summary.refunds_total ? `−${money(summary.refunds_total)}` : "—"}
+              </td>
+              <td className="text-right font-bold">{money(summary.net_total)}</td>
+            </tr>
+          </tbody>
+        </table>
+      )}
+      {(summary.online_payments_total ?? 0) > 0 && (
+        <p className="mt-1 text-xs text-muted">
+          В продажах — {money(summary.online_payments_total ?? 0)} оплат заказов с сайта, из
+          приложения и WhatsApp ({summary.online_payments} шт.)
+        </p>
+      )}
+      {(summary.online_refunds_total ?? 0) > 0 && (
+        <p className="mt-1 text-xs text-muted">
+          В возвратах — {money(summary.online_refunds_total ?? 0)} по заказам с сайта и из
+          приложения ({summary.online_refunds} шт.)
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -655,7 +909,7 @@ function ProductSearch({
       {scanResult && <ScanResultCard key={scanResult.seq} result={scanResult.value} />}
       {camera && (
         <CameraScanner
-          title="Продажа в магазине"
+          title="Касса"
           onScan={scan}
           onClose={() => {
             setCamera(false);
@@ -695,95 +949,6 @@ function ProductSearch({
                   {r.wholesale_price !== null && (
                     <div className="text-muted">опт {money(r.wholesale_price)}</div>
                   )}
-                </div>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-function CustomerPicker({
-  customer,
-  onChange,
-}: {
-  customer: AdminUser | null;
-  onChange: (u: AdminUser | null) => void;
-}) {
-  const [q, setQ] = useState("");
-  const [results, setResults] = useState<AdminUser[]>([]);
-
-  useEffect(() => {
-    const term = q.trim();
-    let cancelled = false;
-    const timer = setTimeout(() => {
-      if (term.length < 2) {
-        setResults([]);
-        return;
-      }
-      api<Page<AdminUser>>("/admin/users", { query: { q: term, page_size: 6 } })
-        .then((r) => !cancelled && setResults(r.items))
-        .catch(() => !cancelled && setResults([]));
-    }, 250);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [q]);
-
-  if (customer) {
-    return (
-      <div className="card flex items-start justify-between gap-3 p-4">
-        <div>
-          <span className="label">Покупатель</span>
-          <div className="font-semibold">{customer.full_name ?? customer.email}</div>
-          <div className="text-xs text-muted">
-            {customer.email}
-            {customer.phone ? ` · ${customer.phone}` : ""}
-          </div>
-          <span className="chip mt-1">{ROLE_LABELS[customer.role]}</span>
-        </div>
-        <button className="text-xs text-muted hover:text-ink" onClick={() => onChange(null)}>
-          Убрать
-        </button>
-      </div>
-    );
-  }
-
-  return (
-    <div className="card p-4">
-      <label className="block">
-        <span className="label">Покупатель — найти клиента</span>
-        <input
-          className="input"
-          placeholder="Телефон, email, имя или компания"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          autoComplete="off"
-        />
-      </label>
-      <p className="mt-1 text-xs text-muted">
-        Необязательно. Для оптового клиента подставится его цена, продажа попадёт в его историю.
-      </p>
-      {results.length > 0 && (
-        <ul className="mt-2 divide-y divide-line rounded-lg border border-line">
-          {results.map((u) => (
-            <li key={u.id}>
-              <button
-                type="button"
-                className="w-full px-3 py-2 text-left text-sm hover:bg-cream"
-                onClick={() => {
-                  onChange(u);
-                  setQ("");
-                  setResults([]);
-                }}
-              >
-                <div className="font-semibold">{u.full_name ?? u.email}</div>
-                <div className="text-xs text-muted">
-                  {u.email}
-                  {u.phone ? ` · ${u.phone}` : ""} · {ROLE_LABELS[u.role]}
                 </div>
               </button>
             </li>

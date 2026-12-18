@@ -1,3 +1,5 @@
+import re
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -5,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.db import get_db
 from app.deps import require_admin
 from app.models import Order, User, UserRole
+from app.permissions import require_staff
 from app.pricing import ROLE_RANK
 from app.schemas.admin import AdminUserCreate, AdminUserOut, AdminUserUpdate
 from app.schemas.common import Page
@@ -22,6 +25,46 @@ def _out(user: User, orders_count: int) -> AdminUserOut:
     return AdminUserOut.model_validate(user).model_copy(update={"orders_count": orders_count})
 
 
+# The till (a cashier) finds the customer of a receipt, and nothing more: no list of the whole
+# base with phones and emails. A query of at least this many characters, at most this many
+# answers, and no further pages.
+TILL_MIN_QUERY = 3
+TILL_MAX_RESULTS = 10
+DELETED = "deleted-%@deleted.invalid"
+
+
+def _till_search(db: Session, q: str | None, page_size: int) -> Page[AdminUserOut]:
+    """A customer for a receipt: by phone (its digits), name or company, or the whole email."""
+    text = (q or "").strip()
+    if len(text) < TILL_MIN_QUERY:
+        raise HTTPException(
+            422, f"Введите не меньше {TILL_MIN_QUERY} символов: телефон, имя или email"
+        )
+    found = [User.full_name.ilike(contains(text)), User.company_name.ilike(contains(text))]
+    digits = re.sub(r"\D", "", text)
+    if len(digits) >= 5 and len(digits) * 2 >= len(text.replace(" ", "")):
+        # «+7 701 123», «8 701 111 22 33»: the phone as typed anywhere, whatever its spaces and
+        # dashes; a whole number by its last ten digits, so +7 and 8 find the same customer.
+        found.append(
+            func.regexp_replace(func.coalesce(User.phone, ""), r"\D", "", "g").contains(
+                digits[-10:], autoescape=True
+            )
+        )
+    if "@" in text:
+        # The whole address only: a part of one («@gmail») would list everyone with it.
+        found.append(User.email == text.lower())
+    size = min(page_size, TILL_MAX_RESULTS)
+    orders_count = select(func.count(Order.id)).where(Order.user_id == User.id).scalar_subquery()
+    rows = db.execute(
+        select(User, orders_count)
+        .where(or_(*found), User.is_active, ~User.email.like(DELETED))
+        .order_by(User.full_name, User.id)
+        .limit(size)
+    ).all()
+    items = [_out(u, c) for u, c in rows]
+    return Page(items=items, total=len(items), page=1, page_size=size)
+
+
 @router.get("/users", response_model=Page[AdminUserOut])
 def list_users(
     q: str | None = Query(default=None, max_length=200),
@@ -33,7 +76,10 @@ def list_users(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=200),
     db: Session = Depends(get_db),
+    user: User = Depends(require_staff),
 ):
+    if user.role != UserRole.admin:
+        return _till_search(db, q, page_size)
     conds = []
     if q and q.strip():
         like = contains(q)
@@ -48,7 +94,7 @@ def list_users(
     if role is not None:
         conds.append(User.role == role)
     if not include_deleted:
-        conds.append(~User.email.like("deleted-%@deleted.invalid"))
+        conds.append(~User.email.like(DELETED))
     if wholesale_requested is not None:
         conds.append(User.wholesale_requested == wholesale_requested)
 
@@ -64,7 +110,7 @@ def list_users(
     return Page(items=[_out(u, c) for u, c in rows], total=total, page=page, page_size=page_size)
 
 
-@router.get("/users/{user_id}", response_model=AdminUserOut)
+@router.get("/users/{user_id}", response_model=AdminUserOut, dependencies=[Depends(require_admin)])
 def get_user(user_id: int, db: Session = Depends(get_db)):
     user = db.get(User, user_id)
     if user is None:
@@ -116,6 +162,9 @@ def update_user(
         and ROLE_RANK[new_role] >= ROLE_RANK.get(user.requested_role, 1)
     ):
         # The upgrade request has been granted.
+        changes["wholesale_requested"] = False
+    if user.wholesale_requested and new_role is not None and new_role not in ROLE_RANK:
+        # Taken on as staff: staff buy at retail prices, so the request has nothing left to grant.
         changes["wholesale_requested"] = False
     if changes.get("wholesale_requested") is False:
         user.requested_role = None

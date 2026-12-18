@@ -55,7 +55,12 @@ export function JewelTabBar({
                   </View>
                 )}
               </View>
-              <Text style={[styles.label, { color }]} numberOfLines={1}>
+              <Text
+                style={[styles.label, { color }]}
+                numberOfLines={1}
+                // «Избранное» in Montserrat fills the tab: larger text would cut it off.
+                maxFontSizeMultiplier={1.1}
+              >
                 {label}
               </Text>
               {/* The pearl under the chosen tab: the brand's mark as the «you are here». */}

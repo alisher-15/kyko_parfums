@@ -5,6 +5,7 @@ import {
   useQuery,
   type UseQueryOptions,
 } from "@tanstack/react-query";
+import { useState } from "react";
 import { api, type Query } from "./api";
 import { useAuth } from "./auth";
 import type { CartItem } from "./cart";
@@ -12,16 +13,20 @@ import type { Page, ProductPage, ProductSort, Quote } from "./types";
 
 /**
  * A GET request through React Query. It waits until the saved session is read, so the first
- * response already has the customer's prices; `path = null` skips the request.
+ * response already has the customer's prices; `path = null` skips the request. With
+ * `keepPrevious`, a new query (another period, another filter) keeps showing the last answer
+ * until its own arrives (`isPlaceholderData` while it loads), as the site's useApi does, instead
+ * of `data` going back to undefined and the screen to a spinner.
  */
 export function useApi<T>(
   path: string | null,
   query?: Query,
-  options?: Omit<UseQueryOptions<T>, "queryKey" | "queryFn">,
+  options?: Omit<UseQueryOptions<T>, "queryKey" | "queryFn"> & { keepPrevious?: boolean },
 ) {
   const { ready } = useAuth();
-  const { enabled = true, ...rest } = options ?? {};
+  const { enabled = true, keepPrevious = false, ...rest } = options ?? {};
   return useQuery<T>({
+    ...(keepPrevious ? { placeholderData: keepPreviousData } : {}),
     ...rest,
     queryKey: [path, query ?? null],
     queryFn: () => api<T>(path as string, { query }),
@@ -119,4 +124,16 @@ export function usePages<T>(path: string, query: Query = {}, pageSize = 30) {
     enabled: ready,
     placeholderData: keepPreviousData,
   });
+}
+
+/** Pull to refresh: the spinner shows until `reload` has finished. */
+export function usePullToRefresh(reload: () => Promise<unknown>) {
+  const [refreshing, setRefreshing] = useState(false);
+  const onRefresh = () => {
+    setRefreshing(true);
+    void reload()
+      .catch(() => undefined)
+      .finally(() => setRefreshing(false));
+  };
+  return { refreshing, onRefresh };
 }

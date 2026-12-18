@@ -28,6 +28,7 @@ import { ApiError, api, errorText } from "@/lib/api";
 import { CONTACTS, whatsappAbout } from "@/lib/contacts";
 import { dateTime, percentOff, tenge, volumeLabel } from "@/lib/format";
 import { usePushStatus } from "@/lib/notifications";
+import { promotionLabel } from "@/lib/promotion-title";
 import { useApi } from "@/lib/queries";
 import type { Order } from "@/lib/types";
 import { colors, fonts } from "@/theme";
@@ -87,10 +88,16 @@ export default function OrderScreen() {
   };
   const confirmCancel = () => {
     if (Platform.OS === "web") {
-      void cancel();
+      // The web build (tests in a browser) asks too: a slip must not cancel an order.
+      if (
+        globalThis.confirm?.("Отменить заказ?\n\nЗаказ будет отменён, восстановить его нельзя.") ??
+        true
+      ) {
+        void cancel();
+      }
       return;
     }
-    Alert.alert("Отменить заказ?", "Товары вернутся на склад, восстановить заказ будет нельзя.", [
+    Alert.alert("Отменить заказ?", "Заказ будет отменён, восстановить его нельзя.", [
       { text: "Нет", style: "cancel" },
       { text: "Отменить заказ", style: "destructive", onPress: () => void cancel() },
     ]);
@@ -141,7 +148,7 @@ export default function OrderScreen() {
       </Card>
 
       <Card style={{ gap: 10 }}>
-        <Title style={{ fontSize: 22 }}>Состав</Title>
+        <Title style={{ fontSize: 20, lineHeight: 25 }}>Состав</Title>
         {o.items.map((item, i) => (
           <View key={item.id} style={{ gap: 2 }}>
             {i > 0 && <Divider style={{ marginBottom: 10 }} />}
@@ -163,7 +170,7 @@ export default function OrderScreen() {
             {(item.promotion_title || item.discount_percent > 0) && (
               <Txt style={{ fontSize: 12, color: colors.gold }}>
                 {item.promotion_title
-                  ? `Акция «${item.promotion_title}»`
+                  ? promotionLabel(item.promotion_title)
                   : `Скидка ${percentOff(item.discount_percent)}`}
               </Txt>
             )}
@@ -176,7 +183,7 @@ export default function OrderScreen() {
 
       {o.channel === "online" && (
         <Card style={{ gap: 4 }}>
-          <Title style={{ fontSize: 22 }}>Доставка</Title>
+          <Title style={{ fontSize: 20, lineHeight: 25 }}>Доставка</Title>
           <Txt style={{ fontSize: 14 }}>
             {[o.delivery_city, o.delivery_address].filter(Boolean).join(", ")}
           </Txt>
@@ -189,7 +196,7 @@ export default function OrderScreen() {
 
       {o.events.length > 0 && (
         <Card style={{ gap: 10 }}>
-          <Title style={{ fontSize: 22 }}>История</Title>
+          <Title style={{ fontSize: 20, lineHeight: 25 }}>История</Title>
           {[...o.events].reverse().map((e, i) => (
             <View key={i} style={styles.event}>
               <View style={[styles.dot, i === 0 && { backgroundColor: colors.gold }]} />
@@ -240,7 +247,7 @@ const orderQuestion = (id: number) => `Здравствуйте! Вопрос п
 function NextSteps() {
   return (
     <Card style={{ gap: 8 }}>
-      <Title style={{ fontSize: 22 }}>Что дальше</Title>
+      <Title style={{ fontSize: 20, lineHeight: 25 }}>Что дальше</Title>
       {[
         `Менеджер напишет вам в WhatsApp с номера ${CONTACTS[0].label}. Отвечаем ежедневно с 10:00 до 22:00.`,
         "Подтвердит наличие, доставку и оплату (при получении или переводом).",

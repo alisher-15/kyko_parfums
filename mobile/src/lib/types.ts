@@ -188,6 +188,8 @@ export interface Filters {
   brands: (BrandBrief & { product_count: number })[];
   genders: Gender[];
   categories: string[];
+  /** The olfactory groups with their products, most common first (absent from older servers). */
+  category_counts?: { name: string; count: number }[];
   types: string[];
   price_min: number | null;
   price_max: number | null;

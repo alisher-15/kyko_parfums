@@ -29,7 +29,8 @@ import { useCart, type CartItem } from "@/lib/cart";
 import { useCurrency } from "@/lib/currency";
 import { useFavorites } from "@/lib/favorites";
 import { TIER_LABELS, volumeLabel } from "@/lib/format";
-import { useQuote } from "@/lib/queries";
+import { promotionLabel } from "@/lib/promotion-title";
+import { usePullToRefresh, useQuote } from "@/lib/queries";
 import { colors, fonts, radius } from "@/theme";
 
 export default function CartScreen() {
@@ -38,6 +39,7 @@ export default function CartScreen() {
   const quote = useQuote(items);
   const { money } = useCurrency();
   const favorites = useFavorites();
+  const pull = usePullToRefresh(() => quote.refetch());
 
   /**
    * «Удалить товар?» in the phone's own dialog, offering to keep it in the favorites instead (a
@@ -92,8 +94,8 @@ export default function CartScreen() {
         contentContainerStyle={{ padding: 16, gap: 12 }}
         refreshControl={
           <RefreshControl
-            refreshing={false}
-            onRefresh={() => void quote.refetch()}
+            refreshing={pull.refreshing}
+            onRefresh={pull.onRefresh}
             tintColor={colors.gold}
           />
         }
@@ -124,6 +126,7 @@ export default function CartScreen() {
                     item.volumeMl,
                     line?.is_tester ?? item.isTester,
                     line?.option ?? item.option,
+                    line?.is_decant ?? item.isDecant,
                   )}
                 </Muted>
                 {gone && (
@@ -153,7 +156,7 @@ export default function CartScreen() {
                     </View>
                     <Txt style={{ fontSize: 11, color: colors.gold }}>
                       {line.promotion_title
-                        ? `Акция «${line.promotion_title}»`
+                        ? promotionLabel(line.promotion_title)
                         : TIER_LABELS[line.price_tier]}
                     </Txt>
                   </View>
@@ -221,7 +224,8 @@ export default function CartScreen() {
         {/* Guests order too (retail prices), as on the website; the checkout offers to log in. */}
         <Button
           testID="checkout"
-          title="Оформить заказ"
+          // The sum on the button, as on «В корзину» and the till's «Провести продажу».
+          title={q ? `Оформить · ${money(q.total)}` : "Оформить заказ"}
           disabled={!q?.can_checkout || busy}
           onPress={() => router.push("/checkout")}
         />
@@ -242,7 +246,7 @@ function Row({ label, value, color }: { label: string; value: string; color?: st
 const styles = StyleSheet.create({
   line: { flexDirection: "row", gap: 12, padding: 12 },
   thumb: { width: 84, height: 84, borderRadius: radius.md, overflow: "hidden" },
-  name: { fontFamily: fonts.serif, fontSize: 19, lineHeight: 21, color: colors.ink },
+  name: { fontFamily: fonts.serif, fontSize: 17, lineHeight: 21, color: colors.ink },
   lineActions: { flexDirection: "row", alignItems: "center", gap: 14, marginTop: 8 },
   remove: { flexDirection: "row", alignItems: "center", gap: 4 },
   teaser: {

@@ -324,6 +324,8 @@ class _Stats:
     variants_updated: int = 0
     tester_rows: int = 0
     barcodes_added: int = 0
+    # Volumes whose stock the file's «Остаток» column would change (written or not).
+    stock_changes: int = 0
     errors: list[ImportRowError] = field(default_factory=list)
 
 
@@ -350,7 +352,11 @@ def import_catalog(
     sheet: str | None = None,
     dry_run: bool = False,
     user: User | None = None,
+    stock: bool = True,
 ) -> ImportReport:
+    """With `stock` false a stock column is only read for the report (`stock_changes`): the
+    admin panel writes the file's stock only when the owner ticks it (receipts and counts own
+    the stock, and a file's column may be stale)."""
     price_history.label(db, "Импорт Excel", user)
     rows, header_idx = read_rows(content, filename, sheet)
     header = rows[header_idx][1]
@@ -367,11 +373,18 @@ def import_catalog(
         elif _text(cell):
             unmapped.append(str(cell).strip())
 
-    brands = {(_text(b.name) or "").lower(): b for b in db.scalars(select(Brand))}
+    # Held (FOR KEY SHARE, id order) while the file is written: a brand merge waits for the import
+    # instead of deleting a brand its new products are about to name.
+    brand_rows = select(Brand).order_by(Brand.id)
+    if not dry_run:
+        brand_rows = brand_rows.with_for_update(key_share=True)
+    brands = {(_text(b.name) or "").lower(): b for b in db.scalars(brand_rows)}
     tree = categories.load_tree(db)
     # New products of rows without a section: the file is a perfume list, as it used to be.
     default_section = categories.default_perfume_section(db)
-    if "stock" in columns and not dry_run:
+    stock_column = "stock" in columns
+    write_stock = stock and stock_column
+    if write_stock and not dry_run:
         # The file's stock is absolute: lock every volume (in id order, as checkout does) before
         # reading them, so an order placed during the import is not overwritten by the file.
         db.execute(select(ProductVariant.id).order_by(ProductVariant.id).with_for_update())
@@ -415,7 +428,7 @@ def import_catalog(
             section = categories.find(tree, section_name) if section_name else None
             if section_name and section is None:
                 raise ValueError(
-                    f"раздел «{section_name}» не найден: создайте его в админке («Категории») "
+                    f"раздел «{section_name}» не найден: создайте его в админке («Разделы») "
                     f"или укажите путь, например «Макияж / Губы»"
                 )
             # A photo that came with the code is in the bucket now (services/bottles.py).
@@ -432,7 +445,7 @@ def import_catalog(
             retail = parse_decimal(cell(cells, "retail_price"))
             wholesale = parse_decimal(cell(cells, "wholesale_price"))
             bulk = parse_decimal(cell(cells, "bulk_price"))
-            stock = parse_int(cell(cells, "stock"))
+            file_stock = parse_int(cell(cells, "stock"))
             sku = _text(cell(cells, "sku"), 64)
             barcodes = parse_barcodes(cell(cells, "barcode"))
             cost = parse_decimal(cell(cells, "cost_price"))
@@ -540,19 +553,33 @@ def import_catalog(
                 cost_price=cost,
                 stock=0,
                 sku=sku,
-                # A decant without a price stays hidden until it is priced (services/decants.py).
-                is_active=not (decant and not retail),
+                # A volume without a price stays hidden until it is priced: it would be sold for
+                # nothing (services/decants.py).
+                is_active=bool(retail),
             )
             markups.remember(variant)
             product.variants.append(variant)
-            set_stock(db, variant, stock or 0, StockReason.import_, user=user, note=filename[:255])
+            if not variant.is_active:
+                st.errors.append(
+                    ImportRowError(
+                        row=row_no,
+                        error=f"{what}: цена 0 ₸ — объём создан скрытым; задайте цену и включите "
+                        "«Показывать на сайте»",
+                    )
+                )
+            if file_stock:
+                st.stock_changes += 1
+                if write_stock:
+                    set_stock(
+                        db, variant, file_stock, StockReason.import_, user=user, note=filename[:255]
+                    )
             st.variants_created += 1
         else:
             updates = {
                 "retail_price": retail,
                 "wholesale_price": wholesale,
                 "bulk_price": bulk,
-                "stock": stock,
+                "stock": file_stock if write_stock else None,
                 "sku": sku,
                 "cost_price": cost,
             }
@@ -575,6 +602,19 @@ def import_catalog(
                     )
                 )
                 del new["stock"]
+            if file_stock is not None and file_stock != variant.stock and variant.stock >= 0:
+                st.stock_changes += 1
+            if variant.is_active and merged["retail_price"] <= 0:
+                # A volume shown at 0 ₸ would be sold for nothing (customers don't see one, the
+                # till refuses it): hide it and say so, the owner prices it and shows it again.
+                new["is_active"] = False
+                st.errors.append(
+                    ImportRowError(
+                        row=row_no,
+                        error=f"{what}: цена 0 ₸ — объём скрыт с сайта; задайте цену и снова "
+                        "включите «Показывать на сайте»",
+                    )
+                )
             changed = {k for k, v in new.items() if getattr(variant, k) != v}
             if changed:
                 new_stock = new.pop("stock", None)
@@ -618,6 +658,9 @@ def import_catalog(
         variants_updated=st.variants_updated,
         tester_rows=st.tester_rows,
         barcodes_added=st.barcodes_added,
+        stock_column=stock_column,
+        stock_changes=st.stock_changes,
+        stock_written=write_stock and not dry_run,
         errors=st.errors,
         unmapped_columns=unmapped,
     )
@@ -695,6 +738,17 @@ def supplier_columns(db: Session) -> list[tuple[str, str]]:
     """A column per supplier, the main one first: «Цена Канат», «Цена Эрик»."""
     suppliers = db.scalars(select(Supplier).order_by(Supplier.is_main.desc(), Supplier.name))
     return [(f"supplier_{s.id}", f"Цена {s.name}") for s in suppliers]
+
+
+def supplier_column_clash(name: str) -> str | None:
+    """The import column a supplier's export column «Цена {name}» would read as (the importer
+    skips supplier columns, so that column would stop importing), or None."""
+    title = _norm_header(f"Цена {name}")
+    if title in _ALIAS_LOOKUP:
+        return title
+    if title in {_norm_header(t) for _, t in EXPORT_COLUMNS}:
+        return title
+    return None
 
 
 def export_columns(db: Session) -> list[tuple[str, str]]:

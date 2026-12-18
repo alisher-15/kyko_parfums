@@ -1,4 +1,6 @@
 import { API_URL } from "./config";
+import { serverMessage } from "./messages";
+import { buildQuery, type Query } from "./query";
 import { secure } from "./storage";
 import type { TokenPair } from "./types";
 
@@ -88,14 +90,29 @@ async function refreshTokens(): Promise<Refresh> {
   return refreshing;
 }
 
+/**
+ * «Выйти»: the shop ends this session on its side too, so its refresh token is useless to anyone
+ * who copied it. Fire and forget: the phone drops the tokens at once whatever the answer.
+ */
+export function endSession(): void {
+  const current = tokens;
+  if (!current) return;
+  void fetchWithTimeout(`${API_URL}/auth/logout`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ refresh_token: current.refresh_token }),
+  }).catch(() => {
+    // No connection: the session simply expires on the server as before.
+  });
+}
+
 /** Shown when a session ends while sending something: it was not sent as a guest instead. */
 export const SESSION_ENDED = "Вход истёк — войдите снова. Ничего не отправлено.";
 const NO_CONNECTION = "Нет связи с магазином. Проверьте интернет и попробуйте ещё раз.";
 
 // ---------- Requests ----------
 
-type QueryValue = string | number | boolean | null | undefined | (string | number)[];
-export type Query = Record<string, QueryValue>;
+export type { Query } from "./query";
 
 export interface RequestOptions {
   method?: string;
@@ -107,35 +124,6 @@ export interface RequestOptions {
   headers?: Record<string, string>;
   /** A file download (an Excel export): a longer timeout. */
   file?: boolean;
-}
-
-export function buildQuery(query?: Query): string {
-  if (!query) return "";
-  const parts: string[] = [];
-  const push = (k: string, v: string | number | boolean) =>
-    parts.push(`${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`);
-  for (const [key, value] of Object.entries(query)) {
-    if (value === null || value === undefined || value === "" || value === false) continue;
-    if (Array.isArray(value)) value.forEach((v) => push(key, v));
-    else push(key, value);
-  }
-  return parts.length ? `?${parts.join("&")}` : "";
-}
-
-function errorMessage(detail: unknown, fallback: string): string {
-  if (typeof detail === "string") return detail;
-  if (Array.isArray(detail)) {
-    // FastAPI validation errors
-    const text = detail
-      .map((d: { msg?: string }) => (d.msg ?? "").replace(/^Value error, /, ""))
-      .filter(Boolean)
-      .join("; ");
-    return text || fallback;
-  }
-  if (detail && typeof detail === "object" && "message" in detail) {
-    return String((detail as { message: unknown }).message);
-  }
-  return fallback;
 }
 
 async function fetchWithTimeout(
@@ -204,7 +192,7 @@ export async function api<T>(path: string, opts: RequestOptions = {}): Promise<T
   const data = await res.json().catch(() => null);
   if (!res.ok) {
     const detail = data?.detail ?? data;
-    throw new ApiError(res.status, errorMessage(detail, `Ошибка ${res.status}`), detail);
+    throw new ApiError(res.status, serverMessage(res.status, detail), detail);
   }
   return data as T;
 }
@@ -220,7 +208,7 @@ export async function apiFile(path: string, query?: Query): Promise<ArrayBuffer>
   const res = await request(path, { query, file: true });
   if (!res.ok) {
     const data = await res.json().catch(() => null);
-    throw new ApiError(res.status, errorMessage(data?.detail, `Ошибка ${res.status}`), data);
+    throw new ApiError(res.status, serverMessage(res.status, data?.detail), data);
   }
   return res.arrayBuffer();
 }

@@ -158,6 +158,16 @@ def _decant_offer(
     return DecantOffer(volume_ml=volume, price=price, sizes=sizes)
 
 
+def _single_variant_id(variants: list[ProductVariant]) -> int | None:
+    """The only sellable variant, when there is exactly one and it is a plain item (not a tester,
+    not a decant): the catalog card's quick «+» (a bag, a cosmetic). Reported for every kind;
+    the client decides where to show the button (perfumes still open the product page)."""
+    if len(variants) != 1:
+        return None
+    only = variants[0]
+    return None if only.is_tester or only.is_decant else only.id
+
+
 def _list_item_fields(
     product: Product,
     variants: list[ProductVariant],
@@ -197,6 +207,7 @@ def _list_item_fields(
         deal=_deal_out(deal) if applies and deal else None,
         tester=_tester_offer(variants, tier, deal),
         decant=_decant_offer(variants, tier, deal),
+        single_variant_id=_single_variant_id(variants),
     )
 
 

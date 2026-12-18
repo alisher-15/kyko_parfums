@@ -187,6 +187,12 @@ export function PressScale({
   );
 }
 
+/**
+ * One rule for the kinds, as the critic proposed: one dark `primary` per screen (its main act),
+ * `outline` for the acts beside it, `ghost` for links; `gold` only for wholesale (a request for
+ * wholesale prices, granting them) and on the black camera screen, where a dark button is lost;
+ * `danger` only for what can't be undone (a delete, a cancel, a refund).
+ */
 type ButtonKind = "primary" | "gold" | "outline" | "danger" | "ghost";
 
 export function Button({

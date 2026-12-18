@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { router, type Href } from "expo-router";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   FlatList,
   Linking,
@@ -20,6 +20,9 @@ import { assetUrl } from "@/lib/config";
 import { CONTACTS, WHATSAPP, YOUTUBE, whatsappAbout } from "@/lib/contacts";
 import { useCurrency } from "@/lib/currency";
 import { plural, tenge } from "@/lib/format";
+import type { Tryout } from "@/lib/home-model";
+import type { Query } from "@/lib/query";
+import { haptic } from "@/lib/motion";
 import { useApi, useApiAll, type ProductFilters } from "@/lib/queries";
 import { useRecentlyViewed } from "@/lib/recent";
 import { prefs } from "@/lib/storage";
@@ -377,61 +380,177 @@ export function Hits({ title: own, subtitle }: Heading = {}) {
   );
 }
 
+// «Тестеры» and «Распивы»: the two ways to try a perfume for less. Each is a block of its own in
+// the owner's constructor; when both are shown, the home screen draws them as one row with a
+// switch (TestersAndDecants, placed by lib/home-model.ts homePlan).
+
+/** What each of the two shows: its request, its own wording, and where «Все» leads. */
+const TRYOUTS: Record<
+  Tryout,
+  { label: string; title: string; hint: string; query: Query; params: Params }
+> = {
+  testers: {
+    label: "Тестеры",
+    title: "Тестеры — тот же аромат дешевле",
+    hint: "Оригинальный парфюм в простой упаковке: без крышки или коробки",
+    query: { tester: true, sort: "popular", page_size: 12 },
+    params: { tester: "true" },
+  },
+  decants: {
+    label: "Распивы",
+    title: "Распивы — попробовать аромат",
+    hint: "Оригинальный парфюм в маленьком атомайзере",
+    query: { decant: true, sort: "popular", page_size: 12 },
+    params: { decant: "true" },
+  },
+};
+
+/** The products of one of the two; an empty list when the shop shows none or can't answer. */
+function useTryout(kind: Tryout): ProductListItem[] | undefined {
+  const { data, isError } = useApi<Page<ProductListItem>>("/products", TRYOUTS[kind].query);
+  return data ? data.items : isError ? [] : undefined;
+}
+
+const openTryout = (kind: Tryout) => openCollection(TRYOUTS[kind].label, TRYOUTS[kind].params);
+
+/** A row of tester cards (the saving against the bottle) or decant cards (the smallest pour). */
+function TryoutRail({
+  kind,
+  items,
+  dark,
+}: {
+  kind: Tryout;
+  items: ProductListItem[];
+  dark?: boolean;
+}) {
+  return (
+    <Rail
+      items={items}
+      card={(p) => (
+        <ProductCard
+          product={p}
+          width={RAIL_CARD}
+          compact
+          tester={kind === "testers"}
+          decant={kind === "decants"}
+          dark={dark}
+        />
+      )}
+    />
+  );
+}
+
+/** The velvet band's heading: the title and the line under it, «Все» on the right. */
+function BandHead({ title, hint, more }: { title: string; hint: string; more: () => void }) {
+  return (
+    <View style={styles.sectionHead}>
+      <View style={{ flex: 1 }}>
+        <Title style={{ color: colors.pearl }}>{title}</Title>
+        <Text style={styles.bandHint}>{hint}</Text>
+      </View>
+      <PressScale accessibilityRole="link" hitSlop={8} onPress={more}>
+        <Txt style={[styles.more, { color: colors.champagne }]}>Все</Txt>
+      </PressScale>
+    </View>
+  );
+}
+
 /**
  * «Распивы»: a perfume poured into a small atomizer, to try it or take it along; the cheapest
  * decant's price and the sizes (the website's HomeDecants). No block while the shop shows none.
  */
 export function Decants({ title, subtitle }: Heading = {}) {
-  const { data } = useApi<Page<ProductListItem>>("/products", {
-    decant: true,
-    sort: "popular",
-    page_size: 12,
-  });
-  if (!data || data.total === 0) return null;
+  const items = useTryout("decants");
+  if (!items?.length) return null;
   return (
     <Section
-      title={title || "Распивы — попробовать аромат"}
-      hint={subtitle || "Оригинальный парфюм в маленьком атомайзере"}
-      more={() => openCollection("Распивы", { decant: "true" })}
+      title={title || TRYOUTS.decants.title}
+      hint={subtitle || TRYOUTS.decants.hint}
+      more={() => openTryout("decants")}
     >
-      <Rail
-        items={data.items}
-        card={(p) => <ProductCard product={p} width={RAIL_CARD} compact decant />}
-      />
+      <TryoutRail kind="decants" items={items} />
     </Section>
   );
 }
 
 /** «Тестеры»: the same perfume cheaper, the tester's price next to the bottle's. A velvet band. */
 export function Testers({ title, subtitle }: Heading = {}) {
-  const { data } = useApi<Page<ProductListItem>>("/products", {
-    tester: true,
-    sort: "popular",
-    page_size: 12,
-  });
-  if (!data || data.total === 0) return null;
+  const items = useTryout("testers");
+  if (!items?.length) return null;
   return (
     <LinearGradient colors={[colors.deep, colors.velvet]} style={styles.band}>
-      <View style={styles.sectionHead}>
-        <View style={{ flex: 1 }}>
-          <Title style={{ color: colors.pearl }}>
-            {title || "Тестеры — тот же аромат дешевле"}
-          </Title>
-          <Text style={styles.bandHint}>
-            {subtitle || "Оригинальный парфюм в простой упаковке: без крышки или коробки"}
-          </Text>
-        </View>
-        <PressScale
-          accessibilityRole="link"
-          hitSlop={8}
-          onPress={() => openCollection("Тестеры", { tester: "true" })}
-        >
-          <Txt style={[styles.more, { color: colors.champagne }]}>Все</Txt>
-        </PressScale>
+      <BandHead
+        title={title || TRYOUTS.testers.title}
+        hint={subtitle || TRYOUTS.testers.hint}
+        more={() => openTryout("testers")}
+      />
+      <TryoutRail kind="testers" items={items} dark />
+    </LinearGradient>
+  );
+}
+
+/**
+ * «Тестеры» and «Распивы» in one velvet band with a switch between them, when the owner shows
+ * both: the heading (the owner's wording of the chosen one, else its own), «Все» to the chosen
+ * collection, and its row. The band stays velvet for both, so the row doesn't jump when
+ * switched. Opens on `first`, the one higher in the owner's order. When the shop has products
+ * for only one of the two, that one is drawn alone as its own block; nothing until both answered.
+ */
+export function TestersAndDecants({
+  testers,
+  decants,
+  first = "testers",
+}: {
+  testers: Heading;
+  decants: Heading;
+  first?: Tryout;
+}) {
+  // Until the buyer picks one, it follows `first` (the owner's order can arrive after the row).
+  const [picked, setPicked] = useState<Tryout | null>(null);
+  const active = picked ?? first;
+  const testerItems = useTryout("testers");
+  const decantItems = useTryout("decants");
+  if (!testerItems || !decantItems) return null;
+  if (!decantItems.length) return <Testers title={testers.title} subtitle={testers.subtitle} />;
+  if (!testerItems.length) return <Decants title={decants.title} subtitle={decants.subtitle} />;
+  const heading = active === "testers" ? testers : decants;
+  return (
+    <LinearGradient colors={[colors.deep, colors.velvet]} style={styles.band} testID="tryouts">
+      <BandHead
+        title={heading.title || TRYOUTS[active].title}
+        hint={heading.subtitle || TRYOUTS[active].hint}
+        more={() => openTryout(active)}
+      />
+      <View style={styles.tryoutSwitch} accessibilityRole="tablist">
+        {(["testers", "decants"] as const).map((kind) => {
+          const on = kind === active;
+          return (
+            <PressScale
+              key={kind}
+              testID={`tryouts-${kind}`}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: on }}
+              hitSlop={6}
+              onPress={() => {
+                if (on) return;
+                haptic.select();
+                setPicked(kind);
+              }}
+              style={[styles.tryoutPill, on && styles.tryoutPillOn]}
+            >
+              <Text style={[styles.tryoutText, on && { color: colors.velvet }]}>
+                {TRYOUTS[kind].label}
+              </Text>
+            </PressScale>
+          );
+        })}
       </View>
-      <Rail
-        items={data.items}
-        card={(p) => <ProductCard product={p} width={RAIL_CARD} compact tester dark />}
+      {/* A new list for each, so the row starts from its first card again. */}
+      <TryoutRail
+        key={active}
+        kind={active}
+        items={active === "testers" ? testerItems : decantItems}
+        dark
       />
     </LinearGradient>
   );
@@ -684,6 +803,18 @@ const styles = StyleSheet.create({
     mixBlendMode: "multiply",
   },
   band: { marginTop: space.xxl, paddingVertical: 24 },
+  // «Тестеры | Распивы»: two small pills on the velvet, the chosen one mother-of-pearl.
+  tryoutSwitch: { flexDirection: "row", gap: 8, paddingHorizontal: 16, marginBottom: 14 },
+  tryoutPill: {
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.35)",
+    borderRadius: radius.pill,
+    paddingHorizontal: 14,
+    minHeight: 32,
+    justifyContent: "center",
+  },
+  tryoutPillOn: { backgroundColor: colors.champagne, borderColor: colors.champagne },
+  tryoutText: { ...type.label, color: colors.onVelvetMuted },
   bandHint: {
     fontFamily: fonts.sans,
     fontSize: 13,

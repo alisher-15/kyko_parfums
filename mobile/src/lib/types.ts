@@ -145,6 +145,8 @@ export interface ProductListItem {
   decant?: DecantOffer | null;
   /** Units sold lately, only with sort=popular («Купили 41 раз»). */
   sold?: number | null;
+  /** The only sellable variant when it is neither a tester nor a decant (the catalog card's quick «+»). */
+  single_variant_id?: number | null;
 }
 
 export interface TesterOffer {

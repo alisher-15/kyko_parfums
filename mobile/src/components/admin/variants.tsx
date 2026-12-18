@@ -274,7 +274,7 @@ function decantHint(r: Row, shown: boolean | undefined): string | null {
   if (!r.is_active) return "Покупателям не виден: не отмечено «Показывать на сайте».";
   if (!(price > 0)) return "Покупателям не виден: не задана цена.";
   if (shown === false)
-    return "Покупателям не виден: выключен общий переключатель «Показывать распивы» (Настройки).";
+    return "Покупателям не виден: выключен общий переключатель «Показывать распивы» (Настройки → Цены и распивы).";
   return null;
 }
 
@@ -436,7 +436,9 @@ function DecantPrices({
         ok: true,
         text:
           `Цены распивов сохранены (${r.changed}).` +
-          (r.show_decants ? "" : " Распивы выключены в «Настройках»: покупатели их пока не видят."),
+          (r.show_decants
+            ? ""
+            : " Распивы выключены в «Настройках → Цены и распивы»: покупатели их пока не видят."),
       });
       onSaved();
     } catch (e) {
@@ -479,11 +481,10 @@ function DecantPrices({
               Math.round(bottle.retail_price / (bottle.volume_ml ?? 1)),
             )} за мл × множитель. Цены округляются вверх: до 10 ₸, от 5 000 ₸ — до 100 ₸.`
           : "У товара нет флакона с ценой на сайте: впишите цену за мл сами."}
-        {shown === false ? " Распивы сейчас выключены в «Настройках»." : ""}
+        {shown === false ? " Распивы сейчас выключены в «Настройках → Цены и распивы»." : ""}
       </Muted>
       {msg && <Notice tone={msg.ok ? "success" : "error"}>{msg.text}</Notice>}
       <Button
-        kind="gold"
         title="Сохранить и показать"
         loading={busy}
         disabled={prices.length === 0}
@@ -567,7 +568,6 @@ function AddTester({
       {error && <Notice tone="error">{error}</Notice>}
       <View style={{ flexDirection: "row", gap: 8 }}>
         <Button
-          kind="gold"
           title="Создать тестер"
           style={{ flex: 1 }}
           loading={busy}
@@ -835,7 +835,6 @@ function VariantCard({
       <View style={{ flexDirection: "row", gap: 8 }}>
         {isNew ? (
           <Button
-            kind="gold"
             title="Добавить"
             testID="variant-add"
             style={{ flex: 1 }}

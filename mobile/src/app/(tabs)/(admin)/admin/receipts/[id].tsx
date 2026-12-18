@@ -2,15 +2,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { useQueryClient } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
 import { type ComponentRef, useRef, useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  TextInput,
-  View,
-} from "react-native";
+import { Pressable, ScrollView, StyleSheet, TextInput, View } from "react-native";
 import {
   AdminScreen,
   Block,
@@ -20,13 +12,14 @@ import {
   moneyText,
   parseMoney,
 } from "@/components/admin/kit";
-import { ScanButton, ScanField, useScanCamera, type ScanResult } from "@/components/admin/scan";
+import { ScanField, useScanCamera, type ScanResult } from "@/components/admin/scan";
 import { UnknownBarcode } from "@/components/admin/unknown";
 import {
   Button,
   Chip,
   ErrorState,
   Field,
+  KeyboardAvoid,
   Loader,
   Muted,
   Notice,
@@ -35,7 +28,7 @@ import {
 } from "@/components/ui";
 import type { Receipt, ReceiptLine } from "@/lib/admin-types";
 import { ApiError, api, errorText } from "@/lib/api";
-import { dateTime, itemLabel, tenge } from "@/lib/format";
+import { dateTime, itemLabel, plural, tenge } from "@/lib/format";
 import { useApi } from "@/lib/queries";
 import { colors, fonts, radius } from "@/theme";
 
@@ -68,6 +61,8 @@ function ReceiptView({ id }: { id: number }) {
   const [unknown, setUnknown] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  // A failed «Провести» is said in the dock, beside the button.
+  const [postError, setPostError] = useState<string | null>(null);
   const receipt = doc ?? loaded.data;
   // The line just scanned is scrolled into view once it is laid out (a long receipt).
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -105,6 +100,7 @@ function ReceiptView({ id }: { id: number }) {
   const run = async (fn: () => Promise<Receipt | void>, okText?: string) => {
     setBusy(true);
     setMsg(null);
+    setPostError(null);
     try {
       const r = await fn();
       if (r) keep(r);
@@ -117,6 +113,7 @@ function ReceiptView({ id }: { id: number }) {
   };
 
   const scan = async (code: string): Promise<ScanResult> => {
+    setPostError(null);
     let r: Receipt;
     try {
       r = await api<Receipt>(`${base}/scan`, { body: { code } });
@@ -175,19 +172,32 @@ function ReceiptView({ id }: { id: number }) {
   };
 
   const post = async () => {
+    // The warning about lines without a purchase price sits at the end of the list, out of sight
+    // of the pinned button: the question repeats it.
+    const noCost = hideCosts ? 0 : receipt.items.filter((i) => i.cost_price === null).length;
     if (
       !(await confirm(
         "Провести приёмку?",
-        `На склад добавится ${receipt.total_quantity} шт. После проведения документ не меняется.`,
+        `На склад добавится ${receipt.total_quantity} шт. После проведения документ не меняется.` +
+          (noCost > 0
+            ? `\nУ ${noCost} поз. нет закупочной цены: их себестоимость не изменится.`
+            : ""),
         "Провести",
       ))
     ) {
       return;
     }
-    await run(
-      () => api<Receipt>(`${base}/post`, { method: "POST" }),
-      "Приёмка проведена, товар на складе",
-    );
+    setBusy(true);
+    setMsg(null);
+    setPostError(null);
+    try {
+      keep(await api<Receipt>(`${base}/post`, { method: "POST" }));
+      setMsg({ ok: true, text: "Приёмка проведена, товар на складе" });
+    } catch (e) {
+      setPostError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
     void queryClient.invalidateQueries({ queryKey: ["/admin/stats"] });
   };
   const removeDraft = async () => {
@@ -205,10 +215,7 @@ function ReceiptView({ id }: { id: number }) {
   const hideCosts = receipt.costs_hidden === true;
 
   return (
-    <KeyboardAvoidingView
-      style={{ flex: 1 }}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-    >
+    <KeyboardAvoid>
       <ScrollView
         ref={scroller}
         contentContainerStyle={{ padding: 16, gap: 14 }}
@@ -302,12 +309,6 @@ function ReceiptView({ id }: { id: number }) {
               </Notice>
             )}
             <Button
-              testID="receipt-post"
-              title={`Провести приёмку · ${receipt.total_quantity} шт.`}
-              disabled={busy || receipt.items.length === 0}
-              onPress={() => void post()}
-            />
-            <Button
               kind="danger"
               title="Удалить черновик"
               disabled={busy}
@@ -322,8 +323,45 @@ function ReceiptView({ id }: { id: number }) {
           </Muted>
         )}
       </ScrollView>
-      {draft && <ScanButton camera={camera} />}
-    </KeyboardAvoidingView>
+      {/* Pinned at the bottom, as on the till: the totals, the camera and «Провести» stay in
+          sight however long the receipt. Only a draft is posted. No bottom inset of its own: the
+          tab's stack already ends the screen above the tab bar. */}
+      {draft && (
+        <View style={styles.dock}>
+          {postError && <Notice tone="error">{postError}</Notice>}
+          <View style={styles.dockTotal}>
+            <Txt style={styles.dockLabel} testID="receipt-counter">
+              {receipt.items.length} {plural(receipt.items.length, "позиция", "позиции", "позиций")}{" "}
+              · {receipt.total_quantity} шт.
+            </Txt>
+            {!hideCosts && (
+              <Txt style={{ fontFamily: fonts.sansBold, fontSize: 16 }}>
+                {tenge(receipt.total_cost)}
+              </Txt>
+            )}
+          </View>
+          <View style={{ flexDirection: "row", gap: 10 }}>
+            <Button
+              testID="scan-camera"
+              kind="outline"
+              icon="scan-outline"
+              title="Скан"
+              accessibilityLabel="Сканировать камерой"
+              onPress={() => camera.setOpen(true)}
+              style={styles.dockButton}
+            />
+            <Button
+              testID="receipt-post"
+              title={`Провести приёмку · ${receipt.total_quantity} шт.`}
+              loading={busy}
+              disabled={busy || receipt.items.length === 0}
+              onPress={() => void post()}
+              style={[styles.dockButton, { flex: 1 }]}
+            />
+          </View>
+        </View>
+      )}
+    </KeyboardAvoid>
   );
 }
 
@@ -641,6 +679,18 @@ function StepButton({
 }
 
 const styles = StyleSheet.create({
+  // As the till's dock (admin/pos.tsx).
+  dock: {
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    gap: 8,
+    backgroundColor: colors.white,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.line,
+  },
+  dockTotal: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between" },
+  dockLabel: { fontFamily: fonts.sansSemi, fontSize: 14, color: colors.muted },
+  dockButton: { minHeight: 56 },
   step: {
     width: 36,
     height: 40,

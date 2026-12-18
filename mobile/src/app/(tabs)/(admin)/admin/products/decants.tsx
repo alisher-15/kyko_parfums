@@ -93,7 +93,9 @@ function DecantPrices() {
         ok: true,
         text:
           `Готово: товаров ${ready}, распивов изменено ${changed}.` +
-          (shown ? "" : " Распивы выключены в «Настройках»: покупатели их пока не видят."),
+          (shown
+            ? ""
+            : " Распивы выключены в «Настройках → Цены и распивы»: покупатели их пока не видят."),
       });
       setPreview(null);
       setPreviewMult(null);
@@ -172,7 +174,8 @@ function DecantPrices() {
           </Txt>
           {!preview.show_decants && (
             <Notice tone="warn">
-              Распивы выключены в «Настройках»: цены поставятся, но покупатели их не увидят.
+              Распивы выключены в «Настройках → Цены и распивы»: цены поставятся, но покупатели их
+              не увидят.
             </Notice>
           )}
         </>
@@ -217,7 +220,6 @@ function DecantPrices() {
           </View>
           <Toggle label="Сразу показывать на сайте" value={show} onChange={setShow} />
           <Button
-            kind="gold"
             title={`Поставить цены (${selected.size})`}
             loading={busy}
             disabled={!selected.size}

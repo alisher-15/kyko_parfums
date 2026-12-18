@@ -15,7 +15,16 @@ import {
 } from "@/components/admin/kit";
 import { ScanField, useScanCamera, type ScanResult } from "@/components/admin/scan";
 import { ProductImage, QuantityStepper } from "@/components/product";
-import { Button, Chip, Field, KeyboardAvoid, Muted, Notice, Txt } from "@/components/ui";
+import {
+  Button,
+  Chip,
+  Field,
+  KeyboardAvoid,
+  Muted,
+  Notice,
+  Txt,
+  KEYBOARD_DONE,
+} from "@/components/ui";
 import type {
   AdminOrder,
   AdminUser,
@@ -469,6 +478,7 @@ function Pos() {
                     <View style={styles.discount}>
                       <Muted style={{ fontSize: 12 }}>Скидка</Muted>
                       <TextInput
+                        inputAccessoryViewButtonLabel={KEYBOARD_DONE}
                         value={l.discount}
                         onChangeText={(t) =>
                           update(l.item.variant_id, { discount: t.replace(/[^\d.,]/g, "") })

@@ -3,7 +3,7 @@ import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
 import { useState } from "react";
-import { FlatList, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { FlatList, Keyboard, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { api, errorText } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { openPage } from "@/lib/browser";
@@ -349,7 +349,7 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
     color: "#efe4dc",
   },
-  cardTitle: { fontFamily: fonts.serif, fontSize: 19, lineHeight: 21, color: colors.white },
+  cardTitle: { fontFamily: fonts.serif, fontSize: 17, lineHeight: 21, color: colors.white },
   // ₸ | $ as two quiet letters; the chosen one is ink and underlined.
   status: {
     borderWidth: 1,
@@ -392,7 +392,11 @@ export function Consent({
       testID="consent"
       accessibilityRole="checkbox"
       accessibilityState={{ checked }}
-      onPress={() => onChange(!checked)}
+      onPress={() => {
+        // The consent is the last step before the form's button: the keyboard goes, the button shows.
+        Keyboard.dismiss();
+        onChange(!checked);
+      }}
       style={styles.consent}
     >
       <Ionicons

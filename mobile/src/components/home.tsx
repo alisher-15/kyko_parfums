@@ -27,7 +27,7 @@ import type { Brand, Page, ProductListItem } from "@/lib/types";
 import { colors, fonts, radius, space, type } from "@/theme";
 import { openCatalogSections } from "./jewel";
 import { ProductCard } from "./product";
-import { Eyebrow, Muted, Pearl, PressScale, Title, Txt } from "./ui";
+import { Eyebrow, Muted, Pearl, PressScale, Title, Txt, withTenge } from "./ui";
 
 // The home screen's blocks, as on the website (frontend/src/app/home-sections.tsx): trust,
 // «С чего начнём?», «Хиты продаж», «Тестеры», «Распивы», «Выбор Kyko», «Подарок по бюджету»,
@@ -194,11 +194,12 @@ export const tileRequests = (tiles: Pick<StartTile, "params">[]) =>
 const TILES_KEY = "kyko.start-tiles";
 const DEFAULT_TILES = 6;
 
-// Cormorant's widest letters (ю, м, ы) take about 0.55 of the font size.
-const SERIF_LETTER = 0.56;
+// Playfair's letters in the tiles' long words («Аксессуары», «Косметички») take about 0.66 of
+// the font size.
+const SERIF_LETTER = 0.66;
 
 /**
- * The tiles' title size, one for the whole grid: 18 pt, smaller when the longest word
+ * The tiles' title size, one for the whole grid: 16 pt, smaller when the longest word
  * («Аксессуары», «Косметички») would not fit a tile's width and break in the middle. The phone's
  * larger text setting counts too.
  */
@@ -206,9 +207,9 @@ export function titleFit(titles: string[], width: number, fontScale: number) {
   const longest = Math.max(1, ...titles.flatMap((t) => t.split(/\s+/).map((w) => w.length)));
   const fontSize = Math.max(
     12,
-    Math.min(18, Math.floor(width / (longest * SERIF_LETTER * fontScale))),
+    Math.min(16, Math.floor(width / (longest * SERIF_LETTER * fontScale))),
   );
-  return { fontSize, lineHeight: Math.round(fontSize * 1.12) };
+  return { fontSize, lineHeight: Math.ceil(fontSize * 1.2) };
 }
 
 /**
@@ -489,7 +490,7 @@ function BudgetTile({ label, amount, params, dark }: (typeof BUDGETS)[number]) {
       style={[styles.budget, dark && { backgroundColor: colors.velvet }]}
     >
       <Eyebrow style={dark && { color: colors.onVelvetMuted }}>{label}</Eyebrow>
-      <Text style={[styles.budgetValue, dark && { color: colors.white }]}>{value}</Text>
+      <Text style={[styles.budgetValue, dark && { color: colors.white }]}>{withTenge(value)}</Text>
       <Text style={[styles.budgetCount, dark && { color: colors.champagne }]}>
         {data.total} {plural(data.total, "аромат", "аромата", "ароматов")} →
       </Text>
@@ -584,7 +585,7 @@ export function BrandsLine({ brands, title, subtitle }: { brands: Brand[] } & He
   return (
     <View style={{ marginTop: space.xxl }}>
       <View style={styles.brandsLine}>
-        <Title style={{ fontSize: 22, paddingLeft: 16 }}>{title || "Бренды"}</Title>
+        <Title style={{ fontSize: 20, lineHeight: 25, paddingLeft: 16 }}>{title || "Бренды"}</Title>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -672,7 +673,7 @@ const styles = StyleSheet.create({
     padding: 10,
     overflow: "hidden",
   },
-  entryTitle: { fontFamily: fonts.serif, fontSize: 18, lineHeight: 20, color: colors.ink },
+  entryTitle: { fontFamily: fonts.serif, fontSize: 16, lineHeight: 20, color: colors.ink },
   entryNote: { fontFamily: fonts.sans, fontSize: 11, color: colors.muted, marginTop: 2 },
   entryPic: {
     position: "absolute",
@@ -699,7 +700,13 @@ const styles = StyleSheet.create({
     padding: 14,
     overflow: "hidden",
   },
-  budgetValue: { fontFamily: fonts.serif, fontSize: 28, color: colors.ink, lineHeight: 32 },
+  budgetValue: {
+    fontFamily: fonts.serif,
+    fontSize: 25,
+    color: colors.ink,
+    lineHeight: 31,
+    fontVariant: ["lining-nums"],
+  },
   budgetCount: { fontFamily: fonts.sansMedium, fontSize: 12, color: colors.gold, marginTop: 4 },
   budgetPic: {
     position: "absolute",
@@ -757,5 +764,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 6,
   },
-  brandName: { fontFamily: fonts.serif, fontSize: 16, color: colors.ink },
+  brandName: { fontFamily: fonts.serif, fontSize: 15, color: colors.ink },
 });

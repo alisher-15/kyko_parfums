@@ -1,6 +1,5 @@
 import { useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView } from "react-native";
-import { Button, EmptyState, Field, Muted, Notice } from "@/components/ui";
+import { Button, EmptyState, Field, FormScroll, Muted, Notice } from "@/components/ui";
 import { api, errorText } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import type { User } from "@/lib/types";
@@ -46,34 +45,26 @@ export default function ProfileScreen() {
   };
 
   return (
-    <KeyboardAvoidingView
-      style={{ flex: 1 }}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-    >
-      <ScrollView
-        contentContainerStyle={{ padding: 16, gap: 16 }}
-        keyboardShouldPersistTaps="handled"
-      >
-        <Muted>Эти данные подставляются в заказ, чтобы не вводить их каждый раз.</Muted>
-        <Field label="Email" value={user.email} editable={false} hint="Email изменить нельзя" />
-        <Field
-          label="Имя и фамилия"
-          value={form.full_name}
-          onChangeText={set("full_name")}
-          autoComplete="name"
-        />
-        <Field
-          label="Телефон"
-          value={form.phone}
-          onChangeText={(t) => set("phone")(formatPhone(t))}
-          keyboardType="phone-pad"
-          autoComplete="tel"
-          placeholder="+7 ___ ___ __ __"
-        />
-        <Field label="Компания / ИП" value={form.company_name} onChangeText={set("company_name")} />
-        {message && <Notice tone={message.tone}>{message.text}</Notice>}
-        <Button title="Сохранить" loading={busy} onPress={save} />
-      </ScrollView>
-    </KeyboardAvoidingView>
+    <FormScroll contentContainerStyle={{ padding: 16, gap: 16 }}>
+      <Muted>Эти данные подставляются в заказ, чтобы не вводить их каждый раз.</Muted>
+      <Field label="Email" value={user.email} editable={false} hint="Email изменить нельзя" />
+      <Field
+        label="Имя и фамилия"
+        value={form.full_name}
+        onChangeText={set("full_name")}
+        autoComplete="name"
+      />
+      <Field
+        label="Телефон"
+        value={form.phone}
+        onChangeText={(t) => set("phone")(formatPhone(t))}
+        keyboardType="phone-pad"
+        autoComplete="tel"
+        placeholder="+7 ___ ___ __ __"
+      />
+      <Field label="Компания / ИП" value={form.company_name} onChangeText={set("company_name")} />
+      {message && <Notice tone={message.tone}>{message.text}</Notice>}
+      <Button title="Сохранить" loading={busy} onPress={save} />
+    </FormScroll>
   );
 }

@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { Linking, Pressable, RefreshControl, ScrollView, View } from "react-native";
+import { Linking, Pressable, RefreshControl, View } from "react-native";
 import { AdminScreen, Block, KV, Pill, confirm } from "@/components/admin/kit";
 import {
   ContactsPanel,
@@ -12,7 +12,17 @@ import {
 } from "@/components/admin/order-panels";
 import { ScanButton, useScanCamera } from "@/components/admin/scan";
 import { StatusBadge } from "@/components/shop";
-import { Button, Divider, ErrorState, Field, Loader, Muted, Notice, Txt } from "@/components/ui";
+import {
+  Button,
+  Divider,
+  ErrorState,
+  Field,
+  Loader,
+  Muted,
+  Notice,
+  Txt,
+  FormScroll,
+} from "@/components/ui";
 import type { AdminOrder, TakenVia } from "@/lib/admin-types";
 import { api, errorText } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -162,9 +172,8 @@ function OrderAdmin({ id }: { id: number }) {
 
   return (
     <View style={{ flex: 1 }}>
-      <ScrollView
+      <FormScroll
         contentContainerStyle={{ padding: 16, gap: 14 }}
-        keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl
             refreshing={order.isRefetching}
@@ -512,7 +521,7 @@ function OrderAdmin({ id }: { id: number }) {
             onClose={() => setPanel(null)}
           />
         )}
-      </ScrollView>
+      </FormScroll>
       {panel === "pick" && <ScanButton camera={camera} />}
     </View>
   );

@@ -14,12 +14,14 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
   type GestureResponderEvent,
   type PressableProps,
+  type ScrollViewProps,
   type StyleProp,
   type TextInputProps,
   type TextProps,
@@ -81,6 +83,49 @@ export function KeyboardAvoid({ children }: { children: ReactNode }) {
         {children}
       </KeyboardAvoidingView>
     </View>
+  );
+}
+
+/**
+ * A form that scrolls: registration, sign-in, the profile. KeyboardAvoidingView measured itself
+ * against its parent, so in a modal sheet (and under a header) it stopped short and the keyboard
+ * covered «Зарегистрироваться». iOS's own keyboard insets are measured in the window: the form
+ * gets room for the keyboard wherever the sheet sits, the focused field is scrolled into view,
+ * and a drag down takes the keyboard away. A tap on the page outside a field closes it too.
+ */
+export function FormScroll({ children, ...props }: ScrollViewProps) {
+  return (
+    <ScrollView
+      keyboardShouldPersistTaps="handled"
+      // The web's on-drag would close the keyboard as the browser scrolls to the focused field.
+      keyboardDismissMode={Platform.select({
+        ios: "interactive",
+        android: "on-drag",
+        default: "none",
+      })}
+      automaticallyAdjustKeyboardInsets
+      {...props}
+    >
+      {children}
+    </ScrollView>
+  );
+}
+
+/**
+ * Playfair has no tenge sign: «до 30 000 ₸» in a serif line takes the sign from the UI font, not
+ * from whatever the phone falls back to.
+ */
+export function withTenge(text: string): ReactNode {
+  if (!text.includes("₸")) return text;
+  return text.split("₸").flatMap((part, i) =>
+    i === 0
+      ? [part]
+      : [
+          <Text key={i} style={{ fontFamily: fonts.sans }}>
+            ₸
+          </Text>,
+          part,
+        ],
   );
 }
 
@@ -196,7 +241,8 @@ export function Button({
       <Text
         numberOfLines={1}
         adjustsFontSizeToFit
-        minimumFontScale={0.8}
+        // Montserrat is wide: two buttons in a row («Оплата получена») shrink a little further.
+        minimumFontScale={0.7}
         style={[styles.buttonText, small && styles.buttonTextSmall, { color: k.fg }]}
       >
         {title}
@@ -446,6 +492,9 @@ export function Field({
         placeholderTextColor={colors.muted}
         accessibilityLabel={label}
         accessibilityHint={invalid ? hint : undefined}
+        // The phone and number keyboards on iPhone have no Return key: iOS draws a bar above them
+        // with «Готово», which closes the keyboard (and submits, where the field submits).
+        inputAccessoryViewButtonLabel={KEYBOARD_DONE}
         {...input}
         style={[
           styles.input,
@@ -460,6 +509,9 @@ export function Field({
     </View>
   );
 }
+
+/** The label of the bar above the iPhone's number keyboards (Field, and bare number inputs). */
+export const KEYBOARD_DONE = "Готово";
 
 /** A row of the profile menu. */
 export function MenuRow({
@@ -499,7 +551,7 @@ export const styles = StyleSheet.create({
   muted: { color: colors.muted },
   title: { ...type.h1, color: colors.ink },
   // 11 pt: the smallest size Apple's HIG allows.
-  eyebrow: { ...type.label, fontSize: 11, letterSpacing: 1.4, color: colors.muted },
+  eyebrow: { ...type.label, fontSize: 11, letterSpacing: 1, color: colors.muted },
   button: {
     minHeight: 52,
     borderRadius: radius.sm,
@@ -511,7 +563,7 @@ export const styles = StyleSheet.create({
     gap: 8,
   },
   buttonSmall: { minHeight: 40, paddingHorizontal: 14 },
-  buttonText: { ...type.label, fontSize: 12, letterSpacing: 1.4 },
+  buttonText: { ...type.label, fontSize: 12, letterSpacing: 1 },
   buttonTextSmall: { fontSize: 11 },
   iconButton: {
     width: 40,

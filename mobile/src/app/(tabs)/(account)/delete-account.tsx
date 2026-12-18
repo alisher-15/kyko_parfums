@@ -1,8 +1,8 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { router } from "expo-router";
 import { useState } from "react";
-import { Alert, KeyboardAvoidingView, Platform, ScrollView, View } from "react-native";
-import { Button, EmptyState, Field, Muted, Notice, Txt } from "@/components/ui";
+import { Alert, Platform, View } from "react-native";
+import { Button, EmptyState, Field, FormScroll, Muted, Notice, Txt } from "@/components/ui";
 import { api, errorText } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { clearBiometricLogin } from "@/lib/biometrics";
@@ -65,44 +65,36 @@ export default function DeleteAccountScreen() {
   };
 
   return (
-    <KeyboardAvoidingView
-      style={{ flex: 1 }}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-    >
-      <ScrollView
-        contentContainerStyle={{ padding: 16, gap: 16 }}
-        keyboardShouldPersistTaps="handled"
-      >
-        <Muted>{user.email}</Muted>
-        <View style={{ gap: 10 }}>
-          {WHAT_HAPPENS.map((t) => (
-            <View key={t} style={{ flexDirection: "row", gap: 10 }}>
-              <Ionicons name="ellipse" size={6} color={colors.gold} style={{ marginTop: 8 }} />
-              <Txt style={{ flex: 1, fontSize: 14 }}>{t}</Txt>
-            </View>
-          ))}
-        </View>
-        <Field
-          testID="delete-password"
-          label="Пароль для подтверждения"
-          value={password}
-          onChangeText={setPassword}
-          secureTextEntry
-          autoComplete="current-password"
-        />
-        {error && <Notice tone="error">{error}</Notice>}
-        <Button
-          testID="delete-account"
-          kind="danger"
-          title="Удалить аккаунт навсегда"
-          loading={busy}
-          disabled={!password}
-          onPress={confirm}
-        />
-        <Txt style={{ fontSize: 12, color: colors.muted, fontFamily: fonts.sans }}>
-          Если передумали — просто закройте этот экран.
-        </Txt>
-      </ScrollView>
-    </KeyboardAvoidingView>
+    <FormScroll contentContainerStyle={{ padding: 16, gap: 16 }}>
+      <Muted>{user.email}</Muted>
+      <View style={{ gap: 10 }}>
+        {WHAT_HAPPENS.map((t) => (
+          <View key={t} style={{ flexDirection: "row", gap: 10 }}>
+            <Ionicons name="ellipse" size={6} color={colors.gold} style={{ marginTop: 8 }} />
+            <Txt style={{ flex: 1, fontSize: 14 }}>{t}</Txt>
+          </View>
+        ))}
+      </View>
+      <Field
+        testID="delete-password"
+        label="Пароль для подтверждения"
+        value={password}
+        onChangeText={setPassword}
+        secureTextEntry
+        autoComplete="current-password"
+      />
+      {error && <Notice tone="error">{error}</Notice>}
+      <Button
+        testID="delete-account"
+        kind="danger"
+        title="Удалить аккаунт навсегда"
+        loading={busy}
+        disabled={!password}
+        onPress={confirm}
+      />
+      <Txt style={{ fontSize: 12, color: colors.muted, fontFamily: fonts.sans }}>
+        Если передумали — просто закройте этот экран.
+      </Txt>
+    </FormScroll>
   );
 }

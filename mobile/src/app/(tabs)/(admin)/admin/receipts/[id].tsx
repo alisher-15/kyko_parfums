@@ -22,7 +22,17 @@ import {
 } from "@/components/admin/kit";
 import { ScanButton, ScanField, useScanCamera, type ScanResult } from "@/components/admin/scan";
 import { UnknownBarcode } from "@/components/admin/unknown";
-import { Button, Chip, ErrorState, Field, Loader, Muted, Notice, Txt } from "@/components/ui";
+import {
+  Button,
+  Chip,
+  ErrorState,
+  Field,
+  Loader,
+  Muted,
+  Notice,
+  Txt,
+  KEYBOARD_DONE,
+} from "@/components/ui";
 import type { Receipt, ReceiptLine } from "@/lib/admin-types";
 import { ApiError, api, errorText } from "@/lib/api";
 import { dateTime, itemLabel, tenge } from "@/lib/format";
@@ -546,6 +556,7 @@ function LineRow({
                 onPress={() => step(-1)}
               />
               <TextInput
+                inputAccessoryViewButtonLabel={KEYBOARD_DONE}
                 value={qty}
                 editable={!disabled}
                 keyboardType="number-pad"
@@ -566,6 +577,7 @@ function LineRow({
               <View style={styles.inline}>
                 <Muted style={{ fontSize: 12 }}>Цена, ₸</Muted>
                 <TextInput
+                  inputAccessoryViewButtonLabel={KEYBOARD_DONE}
                   value={cost}
                   editable={!disabled}
                   keyboardType="decimal-pad"

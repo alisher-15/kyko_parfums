@@ -368,7 +368,7 @@ function ProductBody({
               style={styles.wholesale}
             >
               <View style={{ flex: 1, gap: 4 }}>
-                <Txt style={{ fontFamily: fonts.serif, fontSize: 21, lineHeight: 24 }}>
+                <Txt style={{ fontFamily: fonts.serif, fontSize: 19, lineHeight: 24 }}>
                   Для магазинов и салонов
                 </Txt>
                 <Muted style={{ fontSize: 13, lineHeight: 19 }}>
@@ -728,7 +728,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 28,
     backgroundColor: colors.cream,
   },
-  name: { ...type.display, fontSize: 32, lineHeight: 36, marginTop: 2 },
+  name: { ...type.display, fontSize: 28, lineHeight: 35, marginTop: 2 },
   facts: { fontSize: 13, marginTop: 4 },
   link: {
     fontFamily: fonts.sansSemi,

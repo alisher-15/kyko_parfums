@@ -267,7 +267,7 @@ function Tile({
 
 const styles = StyleSheet.create({
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  section: { fontFamily: fonts.serif, fontSize: 22, marginTop: 4 },
+  section: { fontFamily: fonts.serif, fontSize: 20, marginTop: 4 },
   tile: {
     flexBasis: "47%",
     flexGrow: 1,

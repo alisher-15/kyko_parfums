@@ -218,7 +218,7 @@ function StatusCard({ user }: { user: User }) {
   return (
     <Card style={{ gap: 4, padding: 20 }}>
       <Eyebrow>Ваш статус</Eyebrow>
-      <Title style={{ fontSize: 32, lineHeight: 36 }} testID="account-role">
+      <Title style={{ fontSize: 28, lineHeight: 35 }} testID="account-role">
         {ROLE_LABELS[user.role]}
       </Title>
       <Muted style={{ fontSize: 13 }}>

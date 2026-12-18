@@ -312,7 +312,7 @@ export default function CheckoutScreen() {
         {q && <QuoteHints quote={q} />}
 
         <Card style={{ gap: 8 }}>
-          <Title style={{ fontSize: 22 }}>Ваш заказ</Title>
+          <Title style={{ fontSize: 20, lineHeight: 25 }}>Ваш заказ</Title>
           {q?.lines.map((l) => (
             <View
               key={l.variant_id}
@@ -393,7 +393,7 @@ export default function CheckoutScreen() {
 }
 
 const styles = StyleSheet.create({
-  h2: { fontSize: 24 },
+  h2: { fontSize: 21, lineHeight: 26 },
   total: {
     flexDirection: "row",
     justifyContent: "space-between",

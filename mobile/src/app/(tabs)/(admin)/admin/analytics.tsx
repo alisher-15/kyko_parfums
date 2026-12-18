@@ -420,6 +420,6 @@ const styles = StyleSheet.create({
   barEmpty: { height: 2, backgroundColor: colors.line, opacity: 1 },
   barLabels: { flexDirection: "row", justifyContent: "space-between" },
   row: { gap: 2, paddingVertical: 4 },
-  section: { fontFamily: fonts.serif, fontSize: 24, color: colors.ink },
+  section: { fontFamily: fonts.serif, fontSize: 21, color: colors.ink },
   missing: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 4 },
 });

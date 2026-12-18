@@ -13,6 +13,7 @@ import {
   Muted,
   Notice,
   Txt,
+  KEYBOARD_DONE,
 } from "@/components/ui";
 import type { Receipt, Supplier, SupplierOrder, SupplierOrderLine } from "@/lib/admin-types";
 import { api, errorText } from "@/lib/api";
@@ -91,6 +92,7 @@ function OrderScreen() {
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
           <Muted style={{ fontSize: 13 }}>Пополнять до, шт.</Muted>
           <TextInput
+            inputAccessoryViewButtonLabel={KEYBOARD_DONE}
             value={target}
             onChangeText={(x) => setTarget(x.replace(/\D/g, "").slice(0, 3))}
             onBlur={() => setTarget(String(Math.min(100, Math.max(1, Number(target) || 5))))}
@@ -343,6 +345,7 @@ function OrderRow({
         </Muted>
       </View>
       <TextInput
+        inputAccessoryViewButtonLabel={KEYBOARD_DONE}
         value={pick.quantity}
         editable={pick.on}
         keyboardType="number-pad"

@@ -270,7 +270,7 @@ function Node({
           <Txt
             style={
               depth === 1
-                ? { fontFamily: fonts.serifBold, fontSize: 20 }
+                ? { fontFamily: fonts.serifBold, fontSize: 18 }
                 : { fontFamily: fonts.sansSemi, fontSize: 14 }
             }
           >

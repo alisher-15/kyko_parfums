@@ -395,7 +395,7 @@ function DayField({
 
 const styles = StyleSheet.create({
   head: { flexDirection: "row", alignItems: "center", gap: 8 },
-  number: { fontFamily: fonts.serif, fontSize: 22, color: colors.gold, minWidth: 22 },
+  number: { fontFamily: fonts.serif, fontSize: 20, color: colors.gold, minWidth: 22 },
   name: { fontFamily: fonts.sansSemi, fontSize: 15 },
   label: { fontFamily: fonts.sansSemi, fontSize: 13, color: colors.ink },
   link: { fontFamily: fonts.sansSemi, fontSize: 13, color: colors.goldDark },

@@ -50,7 +50,7 @@ export function ProductSummary({
         />
         <View style={{ flex: 1, gap: 4 }}>
           <Muted style={{ fontSize: 13 }}>{data.brand}</Muted>
-          <Title style={{ fontSize: 22 }} testID="summary-title">
+          <Title style={{ fontSize: 20 }} testID="summary-title">
             {data.name}
             {data.type ? ` · ${data.type}` : ""}
           </Title>

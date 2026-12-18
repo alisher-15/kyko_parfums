@@ -31,7 +31,7 @@ export default function AddedSheet() {
   return (
     <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 16) + 8 }]}>
       <View style={styles.head}>
-        <Title style={{ flex: 1, fontSize: 26 }}>Вы выбрали</Title>
+        <Title style={{ flex: 1, fontSize: 23 }}>Вы выбрали</Title>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Закрыть"
@@ -136,5 +136,5 @@ const styles = StyleSheet.create({
   prices: { flexDirection: "row", alignItems: "baseline", gap: 8, flexWrap: "wrap" },
   price: { fontFamily: fonts.sansBold, fontSize: 18, color: colors.ink },
   old: { fontSize: 13, textDecorationLine: "line-through" },
-  name: { fontFamily: fonts.serif, fontSize: 19, lineHeight: 22, color: colors.ink },
+  name: { fontFamily: fonts.serif, fontSize: 17, lineHeight: 21, color: colors.ink },
 });

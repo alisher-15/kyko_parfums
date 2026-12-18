@@ -532,7 +532,7 @@ export const styles = StyleSheet.create({
   muted: { color: colors.muted },
   title: { ...type.h1, color: colors.ink },
   // 11 pt: the smallest size Apple's HIG allows.
-  eyebrow: { ...type.label, fontSize: 11, letterSpacing: 1.4, color: colors.muted },
+  eyebrow: { ...type.label, fontSize: 11, letterSpacing: 1, color: colors.muted },
   button: {
     minHeight: 52,
     borderRadius: radius.sm,
@@ -544,7 +544,7 @@ export const styles = StyleSheet.create({
     gap: 8,
   },
   buttonSmall: { minHeight: 40, paddingHorizontal: 14 },
-  buttonText: { ...type.label, fontSize: 12, letterSpacing: 1.4 },
+  buttonText: { ...type.label, fontSize: 12, letterSpacing: 1 },
   buttonTextSmall: { fontSize: 11 },
   iconButton: {
     width: 40,

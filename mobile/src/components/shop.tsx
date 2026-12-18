@@ -349,7 +349,7 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
     color: "#efe4dc",
   },
-  cardTitle: { fontFamily: fonts.serif, fontSize: 19, lineHeight: 21, color: colors.white },
+  cardTitle: { fontFamily: fonts.serif, fontSize: 17, lineHeight: 21, color: colors.white },
   // ₸ | $ as two quiet letters; the chosen one is ink and underlined.
   status: {
     borderWidth: 1,

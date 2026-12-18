@@ -497,7 +497,7 @@ function SheetBody({
         style={styles.sheet}
       >
         <View style={styles.sheetHead}>
-          <Title style={{ fontSize: 24 }}>{title}</Title>
+          <Title style={{ fontSize: 21 }}>{title}</Title>
           <PressScale
             accessibilityRole="button"
             accessibilityLabel="Закрыть"

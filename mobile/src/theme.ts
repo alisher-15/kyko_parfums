@@ -3,7 +3,7 @@
  * chrome (header and tab bar are not filled), white photo wells without frames, cherry
  * #5C1020 only where the customer acts (the main button, links, the active tab), velvet
  * #2A070E for text, mother-of-pearl #E9C9BE and the pearl itself as the brand's mark.
- * Cormorant Garamond for titles and perfume names, Manrope for the UI.
+ * Playfair Display for titles and perfume names, Montserrat for the UI (chosen 2026-12-18).
  * Every text color here passes WCAG AA on its ground.
  */
 export const colors = {
@@ -43,14 +43,14 @@ export const colors = {
 } as const;
 
 export const fonts = {
-  serif: "CormorantGaramond_600SemiBold",
-  serifBold: "CormorantGaramond_700Bold",
+  serif: "PlayfairDisplay_500Medium",
+  serifBold: "PlayfairDisplay_700Bold",
   // The brand line «Каждая — жемчужина» and the stage's headline.
-  serifItalic: "CormorantGaramond_500Medium_Italic",
-  sans: "Manrope_400Regular",
-  sansMedium: "Manrope_500Medium",
-  sansSemi: "Manrope_600SemiBold",
-  sansBold: "Manrope_700Bold",
+  serifItalic: "PlayfairDisplay_400Regular_Italic",
+  sans: "Montserrat_400Regular",
+  sansMedium: "Montserrat_500Medium",
+  sansSemi: "Montserrat_600SemiBold",
+  sansBold: "Montserrat_700Bold",
 } as const;
 
 /** Small, precise corners: luxury retail draws edges, it doesn't round them off. */
@@ -59,20 +59,24 @@ export const radius = { sm: 4, md: 6, lg: 8, pill: 999 } as const;
 /** One spacing scale for every screen (4-point steps). */
 export const space = { xs: 4, s: 8, m: 12, l: 16, xl: 24, xxl: 32, section: 40 } as const;
 
-/** The type scale: Cormorant for what is read as a name, Manrope for what is used. */
+/**
+ * The type scale: Playfair for what is read as a name, Montserrat for what is used. Playfair sets
+ * about a sixth wider and taller than the Cormorant the screens were drawn for, so its sizes are
+ * an eighth smaller, with room above for Й and Ё (line height 1.25).
+ */
 export const type = {
-  display: { fontFamily: fonts.serif, fontSize: 38, lineHeight: 42 },
-  h1: { fontFamily: fonts.serif, fontSize: 30, lineHeight: 34 },
-  h2: { fontFamily: fonts.serif, fontSize: 24, lineHeight: 28 },
-  name: { fontFamily: fonts.serif, fontSize: 18, lineHeight: 21 },
+  display: { fontFamily: fonts.serif, fontSize: 34, lineHeight: 42 },
+  h1: { fontFamily: fonts.serif, fontSize: 27, lineHeight: 34 },
+  h2: { fontFamily: fonts.serif, fontSize: 21, lineHeight: 26 },
+  name: { fontFamily: fonts.serif, fontSize: 16, lineHeight: 20 },
   body: { fontFamily: fonts.sans, fontSize: 15, lineHeight: 22 },
   small: { fontFamily: fonts.sans, fontSize: 13, lineHeight: 18 },
-  // Uppercase labels: brand names, sections, buttons.
+  // Uppercase labels: brand names, sections, buttons. Montserrat's capitals are wide: less tracking.
   label: {
     fontFamily: fonts.sansSemi,
     fontSize: 11,
     lineHeight: 14,
-    letterSpacing: 1.8,
+    letterSpacing: 1.2,
     textTransform: "uppercase" as const,
   },
 } as const;

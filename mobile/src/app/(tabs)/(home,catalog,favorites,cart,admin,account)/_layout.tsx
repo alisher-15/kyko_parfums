@@ -42,7 +42,7 @@ export default function TabStack({ segment }: { segment: string }) {
         headerStyle: { backgroundColor: colors.cream },
         headerShadowVisible: false,
         headerTintColor: colors.ink,
-        headerTitleStyle: { fontFamily: fonts.serif, fontSize: 22 },
+        headerTitleStyle: { fontFamily: fonts.serif, fontSize: 20 },
         headerBackButtonDisplayMode: "minimal",
         contentStyle: { backgroundColor: colors.cream, paddingBottom: tabInset },
       }}
@@ -52,7 +52,7 @@ export default function TabStack({ segment }: { segment: string }) {
         options={{
           title: root.title,
           headerShown: segment !== "(home)",
-          headerTitleStyle: { fontFamily: fonts.serif, fontSize: 26 },
+          headerTitleStyle: { fontFamily: fonts.serif, fontSize: 23 },
           headerTitleAlign: "left",
           contentStyle: { backgroundColor: colors.cream },
         }}

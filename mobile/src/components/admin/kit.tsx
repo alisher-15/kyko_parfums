@@ -83,7 +83,7 @@ export function Block({
     <Card style={[{ gap: 12 }, style]}>
       {(title || right) && (
         <View style={styles.blockHead}>
-          {title && <Title style={{ fontSize: 22, flex: 1 }}>{title}</Title>}
+          {title && <Title style={{ fontSize: 20, flex: 1 }}>{title}</Title>}
           {right}
         </View>
       )}

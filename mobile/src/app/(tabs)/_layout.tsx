@@ -129,7 +129,7 @@ export default function TabsLayout() {
         headerStyle: { backgroundColor: colors.cream },
         headerShadowVisible: false,
         headerTintColor: colors.ink,
-        headerTitleStyle: { fontFamily: fonts.serif, fontSize: 26 },
+        headerTitleStyle: { fontFamily: fonts.serif, fontSize: 23 },
         headerTitleAlign: "left",
         sceneStyle: { backgroundColor: colors.cream },
         headerShown: false,

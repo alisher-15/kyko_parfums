@@ -217,7 +217,7 @@ function Fold({
         onPress={toggle}
         style={({ pressed }) => [styles.foldHead, pressed && styles.pressed]}
       >
-        <Title style={{ flex: 1, fontSize: 24 }}>{title}</Title>
+        <Title style={{ flex: 1, fontSize: 21 }}>{title}</Title>
         <Ionicons name={isOpen ? "chevron-up" : "chevron-down"} size={20} color={colors.muted} />
       </Pressable>
       {isOpen && children}
@@ -373,7 +373,7 @@ const styles = StyleSheet.create({
     paddingTop: 16,
     borderRadius: radius.lg,
   },
-  panelTitle: { color: colors.pearl, fontSize: 24, marginBottom: 12 },
+  panelTitle: { color: colors.pearl, fontSize: 21, marginBottom: 12 },
   tiles: { flexDirection: "row", flexWrap: "wrap", gap: TILE_GAP },
   group: {
     marginHorizontal: 16,

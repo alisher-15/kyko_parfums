@@ -246,7 +246,7 @@ function Row({ label, value, color }: { label: string; value: string; color?: st
 const styles = StyleSheet.create({
   line: { flexDirection: "row", gap: 12, padding: 12 },
   thumb: { width: 84, height: 84, borderRadius: radius.md, overflow: "hidden" },
-  name: { fontFamily: fonts.serif, fontSize: 19, lineHeight: 21, color: colors.ink },
+  name: { fontFamily: fonts.serif, fontSize: 17, lineHeight: 21, color: colors.ink },
   lineActions: { flexDirection: "row", alignItems: "center", gap: 14, marginTop: 8 },
   remove: { flexDirection: "row", alignItems: "center", gap: 4 },
   teaser: {

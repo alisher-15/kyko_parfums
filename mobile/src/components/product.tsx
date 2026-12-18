@@ -142,7 +142,11 @@ function QuickAddButton({
     });
   };
   // After the render, never during it: the card's VoiceOver action reads it only on a tap.
-  useEffect(() => bind(quickAdd));
+  // The braces matter: an effect that returns a function has it run as its cleanup, before each
+  // redraw and on unmount, and `bind` returns `quickAdd`, so every cart change added every card.
+  useEffect(() => {
+    bind(quickAdd);
+  });
   return (
     // Its own pressable over the photo: a tap here adds to the cart, never opens the card.
     <PressScale
@@ -272,7 +276,9 @@ export function ProductCard({
             product={product}
             variantId={quick}
             compact={compact}
-            bind={(fn) => (quickAdd.current = fn)}
+            bind={(fn) => {
+              quickAdd.current = fn;
+            }}
           />
         )}
       </View>

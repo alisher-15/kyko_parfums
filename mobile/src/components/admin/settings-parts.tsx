@@ -762,7 +762,6 @@ function LinkRow({ title, hint, url }: { title: string; hint: string; url: strin
       <View style={{ flexDirection: "row", gap: 8 }}>
         <Button
           small
-          kind="gold"
           icon="paper-plane-outline"
           title="Открыть"
           onPress={() => void Linking.openURL(url)}

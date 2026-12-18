@@ -267,7 +267,7 @@ export function EditItemsPanel({
             />
             <Button
               small
-              kind="danger"
+              kind="outline"
               title="Убрать"
               onPress={() => setAdded(added.filter((x) => x !== a))}
             />

@@ -212,7 +212,6 @@ export function CreativeMaker({
         {onUse && draft.format === "banner" && (
           <Button
             small
-            kind="gold"
             title="Поставить баннером акции"
             testID="creative-use"
             disabled={!fresh || busy !== null}

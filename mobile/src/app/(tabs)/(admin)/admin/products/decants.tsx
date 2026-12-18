@@ -217,7 +217,6 @@ function DecantPrices() {
           </View>
           <Toggle label="Сразу показывать на сайте" value={show} onChange={setShow} />
           <Button
-            kind="gold"
             title={`Поставить цены (${selected.size})`}
             loading={busy}
             disabled={!selected.size}

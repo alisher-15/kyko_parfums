@@ -483,7 +483,6 @@ function DecantPrices({
       </Muted>
       {msg && <Notice tone={msg.ok ? "success" : "error"}>{msg.text}</Notice>}
       <Button
-        kind="gold"
         title="Сохранить и показать"
         loading={busy}
         disabled={prices.length === 0}
@@ -567,7 +566,6 @@ function AddTester({
       {error && <Notice tone="error">{error}</Notice>}
       <View style={{ flexDirection: "row", gap: 8 }}>
         <Button
-          kind="gold"
           title="Создать тестер"
           style={{ flex: 1 }}
           loading={busy}
@@ -835,7 +833,6 @@ function VariantCard({
       <View style={{ flexDirection: "row", gap: 8 }}>
         {isNew ? (
           <Button
-            kind="gold"
             title="Добавить"
             testID="variant-add"
             style={{ flex: 1 }}

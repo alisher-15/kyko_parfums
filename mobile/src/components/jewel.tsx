@@ -25,9 +25,11 @@ export function openCatalogSections() {
 
 /**
  * The stage: a compact velvet-into-cherry band with the light logo and the search (what the
- * shop promises is said right below, in the trust row). `top`: the status bar's room, painted
- * by the stage. `header`: the logo row. The search field opens the search screen (`/search`),
- * which suggests as the shopper types, as on the website.
+ * shop promises is said right below, in the trust row). Its bottom edge is straight: the page
+ * scrolls up to it, and rounded corners showed the light background in their gaps over a dark
+ * block. `top`: the status bar's room, painted by the stage. `header`: the logo row. The search
+ * field opens the search screen (`/search`), which suggests as the shopper types, as on the
+ * website.
  */
 export function Stage({ top, header }: { top: number; header: ReactNode }) {
   return (
@@ -58,9 +60,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingBottom: 20,
     gap: 16,
-    borderBottomLeftRadius: 24,
-    borderBottomRightRadius: 24,
-    overflow: "hidden",
   },
   stageSearch: {
     flexDirection: "row",

@@ -166,7 +166,7 @@ function Promotions() {
         >
           {/* 3:2 like the home page's card, the picture whole: a finished banner's text is on it. */}
           <View style={styles.banner}>
-            {p.image_url && (
+            {!!p.image_url && (
               <Image
                 source={{ uri: assetUrl(p.image_url) ?? undefined }}
                 style={StyleSheet.absoluteFill}

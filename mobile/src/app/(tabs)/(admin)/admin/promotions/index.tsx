@@ -164,15 +164,16 @@ function Promotions() {
           onPress={() => router.push({ pathname: "/admin/promotions/[id]", params: { id: p.id } })}
           style={({ pressed }) => [styles.row, pressed && { opacity: 0.7 }]}
         >
-          {p.image_url ? (
-            <Image
-              source={{ uri: assetUrl(p.image_url) ?? undefined }}
-              style={styles.banner}
-              contentFit="cover"
-            />
-          ) : (
-            <View style={[styles.banner, { backgroundColor: colors.ink }]} />
-          )}
+          {/* 3:2 like the home page's card, the picture whole: a finished banner's text is on it. */}
+          <View style={styles.banner}>
+            {p.image_url && (
+              <Image
+                source={{ uri: assetUrl(p.image_url) ?? undefined }}
+                style={StyleSheet.absoluteFill}
+                contentFit="contain"
+              />
+            )}
+          </View>
           <View style={{ flex: 1, gap: 2 }}>
             <Txt style={{ fontFamily: fonts.sansSemi, fontSize: 15 }} numberOfLines={2}>
               {p.title}
@@ -221,5 +222,11 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     padding: 10,
   },
-  banner: { width: 96, height: 36, borderRadius: radius.sm },
+  banner: {
+    width: 96,
+    aspectRatio: 3 / 2,
+    borderRadius: radius.sm,
+    overflow: "hidden",
+    backgroundColor: colors.ink,
+  },
 });

@@ -2,6 +2,8 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { LinearGradient } from "expo-linear-gradient";
 import {
   Children,
+  createContext,
+  useContext,
   useRef,
   useState,
   type ComponentProps,
@@ -48,8 +50,30 @@ export function fitLineHeight(style: StyleProp<TextStyle>): StyleProp<TextStyle>
   return [style, { lineHeight: flat.fontSize <= 15 ? 21 : Math.round(flat.fontSize * 1.3) }];
 }
 
-export function Txt({ style, ...props }: TextProps) {
-  return <Text {...props} style={[styles.text, fitLineHeight(style)]} />;
+/**
+ * True inside a Txt or Muted. A span nested in one («Новая сумма: <bold>80 000 ₸</bold>») takes
+ * the paragraph's size and line from it, as a nested Text does: re-applying the base 16/24 would
+ * set a bold amount bigger than the 14 pt sentence around it, on a taller line.
+ */
+const InText = createContext(false);
+
+function BaseText({ base, style, children, ...props }: TextProps & { base: StyleProp<TextStyle> }) {
+  const nested = useContext(InText);
+  if (nested)
+    return (
+      <Text {...props} style={[styles.span, base, style]}>
+        {children}
+      </Text>
+    );
+  return (
+    <Text {...props} style={[styles.text, base, fitLineHeight(style)]}>
+      <InText.Provider value>{children}</InText.Provider>
+    </Text>
+  );
+}
+
+export function Txt(props: TextProps) {
+  return <BaseText base={null} {...props} />;
 }
 
 export function Title({ style, ...props }: TextProps) {
@@ -130,8 +154,8 @@ export function withTenge(text: string): ReactNode {
   );
 }
 
-export function Muted({ style, ...props }: TextProps) {
-  return <Text {...props} style={[styles.text, styles.muted, fitLineHeight(style)]} />;
+export function Muted(props: TextProps) {
+  return <BaseText base={styles.muted} {...props} />;
 }
 
 // ---------- Buttons ----------
@@ -555,6 +579,8 @@ export function MenuRow({
 
 export const styles = StyleSheet.create({
   text: { ...type.body, color: colors.ink },
+  // A Txt inside a Txt: the base family and colour, the parent's size and line height.
+  span: { fontFamily: type.body.fontFamily, color: colors.ink },
   muted: { color: colors.muted },
   title: { ...type.h1, color: colors.ink },
   // 11 pt: the smallest size Apple's HIG allows.

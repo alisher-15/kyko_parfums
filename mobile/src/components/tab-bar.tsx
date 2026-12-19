@@ -51,7 +51,9 @@ export function JewelTabBar({
                 {options.tabBarIcon?.({ focused, color, size: 22 })}
                 {badge !== undefined && (
                   <View style={styles.badge}>
-                    <Text style={styles.badgeText}>{badge}</Text>
+                    <Text style={styles.badgeText} maxFontSizeMultiplier={1.1}>
+                      {badge}
+                    </Text>
                   </View>
                 )}
               </View>
@@ -97,9 +99,9 @@ const styles = StyleSheet.create({
     position: "absolute",
     top: -4,
     right: -10,
-    minWidth: 16,
-    height: 16,
-    borderRadius: 8,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
     paddingHorizontal: 4,
     backgroundColor: colors.champagne,
     alignItems: "center",

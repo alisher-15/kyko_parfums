@@ -485,7 +485,7 @@ function Pos() {
                         }
                         keyboardType="decimal-pad"
                         placeholder="0"
-                        placeholderTextColor={colors.faint}
+                        placeholderTextColor={colors.muted}
                         style={[
                           styles.discountInput,
                           discount > maxDiscount && { borderColor: colors.danger },

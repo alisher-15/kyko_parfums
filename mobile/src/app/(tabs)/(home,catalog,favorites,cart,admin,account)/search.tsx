@@ -57,7 +57,7 @@ export default function SearchScreen() {
             onChangeText={setText}
             onSubmitEditing={submit}
             placeholder="Аромат, бренд или нота"
-            placeholderTextColor={colors.faint}
+            placeholderTextColor={colors.muted}
             accessibilityLabel="Поиск по аромату или бренду"
             returnKeyType="search"
             autoFocus

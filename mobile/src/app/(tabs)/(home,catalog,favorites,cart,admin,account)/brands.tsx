@@ -30,7 +30,7 @@ export default function BrandsScreen() {
             value={q}
             onChangeText={setQ}
             placeholder="Найти бренд"
-            placeholderTextColor={colors.faint}
+            placeholderTextColor={colors.muted}
             style={styles.input}
             autoCorrect={false}
             accessibilityLabel="Найти бренд"

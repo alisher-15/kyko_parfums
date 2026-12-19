@@ -645,7 +645,7 @@ export function Consult({ title, subtitle }: Heading = {}) {
       <Title style={{ color: colors.white, marginTop: 8, marginRight: 64 }}>
         {title || "Не знаете, что выбрать?"}
       </Title>
-      <Txt style={{ color: colors.onVelvetMuted, marginTop: 10, lineHeight: 22 }}>
+      <Txt style={{ color: colors.onVelvetMuted, marginTop: 10 }}>
         {subtitle ||
           "Расскажите, какие ароматы нравятся и для кого подарок, — подберём несколько вариантов и пришлём фото и цены. Бесплатно."}
       </Txt>

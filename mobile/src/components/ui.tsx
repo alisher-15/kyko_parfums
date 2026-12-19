@@ -2,6 +2,8 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { LinearGradient } from "expo-linear-gradient";
 import {
   Children,
+  createContext,
+  useContext,
   useRef,
   useState,
   type ComponentProps,
@@ -37,18 +39,41 @@ export type IconName = ComponentProps<typeof Ionicons>["name"];
 
 /** Text in the UI font. Custom fonts have one family per weight, so pass a family, not fontWeight. */
 /**
- * The base text style fixes lineHeight 21 for 15 pt. A bigger fontSize passed in without its own
- * lineHeight would keep 21 and iOS clips the top of the glyphs (the order total at 28 pt showed
- * only the lower half of «80 000 ₸»), so such text gets a line height that fits it.
+ * The base text style is reading text: 16 pt on a 24 pt line (type.body). A fontSize passed in
+ * without its own lineHeight gets the line it had before the base grew from 15/21: 21 up to 15 pt,
+ * so smaller rows don't spread apart, and 1.3× above, since keeping a short line clips the top of
+ * the glyphs on iOS (the order total at 28 pt showed only the lower half of «80 000 ₸»).
  */
 export function fitLineHeight(style: StyleProp<TextStyle>): StyleProp<TextStyle> {
   const flat = StyleSheet.flatten(style);
-  if (!flat || flat.lineHeight !== undefined || !flat.fontSize || flat.fontSize <= 15) return style;
-  return [style, { lineHeight: Math.round(flat.fontSize * 1.3) }];
+  if (!flat || flat.lineHeight !== undefined || !flat.fontSize) return style;
+  return [style, { lineHeight: flat.fontSize <= 15 ? 21 : Math.round(flat.fontSize * 1.3) }];
 }
 
-export function Txt({ style, ...props }: TextProps) {
-  return <Text {...props} style={[styles.text, fitLineHeight(style)]} />;
+/**
+ * True inside a Txt or Muted. A span nested in one («Новая сумма: <bold>80 000 ₸</bold>») takes
+ * the paragraph's size and line from it, as a nested Text does: re-applying the base 16/24 would
+ * set a bold amount bigger than the 14 pt sentence around it, on a taller line.
+ */
+const InText = createContext(false);
+
+function BaseText({ base, style, children, ...props }: TextProps & { base: StyleProp<TextStyle> }) {
+  const nested = useContext(InText);
+  if (nested)
+    return (
+      <Text {...props} style={[styles.span, base, style]}>
+        {children}
+      </Text>
+    );
+  return (
+    <Text {...props} style={[styles.text, base, fitLineHeight(style)]}>
+      <InText.Provider value>{children}</InText.Provider>
+    </Text>
+  );
+}
+
+export function Txt(props: TextProps) {
+  return <BaseText base={null} {...props} />;
 }
 
 export function Title({ style, ...props }: TextProps) {
@@ -129,8 +154,8 @@ export function withTenge(text: string): ReactNode {
   );
 }
 
-export function Muted({ style, ...props }: TextProps) {
-  return <Text {...props} style={[styles.text, styles.muted, fitLineHeight(style)]} />;
+export function Muted(props: TextProps) {
+  return <BaseText base={styles.muted} {...props} />;
 }
 
 // ---------- Buttons ----------
@@ -553,7 +578,9 @@ export function MenuRow({
 }
 
 export const styles = StyleSheet.create({
-  text: { fontFamily: fonts.sans, fontSize: 15, lineHeight: 21, color: colors.ink },
+  text: { ...type.body, color: colors.ink },
+  // A Txt inside a Txt: the base family and colour, the parent's size and line height.
+  span: { fontFamily: type.body.fontFamily, color: colors.ink },
   muted: { color: colors.muted },
   title: { ...type.h1, color: colors.ink },
   // 11 pt: the smallest size Apple's HIG allows.

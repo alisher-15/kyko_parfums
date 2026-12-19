@@ -48,7 +48,7 @@ export function SearchScreen({ initialQuery = "" }: { initialQuery?: string }) {
             onChange={(e) => type(e.target.value)}
             placeholder="Аромат, бренд или нота"
             aria-label="Поиск по аромату или бренду"
-            className="w-full bg-transparent outline-none placeholder:text-stone-400"
+            className="w-full bg-transparent outline-none placeholder:text-stone-500"
             enterKeyHint="search"
             autoFocus
             autoComplete="off"

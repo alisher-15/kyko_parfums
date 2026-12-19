@@ -82,7 +82,7 @@ function Orders() {
           <View style={{ paddingHorizontal: 16, flexDirection: "row", gap: 8 }}>
             <Button
               small
-              kind="gold"
+              kind="outline"
               icon="create-outline"
               title="Новый заказ"
               testID="orders-new"

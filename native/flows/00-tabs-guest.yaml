@@ -1,0 +1,38 @@
+# Every tab opens on its OWN first screen (a guest). The tab bar is tapped by position, so a
+# tab bar that is missing or a tab that opens another screen (once: «Бренды» everywhere) fails
+# the assertions. Five tabs: Главная, Каталог, Избранное, Корзина, Профиль.
+appId: kz.kyko.shop
+---
+- launchApp:
+    clearState: true
+    permissions:
+      all: allow
+- extendedWaitUntil:
+    visible:
+      id: home-search
+    timeout: 60000
+- takeScreenshot: 00-home
+- tapOn:
+    point: 30%,94%
+- extendedWaitUntil:
+    visible:
+      id: catalog-search
+    timeout: 20000
+- takeScreenshot: 01-catalog
+- tapOn:
+    point: 50%,94%
+- assertVisible: Пока пусто
+- takeScreenshot: 02-favorites
+- tapOn:
+    point: 70%,94%
+- assertVisible: Корзина пуста
+- takeScreenshot: 03-cart
+- tapOn:
+    point: 90%,94%
+- assertVisible:
+    id: account-login
+- takeScreenshot: 04-account
+- tapOn:
+    point: 10%,94%
+- assertVisible:
+    id: home-search

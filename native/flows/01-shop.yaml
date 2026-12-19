@@ -1,0 +1,56 @@
+# Catalog → product → cart → checkout up to the «Оформить заказ» button (nothing is sent), and
+# the tab bar stays under every pushed screen: each time a tab is tapped, its own first screen
+# must come back.
+appId: kz.kyko.shop
+---
+- launchApp:
+    clearState: true
+    permissions:
+      all: allow
+- extendedWaitUntil:
+    visible:
+      id: home-search
+    timeout: 60000
+- tapOn:
+    point: 30%,94%
+- tapOn:
+    id: catalog-search
+- inputText: Aventus
+- extendedWaitUntil:
+    visible: Aventus
+    timeout: 20000
+- takeScreenshot: 10-catalog-search
+- tapOn: Aventus
+- extendedWaitUntil:
+    visible:
+      id: add-to-cart
+    timeout: 20000
+- takeScreenshot: 11-product
+# The tab bar is under the product screen: the Корзина tab answers.
+- tapOn:
+    point: 70%,94%
+- assertVisible: Корзина пуста
+- tapOn:
+    point: 30%,94%
+- tapOn:
+    id: add-to-cart
+- extendedWaitUntil:
+    visible:
+      id: added-checkout
+    timeout: 20000
+- takeScreenshot: 12-added
+- tapOn:
+    id: added-checkout
+- scrollUntilVisible:
+    element:
+      id: place-order
+    timeout: 30000
+- assertVisible:
+    id: consent
+- takeScreenshot: 13-checkout
+# The tab bar is under the checkout too.
+- tapOn:
+    point: 70%,94%
+- assertVisible:
+    id: cart-total
+- takeScreenshot: 14-cart

@@ -830,6 +830,13 @@ export interface SuggestedCard {
   description: string;
   accords: string[];
   barcode_match: boolean;
+  /** A Fragrantica link: the Parfumo page its notes come from (the same fragrance by name). */
+  facts_url?: string | null;
+  facts_name?: string | null;
+  /** …or why there are none. */
+  facts_note?: string | null;
+  /** The likely Parfumo fragrances when the match is not sure: one is picked for the notes. */
+  matches?: FragranceCandidate[];
 }
 
 export interface CardSuggestion {

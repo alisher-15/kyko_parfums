@@ -6,6 +6,7 @@ import { Button, Field, Loader, Muted, Notice, Txt } from "@/components/ui";
 import type { CardSuggestion, FragranceCandidate, SuggestedCard } from "@/lib/admin-types";
 import { api, errorText } from "@/lib/api";
 import { openPage } from "@/lib/browser";
+import { looksLikePastedLink } from "@/lib/suggestion-fill";
 import { colors, fonts, radius } from "@/theme";
 
 export const CONFIDENCE: Record<
@@ -20,6 +21,8 @@ export const CONFIDENCE: Record<
 /** The suggestion's part of a new card: what «Создать» sends with the photo and the facts. */
 export interface SuggestionChoice {
   card: SuggestedCard | null;
+  /** The fragrance is surely this one (not a low guess), or the owner ticked something of it. */
+  sure: boolean;
   usePhoto: boolean;
   useFacts: boolean;
   description: string;
@@ -27,6 +30,15 @@ export interface SuggestionChoice {
   midNotes: string;
   baseNotes: string;
   group: string;
+}
+
+/** Notes, a group or a description to take: a Parfumo page, or a Fragrantica link whose
+ * fragrance was found on Parfumo. */
+export function hasFacts(card: SuggestedCard | null): boolean {
+  return (
+    !!card &&
+    !!(card.description || card.top_notes || card.mid_notes || card.base_notes || card.group)
+  );
 }
 
 export function choiceFor(
@@ -37,8 +49,9 @@ export function choiceFor(
   const sure = !!card && (card.barcode_match || confidence !== "low");
   return {
     card,
+    sure,
     usePhoto: sure && !!card?.image_url,
-    useFacts: sure && card?.source === "parfumo",
+    useFacts: sure && hasFacts(card),
     description: card?.description ?? "",
     topNotes: card?.top_notes ?? "",
     midNotes: card?.mid_notes ?? "",
@@ -71,7 +84,9 @@ export function sureness(suggestion: CardSuggestion | null, card: SuggestedCard 
 /**
  * «Фото и описание» of a card made from a price list line (the site's CardSuggestionPanel): the
  * fragrance the line most likely is, its photo, notes and description in the shop's words.
- * Another suggestion or a pasted Parfumo / Fragrantica link replaces it.
+ * Another suggestion or a pasted Parfumo / Fragrantica link replaces it. A Fragrantica link
+ * brings its photo; its notes come from the same fragrance on Parfumo when the server found it
+ * surely, else the owner picks it from `matches`.
  */
 export function CardSuggestionPanel({
   suggestion,
@@ -79,27 +94,43 @@ export function CardSuggestionPanel({
   choice,
   onChoice,
   barcode,
+  factsInForm = false,
+  hasPhoto = false,
+  idle,
 }: {
   suggestion: CardSuggestion | null;
   loading: boolean;
   choice: SuggestionChoice;
   onChoice: (c: SuggestionChoice) => void;
   barcode: string | null;
+  /** A new product's form: the notes and description go into the form's own fields. */
+  factsInForm?: boolean;
+  /** The form has a photo of its own: taking the suggestion's replaces it. */
+  hasPhoto?: boolean;
+  /** Said while nothing was looked for yet (a new product without a brand and name). */
+  idle?: string;
 }) {
   const [link, setLink] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [reading, setReading] = useState<"page" | "fragrantica">("page");
 
   if (suggestion && !suggestion.enabled) return null;
 
-  const pick = async (url: string, confidence?: FragranceCandidate["confidence"]) => {
+  const pick = async (
+    url: string,
+    confidence?: FragranceCandidate["confidence"],
+    factsUrl?: string,
+  ) => {
     setBusy(true);
     setError(null);
+    setReading(/fragrantica/i.test(url) ? "fragrantica" : "page");
     try {
       const card = await api<SuggestedCard>("/admin/cards/suggest/source", {
-        body: { url, barcode },
+        body: { url, barcode, facts_url: factsUrl ?? null },
       });
-      onChoice(choiceFor(card, confidence ?? "medium"));
+      // A Parfumo match the owner picked for a Fragrantica link: as sure as the link itself.
+      onChoice(choiceFor(card, factsUrl ? "high" : (confidence ?? "medium")));
       setLink("");
     } catch (e) {
       setError(errorText(e));
@@ -108,9 +139,17 @@ export function CardSuggestionPanel({
     }
   };
 
+  const typed = (value: string) => {
+    const pasted = looksLikePastedLink(link, value);
+    setLink(value);
+    if (pasted && !busy) void pick(value.trim());
+  };
+
   const card = choice.card;
   const sure = sureness(suggestion, card);
-  const set = (patch: Partial<SuggestionChoice>) => onChoice({ ...choice, ...patch });
+  // A tick switched on makes a low guess the owner's choice.
+  const set = (patch: Partial<SuggestionChoice>) =>
+    onChoice({ ...choice, ...patch, sure: choice.sure || !!patch.usePhoto || !!patch.useFacts });
 
   return (
     <View
@@ -133,6 +172,7 @@ export function CardSuggestionPanel({
         </View>
       )}
       {suggestion?.error && <Notice tone="warn">{suggestion.error}</Notice>}
+      {!loading && !suggestion && !card && idle && <Muted style={{ fontSize: 13 }}>{idle}</Muted>}
       {!loading && suggestion && !card && !suggestion.candidates.length && (
         <Muted style={{ fontSize: 13 }}>
           Такой аромат не нашёлся. Вставьте ссылку на него с Parfumo или Fragrantica.
@@ -175,21 +215,62 @@ export function CardSuggestionPanel({
         </View>
       )}
       {card?.image_url && (
-        <Toggle label="Взять фото" value={choice.usePhoto} onChange={(v) => set({ usePhoto: v })} />
+        <Toggle
+          label={hasPhoto ? "Взять фото вместо загруженного" : "Взять фото"}
+          value={choice.usePhoto}
+          onChange={(v) => set({ usePhoto: v })}
+        />
       )}
-      {card?.source === "parfumo" && (
+      {hasFacts(card) && (
         <Toggle
           label="Взять ноты и описание"
           value={choice.useFacts}
           onChange={(v) => set({ useFacts: v })}
         />
       )}
+      {card?.source === "fragrantica" && card.facts_url && (
+        <Muted style={{ fontSize: 12 }}>
+          Фото — с Fragrantica, ноты и описание — со страницы этого же аромата на Parfumo:{" "}
+          <Txt
+            style={{ fontSize: 12, textDecorationLine: "underline" }}
+            onPress={() => void openPage(card.facts_url ?? "")}
+          >
+            {card.facts_name}
+          </Txt>
+          . Fragrantica не пускает серверы на свои страницы.
+        </Muted>
+      )}
+      {card?.source === "fragrantica" && card.facts_note && (
+        <Notice tone="warn">{card.facts_note}</Notice>
+      )}
+      {card?.source === "fragrantica" && !!card.matches?.length && (
+        <View style={{ gap: 6 }}>
+          <Muted style={{ fontSize: 12 }}>
+            Это он на Parfumo? Нажмите, чтобы взять его ноты и описание:
+          </Muted>
+          {card.matches.map((m) => (
+            <Button
+              key={m.url}
+              small
+              kind="outline"
+              title={`${m.brand} ${m.name}`}
+              disabled={busy}
+              onPress={() => void pick(card.url, undefined, m.url)}
+            />
+          ))}
+        </View>
+      )}
       {card && choice.useFacts && !card.top_notes && !card.mid_notes && !card.base_notes && (
         <Muted style={{ fontSize: 12 }}>
           На странице аромата нет пирамиды нот: впишите ноты сами или оставьте поля пустыми.
         </Muted>
       )}
-      {card && choice.useFacts && (
+      {card && choice.useFacts && factsInForm && (
+        <Muted style={{ fontSize: 12 }}>
+          Ноты, группа и описание вписаны в поля товара ниже: поправьте их там.
+        </Muted>
+      )}
+      {card && choice.useFacts && !factsInForm && (
         <>
           <Field
             label="Верхние ноты"
@@ -240,10 +321,14 @@ export function CardSuggestionPanel({
         label="Ссылка на аромат"
         placeholder="parfumo.com или fragrantica.com"
         value={link}
-        onChangeText={setLink}
+        onChangeText={typed}
         autoCapitalize="none"
         autoCorrect={false}
         keyboardType="url"
+        returnKeyType="go"
+        onSubmitEditing={() => {
+          if (link.trim() && !busy) void pick(link.trim());
+        }}
       />
       <Button
         small
@@ -252,7 +337,16 @@ export function CardSuggestionPanel({
         disabled={busy || !link.trim()}
         onPress={() => void pick(link.trim())}
       />
-      {busy && <Loader />}
+      {busy && (
+        <View style={{ gap: 4 }}>
+          <Loader />
+          <Muted style={{ fontSize: 12 }}>
+            {reading === "fragrantica"
+              ? "Читаю ссылку и ищу этот аромат на Parfumo… Первый раз может занять до минуты"
+              : "Читаю страницу аромата…"}
+          </Muted>
+        </View>
+      )}
       {error && <Notice tone="error">{error}</Notice>}
       <Muted style={{ fontSize: 12 }}>
         Фото и описание проверьте сами: подсказка может ошибиться. Ноты и описание сайт пишет своими

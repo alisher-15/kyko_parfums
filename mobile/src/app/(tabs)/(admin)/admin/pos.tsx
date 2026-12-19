@@ -3,16 +3,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Linking, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from "react-native";
+import { CustomerPicker } from "@/components/admin/customer-picker";
 import { DatePicker } from "@/components/admin/date-picker";
-import {
-  AdminScreen,
-  Block,
-  KV,
-  Pill,
-  SearchBox,
-  VariantRow,
-  confirm,
-} from "@/components/admin/kit";
+import { AdminScreen, Block, KV, VariantRow, confirm } from "@/components/admin/kit";
 import { ScanField, useScanCamera, type ScanResult } from "@/components/admin/scan";
 import { ProductImage, QuantityStepper } from "@/components/product";
 import {
@@ -35,19 +28,12 @@ import type {
 } from "@/lib/admin-types";
 import { ApiError, api, errorText, newNonce, requestKey } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import {
-  PAYMENT_LABELS,
-  ROLE_LABELS,
-  TIER_LABELS,
-  formatPhone,
-  itemLabel,
-  tenge,
-} from "@/lib/format";
+import { PAYMENT_LABELS, TIER_LABELS, formatPhone, itemLabel, tenge } from "@/lib/format";
 import { customerChat, phoneDigits, receiptMessage } from "@/lib/order-messages";
 import { useApi } from "@/lib/queries";
 import { prefs } from "@/lib/storage";
 import { changeDue } from "@/lib/till";
-import type { Page, PaymentMethod, PriceTier } from "@/lib/types";
+import type { PaymentMethod, PriceTier } from "@/lib/types";
 import { colors, fonts, radius } from "@/theme";
 
 interface Line {
@@ -793,66 +779,6 @@ function ShiftLines({ title, summary }: { title: string; summary: ShiftSummary }
   );
 }
 
-/** Link the sale to a customer: a wholesale customer gets their price, the sale goes to their history. */
-function CustomerPicker({
-  customer,
-  onChange,
-}: {
-  customer: AdminUser | null;
-  onChange: (u: AdminUser | null) => void;
-}) {
-  const [q, setQ] = useState("");
-  // The server finds a customer from 3 characters on (a cashier gets no list of everyone).
-  const { data } = useApi<Page<AdminUser>>(q.trim().length >= 3 ? "/admin/users" : null, {
-    q,
-    page_size: 6,
-  });
-  if (customer) {
-    return (
-      <Block
-        title="Покупатель"
-        right={<Button small kind="ghost" title="Убрать" onPress={() => onChange(null)} />}
-      >
-        <Txt style={{ fontFamily: fonts.sansSemi }}>{customer.full_name ?? customer.email}</Txt>
-        <Muted style={{ fontSize: 12 }}>
-          {customer.email}
-          {customer.phone ? ` · ${customer.phone}` : ""}
-        </Muted>
-        <Pill tone="gold" label={ROLE_LABELS[customer.role]} />
-      </Block>
-    );
-  }
-  return (
-    <Block title="Покупатель">
-      <SearchBox value={q} onChange={setQ} placeholder="Телефон, email, имя или компания" />
-      <Muted style={{ fontSize: 12 }}>
-        Необязательно. Для оптового клиента подставится его цена, продажа попадёт в его историю.
-      </Muted>
-      {q.trim().length >= 3 &&
-        data?.items.map((u) => (
-          <Pressable
-            key={u.id}
-            accessibilityRole="button"
-            onPress={() => {
-              onChange(u);
-              setQ("");
-            }}
-            style={({ pressed }) => [
-              styles.userRow,
-              pressed && { backgroundColor: colors.goldSoft },
-            ]}
-          >
-            <Txt style={{ fontFamily: fonts.sansSemi, fontSize: 14 }}>{u.full_name ?? u.email}</Txt>
-            <Muted style={{ fontSize: 12 }}>
-              {u.email}
-              {u.phone ? ` · ${u.phone}` : ""} · {ROLE_LABELS[u.role]}
-            </Muted>
-          </Pressable>
-        ))}
-    </Block>
-  );
-}
-
 const styles = StyleSheet.create({
   more: {
     flexDirection: "row",
@@ -902,11 +828,4 @@ const styles = StyleSheet.create({
   dockTotal: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between" },
   dockLabel: { fontFamily: fonts.sansSemi, fontSize: 14, color: colors.muted },
   dockButton: { minHeight: 56 },
-  userRow: {
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: radius.md,
-    padding: 10,
-    backgroundColor: colors.white,
-  },
 });

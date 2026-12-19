@@ -210,8 +210,8 @@ sequenceDiagram
   заказ канала `store` сразу «доставлен», скидка кассира ≤ `max_store_discount_percent`,
   проверка `expected_total`; чек на сайте хранится в `sessionStorage` до проведения.
   Скидка округляется до целого тенге (`pricing.promo_price`); № фискального чека — простой текст.
-- **Заказ из WhatsApp / Instagram / по телефону**: `/admin/orders/new` (только сайт, владелец и
-  кассир) → `POST /admin/orders/quote` и `POST /admin/orders` → те же `orders.quote_items` и
+- **Заказ из WhatsApp / Instagram / по телефону**: `/admin/orders/new` на сайте и
+  `admin/orders/new.tsx` в приложении (владелец и кассир) → `POST /admin/orders/quote` и `POST /admin/orders` → те же `orders.quote_items` и
   `take_lines`, что и оформление на сайте; канал `online` + `taken_via`, без уведомлений.
 - **Оплата заказа с сайта**: `POST /admin/orders/{id}/payment` (владелец и кассир; снять —
   `DELETE`, только владелец) → `paid_at`, способ, сумма, № фискального чека → «Итоги смены» по дню

@@ -72,7 +72,8 @@ export const type = {
   h1: { fontFamily: fonts.serif, fontSize: 27, lineHeight: 34, fontVariant: LINING },
   h2: { fontFamily: fonts.serif, fontSize: 21, lineHeight: 26, fontVariant: LINING },
   name: { fontFamily: fonts.serif, fontSize: 16, lineHeight: 20, fontVariant: LINING },
-  body: { fontFamily: fonts.sans, fontSize: 15, lineHeight: 22 },
+  // Reading text at 16 (1.5 line height): the floor for comfortable reading on a phone.
+  body: { fontFamily: fonts.sans, fontSize: 16, lineHeight: 24 },
   small: { fontFamily: fonts.sans, fontSize: 13, lineHeight: 18 },
   // Uppercase labels: brand names, sections, buttons. Montserrat's capitals are wide: less tracking.
   label: {

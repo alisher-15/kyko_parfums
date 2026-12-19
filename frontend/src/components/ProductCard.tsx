@@ -37,7 +37,8 @@ export function ProductCard({
   // The «от» price and the line under it: a decant's in «Распивы», else the card's own.
   const from = pour ? pour.price : product.min_price;
   const line = pour ? decantsLine(pour.sizes) : variantsLine(product);
-  const badge = `rounded-sm uppercase tracking-wider ${compact ? "px-1.5 py-0.5 text-[9px]" : "px-2 py-0.5 text-[10px]"}`;
+  // 11px is the smallest text on the site; Montserrat's capitals are wide, so small cards track less.
+  const badge = `rounded-sm uppercase text-[11px] ${compact ? "px-1.5 py-0.5 tracking-wide" : "px-2 py-0.5 tracking-wider"}`;
   const text = dark ? "text-pearl" : "";
   const soft = dark ? "text-nacre-muted" : "text-muted";
   return (
@@ -56,7 +57,7 @@ export function ProductCard({
           />
         </div>
         {product.type && !(compact && (product.deal || product.is_new || note || offer || pour)) && (
-          <span className={`absolute chip ${compact ? "top-1.5 right-1.5 px-1.5 py-0 text-[10px]" : "top-3 right-3"}`}>
+          <span className={`absolute chip ${compact ? "top-1.5 right-1.5 px-1.5 py-0 text-[11px]" : "top-3 right-3"}`}>
             {product.type}
           </span>
         )}
@@ -84,7 +85,7 @@ export function ProductCard({
       </div>
       {compact ? (
         <div className="flex flex-1 flex-col gap-0.5 px-0.5 pt-2.5">
-          <div className={`truncate text-[10px] font-semibold tracking-wider uppercase ${soft}`}>
+          <div className={`truncate text-[11px] font-semibold tracking-wide uppercase ${soft}`}>
             {product.brand.name}
           </div>
           <div className="line-clamp-2 font-serif text-base leading-tight font-semibold break-words sm:text-lg">

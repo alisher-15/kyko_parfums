@@ -166,7 +166,7 @@ export function UsersAdmin({
                     <div className="text-xs text-muted">{u.full_name}</div>
                     {u.wholesale_requested && (
                       <>
-                        <span className="mt-1 inline-block rounded-full bg-gold px-2 py-0.5 text-[10px] font-bold text-white">
+                        <span className="mt-1 inline-block rounded-full bg-gold px-2 py-0.5 text-[11px] font-bold text-white">
                           ЗАЯВКА: {ROLE_LABELS[u.requested_role ?? "wholesale"].toUpperCase()}
                         </span>
                         {u.upgrade_request_note && (

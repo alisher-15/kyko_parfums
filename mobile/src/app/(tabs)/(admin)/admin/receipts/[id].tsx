@@ -620,7 +620,7 @@ function LineRow({
                   editable={!disabled}
                   keyboardType="decimal-pad"
                   placeholder="не указана"
-                  placeholderTextColor={colors.faint}
+                  placeholderTextColor={colors.muted}
                   onChangeText={(t) => setCost(t.replace(/[^\d.,\s]/g, ""))}
                   onBlur={commitCost}
                   onSubmitEditing={commitCost}

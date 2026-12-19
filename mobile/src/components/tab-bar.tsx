@@ -89,6 +89,8 @@ const styles = StyleSheet.create({
     elevation: 10,
   },
   item: { flex: 1, alignItems: "center", justifyContent: "center", paddingTop: 6, gap: 2 },
+  // The one text under 11 pt: tab labels are 10 pt in the system tab bar too (iOS), and at 11 pt
+  // «Избранное» in Montserrat no longer fits a tab on a 360 dp phone.
   label: { fontFamily: fonts.sansMedium, fontSize: 10, letterSpacing: 0.3 },
   markSlot: { height: 8, alignItems: "center", justifyContent: "center" },
   badge: {
@@ -103,5 +105,5 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  badgeText: { fontFamily: fonts.sansBold, fontSize: 9, color: colors.deep },
+  badgeText: { fontFamily: fonts.sansBold, fontSize: 11, color: colors.deep },
 });

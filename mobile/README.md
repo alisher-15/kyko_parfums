@@ -8,7 +8,7 @@
 | -------------- | ----------------------------------------------------------------------------------------- |
 | Стек           | Expo SDK 58 (React Native 0.88, React 19), TypeScript, Expo Router                        |
 | Данные         | TanStack Query (кэш и повторы), `expo-secure-store` для токенов, AsyncStorage для корзины |
-| Шрифты и стиль | Cormorant Garamond + Manrope, палитра сайта (`src/theme.ts`)                              |
+| Шрифты и стиль | Playfair Display + Montserrat (как на сайте), палитра сайта (`src/theme.ts`)              |
 | Сборка в сторы | EAS Build / EAS Submit, Mac не нужен                                                      |
 
 ## Что умеет

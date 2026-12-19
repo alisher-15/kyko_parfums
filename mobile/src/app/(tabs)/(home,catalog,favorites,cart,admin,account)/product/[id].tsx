@@ -390,7 +390,7 @@ function ProductBody({
           {product.description && (
             <View style={{ marginTop: 24, gap: 6 }}>
               <Txt style={styles.label}>Описание</Txt>
-              <Txt style={{ color: "#44403c", lineHeight: 23 }}>{product.description}</Txt>
+              <Txt style={{ color: "#44403c" }}>{product.description}</Txt>
             </View>
           )}
 

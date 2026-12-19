@@ -494,7 +494,7 @@ function PriceCell({ label, value, hint }: { label: string; value: number; hint?
     <div className="rounded-lg bg-cream p-2">
       <div className="text-muted">{label}</div>
       <div className="font-semibold">{money(value)}</div>
-      {hint && <div className="mt-0.5 text-[10px] text-muted">{hint}</div>}
+      {hint && <div className="mt-0.5 text-[11px] text-muted">{hint}</div>}
     </div>
   );
 }

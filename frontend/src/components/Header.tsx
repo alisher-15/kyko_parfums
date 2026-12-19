@@ -152,7 +152,7 @@ export function Header() {
           >
             <BagIcon />
             {count > 0 && (
-              <span className="absolute -top-0.5 -right-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-nacre px-1 text-[10px] font-bold text-cherry">
+              <span className="absolute -top-0.5 -right-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-nacre px-1 text-[11px] font-bold text-cherry">
                 {count}
               </span>
             )}

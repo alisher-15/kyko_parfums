@@ -102,7 +102,7 @@ function Form({
     setChoice(c);
     const card = c.card;
     if (!card || draft.product) return;
-    if (!nameTouched && card.source === "parfumo") setName(card.name);
+    if (!nameTouched && (card.source === "parfumo" || card.facts_url)) setName(card.name);
     if (card.gender) setGender((g) => g || card.gender || "");
     if (card.type) setType((t) => t || card.type || "");
   };

@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 
 from app.config import get_settings
 from app.models import FragrancePage, FragranceRef, Product, UserRole
-from app.services import fragrance_source, fragrance_text
+from app.services import card_suggestions, fragrance_source, fragrance_text
 from app.services.fragrance_source import parse_page, score
 from tests.test_suppliers import _upload, kanat_file, suppliers  # noqa: F401
 
@@ -336,3 +336,139 @@ def test_a_broken_sitemap_never_empties_the_list(db, source, monkeypatch):
         fragrance_source.refresh_index(db)
     db.rollback()
     assert db.scalar(select(func.count()).select_from(FragranceRef)) == count
+
+
+def _from_link(client, owner, url, **extra):
+    return client.post("/api/admin/cards/suggest/source", json={"url": url, **extra}, headers=owner)
+
+
+def test_a_pasted_link_is_found_in_what_was_pasted():
+    clean = fragrance_source.clean_link
+    url = "https://www.fragrantica.ru/perfume/Chanel/Coco-Mademoiselle-611.html"
+    assert clean(f"Вот он: {url}?utm_source=app#reviews )") == url
+    assert clean("fragrantica.ru/perfume/Chanel/Coco-Mademoiselle-611.html") == url.replace(
+        "www.", ""
+    )
+    assert clean(f"  {url.upper()[:8].lower()}{url[8:]}, ") == url
+    assert clean("http://WWW.Parfumo.com/Perfumes/Chanel/Coco_Mademoiselle/") == (
+        "https://www.parfumo.com/Perfumes/Chanel/Coco_Mademoiselle/"
+    )
+
+
+def test_a_fragrantica_link_takes_its_notes_from_the_same_fragrance_on_parfumo(
+    client, owner, source
+):
+    link = "https://www.fragrantica.com/perfume/Chanel/Coco-Mademoiselle-611.html"
+    card = _from_link(client, owner, link, barcode="3145891165388").json()
+    assert card["source"] == "fragrantica" and card["url"] == link
+    # Fragrantica's own photo, by the id; the facts from the Parfumo page of the same fragrance.
+    assert card["image_url"] == "https://fimgs.net/mdimg/perfume/375x500.611.jpg"
+    assert card["facts_url"] == COCO and card["facts_name"] == "Chanel Coco Mademoiselle"
+    assert (card["type"], card["gender"], card["year"]) == ("EDP", "female", 2001)
+    assert card["top_notes"].startswith("апельсин") and "пачули" in card["base_notes"]
+    assert card["description"].startswith("Coco Mademoiselle от Chanel")
+    assert card["barcode_match"] and card["matches"] == [] and card["facts_note"] is None
+    assert not any("fragrantica" in u for u in source.asked)
+
+
+def test_every_fragrantica_country_site_and_its_wording(client, owner, source):
+    for url in (
+        "https://www.fragrantica.ru/perfume/Chanel/Coco-Mademoiselle-611.html",
+        "https://www.fragrantica.fr/parfum/Chanel/Coco-Mademoiselle-611.html",
+        "https://www.fragrantica.pl/perfumy/Chanel/Coco-Mademoiselle-611.html",
+        "https://www.fragrantica.cz/parfemy/Chanel/Coco-Mademoiselle-611.html",
+        "https://www.fragrantica.com.br/perfume/Chanel/Coco-Mademoiselle-611.html",
+        "https://m.fragrantica.de/parfum/Chanel/Coco-Mademoiselle-611.html?x=1",
+        "fragrantica.it/profumo/Chanel/Coco-Mademoiselle-611.html",
+    ):
+        r = _from_link(client, owner, url)
+        assert r.status_code == 200, (url, r.text)
+        assert r.json()["image_url"].endswith(".611.jpg") and r.json()["facts_url"] == COCO
+
+
+def test_a_fragrantica_address_that_is_not_a_fragrance(client, owner, source):
+    r = _from_link(client, owner, "https://www.fragrantica.ru/news/Chanel-Coco-20190.html")
+    assert r.status_code == 422 and "не на страницу аромата" in r.json()["detail"]
+    r = _from_link(client, owner, "https://www.fragrantica.com/designers/Chanel.html")
+    assert r.status_code == 422
+    # A look-alike host is not Fragrantica, and the server never goes there.
+    for url in (
+        "https://fragrantica.com.evil.example/perfume/Chanel/Coco-Mademoiselle-611.html",
+        "https://evil-fragrantica.com/perfume/Chanel/Coco-Mademoiselle-611.html",
+    ):
+        r = _from_link(client, owner, url)
+        assert r.status_code == 422, url
+    assert not any("evil" in u for u in source.asked)
+
+
+def test_a_doubtful_parfumo_match_is_offered_not_taken(client, owner, source):
+    # «Coco» alone may be any of Chanel's Coco Mademoiselle: none is taken, they are offered.
+    link = "https://www.fragrantica.com/perfume/Chanel/Coco-12345.html"
+    card = _from_link(client, owner, link).json()
+    assert card["facts_url"] is None and card["top_notes"] == "" and card["description"] == ""
+    assert card["image_url"].endswith(".12345.jpg") and card["matches"]
+    assert "выберите" in card["facts_note"]
+    # The owner picks one: its notes, the Fragrantica photo stays.
+    picked = _from_link(client, owner, link, facts_url=card["matches"][0]["url"]).json()
+    assert picked["facts_url"] == card["matches"][0]["url"]
+    assert picked["image_url"].endswith(".12345.jpg")
+    # Notes are taken from Parfumo only.
+    r = _from_link(client, owner, link, facts_url="https://example.com/Perfumes/a/b")
+    assert r.status_code == 422
+    # A fragrance Parfumo's list doesn't have: the photo and why there are no notes.
+    card = _from_link(
+        client, owner, "https://www.fragrantica.com/perfume/Nobody-Knows/Unknown-Thing-77.html"
+    ).json()
+    assert card["matches"] == [] and "не нашлось" in card["facts_note"]
+    assert (card["brand"], card["name"]) == ("Nobody Knows", "Unknown Thing")
+
+
+def test_a_parfumo_country_site_link_is_the_same_page(client, owner, source):
+    for url in (
+        "https://www.parfumo.de/Parfums/Chanel/Coco_Mademoiselle",
+        "http://parfumo.com/Perfumes/Chanel/Coco_Mademoiselle/?ref=share",
+    ):
+        r = _from_link(client, owner, url)
+        assert r.status_code == 200, (url, r.text)
+        assert r.json()["url"] == COCO and r.json()["source"] == "parfumo"
+
+
+def test_the_concentration_in_a_fragrantica_link_picks_that_version(client, owner, source):
+    # The Eau de Toilette's page (the test's database can't read it): offered, never the EDP's.
+    link = "https://www.fragrantica.com/perfume/Chanel/Coco-Mademoiselle-Eau-de-Toilette-612.html"
+    card = _from_link(client, owner, link).json()
+    assert card["matches"][0]["url"] == f"{BASE}/Perfumes/Chanel/Coco_Mademoiselle_Eau_de_Toilette"
+    assert card["facts_url"] is None and "не прочиталась" in card["facts_note"]
+    assert card["top_notes"] == ""
+
+
+def test_clean_link_keeps_an_address_whole_and_trims_only_a_sentence():
+    clean = fragrance_source.clean_link
+    # Our own addresses (and a pasted bare one) keep every character of the name.
+    for url in (f"{BASE}/Perfumes/Kilian/Love_(2019)", f"{BASE}/Perfumes/Brand/Wow!"):
+        assert clean(url) == url
+    # Out of a sentence: the sentence's punctuation goes, the address's own «(…)» stays.
+    assert (
+        clean(f"вот ({BASE}/Perfumes/Kilian/Love_(2019)).") == f"{BASE}/Perfumes/Kilian/Love_(2019)"
+    )
+    assert clean(f"смотри {BASE}/Perfumes/Chanel/Coco_Mademoiselle…") == COCO
+    link = "https://www.fragrantica.com/perfume/Chanel/Coco-Mademoiselle-611.html"
+    assert clean(link + "/") == link
+
+
+def test_an_unmatched_fragrantica_link_still_gives_its_type(client, owner, source):
+    link = (
+        "https://www.fragrantica.com/perfume/Nobody-Knows/Unknown-Thing-Eau-de-Toilette-99999.html"
+    )
+    card = _from_link(client, owner, link).json()
+    assert (card["brand"], card["name"], card["type"]) == ("Nobody Knows", "Unknown Thing", "EDT")
+    assert card["top_notes"] == "" and "не нашлось" in card["facts_note"]
+
+
+def test_a_bare_address_keeps_its_name_and_a_bare_parfum_stays_in_the_name():
+    clean = fragrance_source.clean_link
+    assert clean("parfumo.com/Perfumes/Brand/Wow!") == "https://parfumo.com/Perfumes/Brand/Wow!"
+    tail = card_suggestions.CONCENTRATION_TAIL
+    assert tail.sub("", "Le Parfum") == "Le Parfum"
+    assert tail.sub("", "Eau de Parfum") == "Eau de Parfum"
+    assert tail.sub("", "Coco Mademoiselle Eau De Toilette") == "Coco Mademoiselle"

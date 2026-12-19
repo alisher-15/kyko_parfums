@@ -8,7 +8,9 @@ Why this way:
   matched against it here, and only the chosen fragrance's page and photo are read.
 - Fragrantica's pages answer servers with a Cloudflare challenge (403), and finding a page needs
   a search engine. Its photos are on fimgs.net under the fragrance's id, which is in the page's
-  address: so the owner can paste a Fragrantica link and get its photo.
+  address: so the owner can paste a Fragrantica link and get its photo, and the brand and name
+  in the address find the same fragrance in Parfumo's list for the notes
+  (card_suggestions.card_for: only a sure match, else the likely ones to pick from).
 - One request at a time with a pause between them, from the owner's press only: a list of 30
   unmatched lines is about a minute of polite reading. What a page said is kept
   (``fragrance_pages``), so the same fragrance is read once.
@@ -59,9 +61,15 @@ MIN_REFS = 10_000
 # Postgres advisory lock id of a refresh: one at a time, other workers wait or skip.
 LOCK_ID = 731_0031
 
-FRAGRANTICA = re.compile(
-    r"^https?://(?:www\.)?fragrantica\.[a-z.]+/(?:perfume|parfum|perfumy|parfem|duhi)[^/]*/"
-    r"([^/]+)/([^/?#]+)-(\d+)\.html",
+# A Fragrantica fragrance page on any of its country sites (fragrantica.com, .ru, .fr, .de, .pl,
+# .com.br…; www. or m.): /<section in the site's language>/<Brand>/<Name>-<id>.html. The id is
+# the same on every country site, and its photo is on fimgs.net under it.
+FRAGRANTICA_HOST = re.compile(r"^(?:(?:www|m)\.)?fragrantica\.(?:[a-z]{2,6}|com?\.[a-z]{2})$")
+FRAGRANTICA_PATH = re.compile(r"^/[^/]+/([^/]+)/([^/]+)-(\d+)\.html$", re.IGNORECASE)
+# Parfumo's country sites spell the section in their language; the pages are the same.
+PARFUMO_HOST = re.compile(r"^(?:www\.|m\.)?parfumo\.[a-z]{2,6}$")
+PARFUMO_PATH = re.compile(
+    r"^/(?:Perfumes|Parfums|Parfum|Profumi|Perfumy|Parfumy)/([^/]+)/([^/]+)/?$",
     re.IGNORECASE,
 )
 FIMGS = "https://fimgs.net/mdimg/perfume/375x500.{id}.jpg"
@@ -206,8 +214,12 @@ def _cover(words: list[str], others: list[str]) -> float:
     return got / total if total else 0.0
 
 
-def score(name: str, ptype: str | None, slug: str) -> float:
-    """How well a fragrance's address fits a line's name and type, from 0 to about 1."""
+def score(name: str, ptype: str | None, slug: str, plain: bool = False) -> float:
+    """How well a fragrance's address fits a line's name and type, from 0 to about 1.
+
+    ``plain``: the name is a database's own name that says no concentration (a Fragrantica
+    link's «Coco-Mademoiselle»): both sites call the original version by the bare name and the
+    others «… Eau de Toilette», so an address that names a concentration fits a little less."""
     want = fold(name).split()
     have = fold(slug_title(slug)).split()
     core_have = [h for h in have if h not in TYPE_WORDS]
@@ -221,6 +233,8 @@ def score(name: str, ptype: str | None, slug: str) -> float:
     kind = slug_type(set(have))
     if ptype and kind:
         result += 0.05 if kind == ptype else -0.12
+    elif plain and kind:
+        result -= 0.08
     if (set(have) & NOT_A_BOTTLE) - set(want):
         result -= 0.3
     want_numbers = {w for w in core_want if w.isdigit()}
@@ -265,7 +279,7 @@ def brand_keys(keys: list[str], brand: str) -> dict[str, float]:
 
 
 def candidates(
-    db: Session, brand: str, name: str, ptype: str | None, limit: int = 3
+    db: Session, brand: str, name: str, ptype: str | None, limit: int = 3, plain: bool = False
 ) -> list[Candidate]:
     loaded = db.scalar(select(FragranceRef.loaded_at).limit(1))
     if loaded is None:
@@ -281,7 +295,7 @@ def candidates(
     base = base_url()
     scored = []
     for brand_slug, name_slug, key in rows:
-        s = round(score(name, ptype, name_slug) * found[key], 3)
+        s = round(score(name, ptype, name_slug, plain) * found[key], 3)
         if s >= 0.4:
             scored.append(
                 Candidate(
@@ -450,20 +464,70 @@ def parse_page(page: str, url: str) -> Facts:
     return facts
 
 
+def clean_link(text: str) -> str:
+    """The address in what the owner pasted: «Посмотри https://…html?utm=1 )» or a bare
+    «fragrantica.ru/perfume/…» → the https address, without the query and the anchor."""
+    text = (text or "").strip()
+    m = re.search(r"https?://\S+", text, re.IGNORECASE)
+    if m:
+        found = m.group(0)
+        lone = found == text
+    else:
+        m = re.search(r"(?:[\w-]+\.)*(?:fragrantica|parfumo)\.[^\s/]+/\S*", text, re.IGNORECASE)
+        if not m:
+            return text
+        lone = m.group(0) == text
+        found = "https://" + m.group(0)
+    parts = urllib.parse.urlsplit(found)
+    path = parts.path
+    # After the address: «,» «»» «…» never end a name. Out of a sentence «.» «!» «?» are the
+    # sentence's too, and so is a «)» that closes no «(» of the address («…/Name_(2019)» keeps it).
+    tail = ',;»">]…' if lone else ".,;:!?»\"'>]…"
+    while (path and path[-1] in tail) or (
+        not lone and path.endswith(")") and path.count(")") > path.count("(")
+    ):
+        path = path[:-1]
+    if path.lower().endswith(".html/"):
+        path = path[:-1]
+    host = (parts.hostname or "").lower()
+    return urllib.parse.urlunsplit(("https", host, path, "", ""))
+
+
+def is_fragrantica(url: str) -> bool:
+    return bool(FRAGRANTICA_HOST.match(urllib.parse.urlsplit(url).hostname or ""))
+
+
 def fragrantica_facts(url: str) -> Facts | None:
     """A Fragrantica link: its pages are closed to servers, so only the photo (by the id in the
-    address) and the brand and name the address spells."""
-    m = FRAGRANTICA.match(url.strip())
-    if not m:
+    address) and the brand and name the address spells. None for another site's address."""
+    if not is_fragrantica(url):
         return None
+    m = FRAGRANTICA_PATH.match(urllib.parse.urlsplit(url).path)
+    if not m:
+        raise SourceError(
+            "Это ссылка Fragrantica, но не на страницу аромата: откройте сам аромат "
+            "и скопируйте адрес страницы (он кончается номером и .html)"
+        )
     brand, name, ident = m.groups()
     return Facts(
-        url=url.strip(),
+        url=url,
         source="fragrantica",
         brand=slug_title(brand),
         name=slug_title(name),
         image_url=FIMGS.format(id=ident),
     )
+
+
+def parfumo_page(url: str) -> str:
+    """A Parfumo page on any of its country sites as the configured database's address."""
+    parts = urllib.parse.urlsplit(url)
+    if not PARFUMO_HOST.match(parts.hostname or ""):
+        return url
+    m = PARFUMO_PATH.match(parts.path)
+    base = base_url()
+    if not m or "parfumo." not in base:
+        return url
+    return f"{base}/Perfumes/{m.group(1)}/{m.group(2)}"
 
 
 def is_source_page(url: str) -> bool:
@@ -473,9 +537,10 @@ def is_source_page(url: str) -> bool:
 
 def facts(db: Session, url: str) -> Facts:
     """What the page says, read once a month at most."""
-    url = url.strip().split("#")[0]
+    url = clean_link(url)
     if found := fragrantica_facts(url):
         return found
+    url = parfumo_page(url)
     if not is_source_page(url):
         raise SourceError("Нужна ссылка на страницу аромата Parfumo или Fragrantica")
     kept = db.get(FragrancePage, url)

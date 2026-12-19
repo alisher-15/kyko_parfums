@@ -259,6 +259,8 @@ class CardSourceIn(BaseModel):
     # A fragrance the owner picked from the suggestions, or a pasted Parfumo/Fragrantica link.
     url: str = Field(min_length=1, max_length=1024)
     barcode: str | None = Field(default=None, max_length=64)
+    # With a Fragrantica link: the Parfumo page (one of its ``matches``) to take the notes from.
+    facts_url: str | None = Field(default=None, max_length=1024)
 
 
 class FragranceCandidateOut(BaseModel):
@@ -285,6 +287,12 @@ class SuggestedCardOut(BaseModel):
     description: str = ""
     accords: list[str] = []
     barcode_match: bool = False
+    # A Fragrantica link: where its notes come from (the same fragrance on Parfumo), why there
+    # are none, and the likely Parfumo fragrances to pick from when the match is not sure.
+    facts_url: str | None = None
+    facts_name: str | None = None
+    facts_note: str | None = None
+    matches: list[FragranceCandidateOut] = []
 
 
 class CardSuggestionOut(BaseModel):

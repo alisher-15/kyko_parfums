@@ -585,11 +585,13 @@ def suggest_card(data: CardSuggestIn, background: BackgroundTasks, db: Session =
 @router.post("/cards/suggest/source", response_model=SuggestedCardOut)
 def suggest_card_from(data: CardSourceIn, db: Session = Depends(get_db)):
     """The card of one fragrance: a suggestion the owner picked, or a pasted Parfumo or
-    Fragrantica link (Fragrantica gives only the photo: its pages are closed to servers)."""
+    Fragrantica link. Fragrantica's pages are closed to servers: its link gives the photo, and
+    the notes come from the same fragrance on Parfumo when the match is sure (or ``facts_url``,
+    the Parfumo page the owner picked from ``matches``)."""
     if not fragrance_source.enabled():
         raise HTTPException(409, "Подсказки из базы ароматов выключены на этом сервере")
     try:
-        card = card_suggestions.card_for(db, data.url, data.barcode)
+        card = card_suggestions.card_for(db, data.url, data.barcode, data.facts_url)
     except fragrance_source.SourceError as e:
         raise HTTPException(422, str(e)) from e
     db.commit()

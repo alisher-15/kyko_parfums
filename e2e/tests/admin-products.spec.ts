@@ -152,6 +152,10 @@ test("новый товар: бренд создаётся из поля, пер
   await expect(page.getByRole("heading", { name: new RegExp(`Похожий на «${brandName}`) })).toBeVisible();
   await expect(page.getByRole("combobox", { name: "Бренд" })).toHaveValue(brandName);
   await expect(page.getByLabel("Название")).toHaveValue("");
+  // The same brand and name again: the form says the product is there (a new volume goes in its
+  // card), before anything is created.
+  await page.getByLabel("Название").fill(name);
+  await expect(page.getByTestId("new-product-exists")).toContainText(name);
 
   // A «like» that is not a product number is said, never an endless spinner.
   await page.goto("/admin/products/new?like=abc");

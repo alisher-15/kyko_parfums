@@ -2,8 +2,18 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { useQueryClient } from "@tanstack/react-query";
 import { router, useLocalSearchParams, usePreventRemove } from "expo-router";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from "react-native";
+import {
+  Alert,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+} from "react-native";
+import { choiceFor, hasFacts, type SuggestionChoice } from "@/components/admin/card-suggestion";
 import { ImageUpload } from "@/components/admin/image-upload";
+import { NewProductSuggestion } from "@/components/admin/new-product-suggestion";
 import {
   AdminScreen,
   Block,
@@ -29,6 +39,18 @@ import { api, errorText } from "@/lib/api";
 import { GENDER_LABELS, STOCK_REASON_LABELS, dateTime, tenge, volumeLabel } from "@/lib/format";
 import { firstVolumeProblem, likeFields } from "@/lib/product-admin";
 import { useApi } from "@/lib/queries";
+import {
+  brandFor,
+  fillFields,
+  nextChoice,
+  offeredFields,
+  replaceKept,
+  takesFields,
+  type FillKey,
+  type FillResult,
+  type Fields,
+  type Filled,
+} from "@/lib/suggestion-fill";
 import type { Brand, Gender } from "@/lib/types";
 import { colors, fonts } from "@/theme";
 
@@ -494,9 +516,70 @@ function ProductForm({
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const set = (key: keyof FormState) => (text: string) => setForm({ ...form, [key]: text });
+  // A new product's «Фото и описание из базы ароматов»: the chosen fragrance, what it wrote into
+  // the form (replaced only while nobody changed it), and what the owner's own text kept.
+  const [choice, setChoice] = useState<SuggestionChoice>(() => choiceFor(null));
+  const [filled, setFilled] = useState<Filled>({});
+  const [ownFields, setOwnFields] = useState<FillKey[]>([]);
+  const [brandFilled, setBrandFilled] = useState<number | null>(null);
+  const [brandNote, setBrandNote] = useState<string | null>(null);
+  // A photo already taken into the shop: a second «Создать» after an error doesn't take it again.
+  const tookPhoto = useRef<{ src: string; url: string } | null>(null);
+  const fillable = (f: FormState): Fields => ({
+    name: f.name,
+    type: f.type,
+    gender: f.gender ?? "",
+    category: f.category,
+    top_notes: f.top_notes,
+    mid_notes: f.mid_notes,
+    base_notes: f.base_notes,
+    description: f.description,
+  });
+  const withFill = (f: FormState, r: FillResult): FormState => ({
+    ...f,
+    ...r.form,
+    gender: (r.form.gender || null) as Gender | null,
+  });
+  const take = (picked: SuggestionChoice) => {
+    const c = nextChoice(choice, picked, !!form.image_url, hasFacts(choice.card));
+    const r = fillFields(fillable(form), filled, offeredFields(c, perfume));
+    let next = withFill(form, r);
+    let note: string | null = null;
+    if (
+      c.card?.brand &&
+      takesFields(c) &&
+      (form.brand_id == null || form.brand_id === brandFilled)
+    ) {
+      const b = brandFor(brands.data ?? [], c.card.brand);
+      if (b) {
+        next = { ...next, brand_id: b.id };
+        setBrandFilled(b.id);
+      } else {
+        note = `Бренда «${c.card.brand}» нет в списке: выберите его или создайте.`;
+        // A brand an earlier link picked is not this fragrance's.
+        if (form.brand_id != null && form.brand_id === brandFilled) {
+          next = { ...next, brand_id: null };
+          setBrandFilled(null);
+        }
+      }
+    }
+    setForm(next);
+    setFilled(r.filled);
+    setOwnFields(r.kept);
+    setBrandNote(note);
+    setChoice(c);
+  };
+  const replaceOwn = () => {
+    const r = replaceKept(fillable(form), filled, offeredFields(choice, perfume), ownFields);
+    setForm(withFill(form, r));
+    setFilled(r.filled);
+    setOwnFields([]);
+  };
+  // A suggestion's photo is taken at «Создать»: until then it counts as an unsaved edit too.
   const dirty =
     JSON.stringify(form) !== JSON.stringify(kept) ||
-    (!product && JSON.stringify(first) !== JSON.stringify(NO_VOLUME));
+    (!product && JSON.stringify(first) !== JSON.stringify(NO_VOLUME)) ||
+    (!product && perfume && !!choice.card && choice.usePhoto);
   const firstPrice = parseMoney(first.retail_price) ?? 0;
   const firstProblem = product
     ? null
@@ -558,6 +641,24 @@ function ProductForm({
             is_active: true,
           }
         : null;
+    // The suggestion's photo goes into the shop's storage first; when it can't, the product is
+    // made without it (keeping a photo the owner uploaded) and the owner is told.
+    let photoNote = "";
+    const photo =
+      !product && perfume && choice.card && choice.usePhoto ? choice.card.image_url : null;
+    if (photo) {
+      try {
+        if (tookPhoto.current?.src !== photo) {
+          const url = (
+            await api<{ url: string }>("/admin/cards/photo", { body: { image_url: photo } })
+          ).url;
+          tookPhoto.current = { src: photo, url };
+        }
+        body.image_url = tookPhoto.current.url;
+      } catch (e) {
+        photoNote = `Фото из базы ароматов не скачалось (${errorText(e)}): добавьте его в карточке.`;
+      }
+    }
     try {
       const saved = product
         ? await api<AdminProduct>(`/admin/products/${product.id}`, { method: "PATCH", body })
@@ -585,6 +686,10 @@ function ProductForm({
       setForm(toForm(saved));
       setKept(toForm(saved));
       setFirst(NO_VOLUME);
+      setChoice(choiceFor(null));
+      setFilled({});
+      setOwnFields([]);
+      if (photoNote) Alert.alert("Товар создан", photoNote);
       setMsg({ ok: !note, text: `Сохранено.${note}` });
       onSaved(saved);
     } catch (e) {
@@ -637,7 +742,11 @@ function ProductForm({
         <ImageUpload
           value={form.image_url}
           seed={product?.id ?? 0}
-          onChange={(url) => setForm({ ...form, image_url: url })}
+          onChange={(url) => {
+            setForm((f) => ({ ...f, image_url: url }));
+            // An uploaded photo is the product's: the suggestion's no longer takes its place.
+            if (url) setChoice((c) => ({ ...c, usePhoto: false }));
+          }}
           hint="Фото станет белым квадратом 600×600 с флаконом в масштабе магазина."
         />
         {brands.error && <Notice tone="error">{brands.error.message}</Notice>}
@@ -647,7 +756,10 @@ function ProductForm({
             label="Бренд *"
             value={form.brand_id}
             options={brands.data.map((b) => ({ value: b.id, label: b.name }))}
-            onChange={(v) => setForm({ ...form, brand_id: v })}
+            onChange={(v) => {
+              setForm({ ...form, brand_id: v });
+              setBrandNote(null);
+            }}
             onCreate={createBrand}
             createLabel="Создать бренд"
           />
@@ -658,6 +770,22 @@ function ProductForm({
           onChangeText={set("name")}
           testID="product-name"
         />
+        {!product && (
+          <NewProductSuggestion
+            brand={brands.data?.find((b) => b.id === form.brand_id)?.name ?? ""}
+            name={form.name}
+            type={perfume && filled.type !== form.type ? form.type : ""}
+            barcode={first.barcode}
+            choice={choice}
+            onChoice={take}
+            kept={ownFields}
+            onReplace={replaceOwn}
+            hasPhoto={!!form.image_url}
+            brandNote={brandNote}
+            nameIsSuggestion={filled.name !== undefined && filled.name === form.name}
+            fragrance={perfume}
+          />
+        )}
       </Block>
       {middle}
       {!product && (
